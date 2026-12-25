@@ -59,7 +59,7 @@ export function formatContentAsTable(input: string, splitChar: string, padAlignC
     cells
       .map((cell, i) => cell.padEnd(maxColumnLengths[i], " "))
       .join(separator)
-      .trim(),
+      .trimEnd(),
   );
 
   return joinLines(outputLines);

@@ -1,5 +1,6 @@
-import { DirectCommand } from "./components/DirectCommand";
+import { runNoViewCommand } from "./components/executor";
+import { convertToJsonStringCommand } from "./lib/registry/encode";
 
-export default function Command() {
-  return <DirectCommand commandId="textPowerTools.convertToJsonString" />;
+export default async function Command() {
+  await runNoViewCommand(convertToJsonStringCommand);
 }

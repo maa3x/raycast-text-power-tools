@@ -1,6 +1,5 @@
 import { compare, compareCIDR } from "ip6addr";
 import semverSort from "semver-sort";
-import v from "voca";
 import { joinLines, splitLinesPreserveEmpty } from "../types";
 
 export type SortMethod =
@@ -18,6 +17,27 @@ export type SortMethod =
   | "hexadecimal"
   | "shuffle"
   | "reverse";
+
+const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const wordSegmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+
+function countWords(text: string): number {
+  let count = 0;
+  for (const segment of wordSegmenter.segment(text)) {
+    if (segment.isWordLike) {
+      count++;
+    }
+  }
+  return count;
+}
+
+function countGraphemes(text: string): number {
+  let count = 0;
+  for (const _ of graphemeSegmenter.segment(text)) {
+    count++;
+  }
+  return count;
+}
 
 function compareNumbers(a: number, b: number): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -57,24 +77,18 @@ export function sortLines(
   const colIndex = Math.max(0, column1Based - 1);
   let lines = [...splitLinesPreserveEmpty(input)];
 
+  const variantCollator = new Intl.Collator(undefined, { sensitivity: "variant", caseFirst: "upper" });
+  const baseCollator = new Intl.Collator(undefined, { sensitivity: "base" });
+
   switch (method) {
     case "caseSensitive":
-      lines.sort(
-        (a, b) =>
-          a.localeCompare(b, undefined, {
-            sensitivity: "variant",
-            caseFirst: "upper",
-          }) * dir,
-      );
+      lines.sort((a, b) => variantCollator.compare(a, b) * dir);
       break;
     case "caseSensitiveAtColumn":
       lines.sort((a, b) => {
         const aCol = colIndex > 0 ? a.substring(colIndex) : a;
         const bCol = colIndex > 0 ? b.substring(colIndex) : b;
-        const cmp =
-          aCol === "" && bCol === ""
-            ? a.localeCompare(b, undefined, { sensitivity: "variant", caseFirst: "upper" })
-            : aCol.localeCompare(bCol, undefined, { sensitivity: "variant", caseFirst: "upper" });
+        const cmp = aCol === "" && bCol === "" ? variantCollator.compare(a, b) : variantCollator.compare(aCol, bCol);
         return cmp * dir;
       });
       break;
@@ -82,10 +96,7 @@ export function sortLines(
       lines.sort((a, b) => {
         const aCol = colIndex > 0 ? a.substring(colIndex) : a;
         const bCol = colIndex > 0 ? b.substring(colIndex) : b;
-        const cmp =
-          aCol === "" && bCol === ""
-            ? a.localeCompare(b, undefined, { sensitivity: "base" })
-            : aCol.localeCompare(bCol, undefined, { sensitivity: "base" });
+        const cmp = aCol === "" && bCol === "" ? baseCollator.compare(a, b) : baseCollator.compare(aCol, bCol);
         return cmp * dir;
       });
       break;
@@ -93,7 +104,7 @@ export function sortLines(
       lines.sort((a, b) => {
         let cmp = compareNumbers(a.length, b.length);
         if (cmp === 0) {
-          cmp = a.localeCompare(b, undefined, { sensitivity: "variant", caseFirst: "upper" });
+          cmp = variantCollator.compare(a, b);
         }
         return cmp * dir;
       });
@@ -102,35 +113,36 @@ export function sortLines(
       lines.sort((a, b) => {
         let cmp = compareNumbers(a.length, b.length);
         if (cmp === 0) {
-          cmp = a.localeCompare(b, undefined, { sensitivity: "base" });
+          cmp = baseCollator.compare(a, b);
         }
         return cmp * dir;
       });
       break;
     case "wordCount":
       lines.sort((a, b) => {
-        let cmp = compareNumbers(v.countWords(a), v.countWords(b));
+        let cmp = compareNumbers(countWords(a), countWords(b));
         if (cmp === 0) {
-          cmp = a.localeCompare(b, undefined, { sensitivity: "base" });
+          cmp = baseCollator.compare(a, b);
         }
         return cmp * dir;
       });
       break;
     case "graphemeCount":
       lines.sort((a, b) => {
-        let cmp = compareNumbers(v.countGraphemes(a), v.countGraphemes(b));
+        let cmp = compareNumbers(countGraphemes(a), countGraphemes(b));
         if (cmp === 0) {
-          cmp = a.localeCompare(b, undefined, { sensitivity: "base" });
+          cmp = baseCollator.compare(a, b);
         }
         return cmp * dir;
       });
       break;
     case "lastWord": {
       const mapped = lines.map((line) => {
-        const words = line.split(/\s+/);
+        const trimmed = line.trimEnd();
+        const words = trimmed ? trimmed.split(/\s+/) : [];
         return { original: line, lastWord: words.length > 0 ? words[words.length - 1] : "" };
       });
-      mapped.sort((a, b) => a.lastWord.localeCompare(b.lastWord));
+      mapped.sort((a, b) => variantCollator.compare(a.lastWord, b.lastWord));
       lines = mapped.map((item) => item.original);
       if (direction === "descending") {
         lines.reverse();
@@ -138,7 +150,11 @@ export function sortLines(
       break;
     }
     case "semver":
-      lines = direction === "ascending" ? semverSort.asc(lines) : semverSort.desc(lines);
+      try {
+        lines = direction === "ascending" ? semverSort.asc(lines) : semverSort.desc(lines);
+      } catch {
+        throw new Error("Failed to sort: input contains invalid semantic version strings.");
+      }
       break;
     case "ipAddress":
       try {

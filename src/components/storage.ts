@@ -43,8 +43,3 @@ export async function getTextSlot(slotId: number): Promise<string> {
 export async function setTextSlot(slotId: number, content: string): Promise<void> {
   await LocalStorage.setItem(slotKey(slotId), content);
 }
-
-export async function getAllTextSlots(): Promise<Record<number, string>> {
-  const entries = await Promise.all([1, 2, 3, 4, 5].map(async (id) => [id, await getTextSlot(id)] as const));
-  return Object.fromEntries(entries);
-}

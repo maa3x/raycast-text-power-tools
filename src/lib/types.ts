@@ -32,7 +32,7 @@ export const CATEGORY_LABELS: Record<CommandCategoryId, string> = {
   Join: "Join & Split Lines",
   Sort: "Sort Lines",
   GenerateFakeData: "Generate Fake Data",
-  InsertFacts: "Insert Dates & Paths",
+  InsertFacts: "Insert Dates & Times",
   InsertNumbers: "Insert Number Sequences",
   InsertLineNumbers: "Insert Line Numbers",
   InsertSeries: "Insert Predefined Sequences",
@@ -79,6 +79,7 @@ export interface CommandParameterDef {
   placeholder?: string;
   defaultValue?: string;
   required?: boolean;
+  requireInlineSelection?: boolean;
   description?: string;
   options?: ParameterOption[];
   historyKey?: string;
@@ -114,7 +115,6 @@ export interface CommandDefinition {
   keywords?: string[];
   parameters?: CommandParameterDef[];
   historyKey?: string;
-  slotId?: number;
   note?: string;
   execute: (ctx: CommandContext) => ExecutionResult;
 }

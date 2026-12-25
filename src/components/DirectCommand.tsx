@@ -1,23 +1,20 @@
 import {
   Clipboard,
   Detail,
-  Toast,
+  LaunchType,
   getSelectedText,
+  launchCommand,
   showHUD,
-  showToast,
-  useNavigation,
 } from "@raycast/api";
 import { useEffect, useState } from "react";
-import { COMMAND_MAP } from "../lib/commands";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
-import { CommandBrowser } from "./CommandBrowser";
 import { ParameterForm } from "./ParameterForm";
 import { ResultView } from "./ResultView";
-import { getTransformSettings } from "./settings";
-import { clearHistory, getTextSlot, setTextSlot } from "./storage";
+import { executeCommandDefinition, pasteResultPreservingClipboard } from "./executor";
+import { getDirectCommandAction } from "./settings";
 
 interface DirectCommandProps {
-  commandId: string;
+  command: CommandDefinition;
   inlineArguments?: Record<string, string>;
 }
 
@@ -31,9 +28,10 @@ function buildEffectiveParams(
 
   for (const p of defs) {
     const raw = inlineArgs?.[p.name];
-    const value = raw !== undefined && raw !== "" ? raw : (p.defaultValue ?? "");
+    const hasInlineValue = raw !== undefined && raw !== "";
+    const value = hasInlineValue ? raw : (p.defaultValue ?? "");
     params[p.name] = value;
-    if (p.required && value === "") {
+    if ((p.required && value === "") || (p.requireInlineSelection && !hasInlineValue)) {
       hasAllRequired = false;
     }
   }
@@ -41,70 +39,18 @@ function buildEffectiveParams(
   return { params, hasAllRequired };
 }
 
-export function DirectCommand({ commandId, inlineArguments }: DirectCommandProps) {
-  const { push } = useNavigation();
-  const cmd = COMMAND_MAP.get(commandId);
+export function DirectCommand({ command, inlineArguments }: DirectCommandProps) {
   const [isLoading, setIsLoading] = useState(true);
   const [inputText, setInputText] = useState("");
   const [clipboardText, setClipboardText] = useState("");
   const [result, setResult] = useState<ExecutionResult | null>(null);
+  const [lastParams, setLastParams] = useState<Record<string, string>>({});
+  const [showForm, setShowForm] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  async function runCommand(
-    definition: CommandDefinition,
-    params: Record<string, string>,
-    currentInput: string,
-    currentClipboard: string,
-  ): Promise<ExecutionResult | null> {
-    const settings = getTransformSettings();
-
-    if (definition.kind === "clearHistory" && definition.historyKey) {
-      await clearHistory(definition.historyKey);
-      await showHUD(`Cleared history: ${definition.title}`);
-      return { output: "", message: "History cleared." };
-    }
-
-    if (definition.kind === "setSlot") {
-      const slotId = Number.parseInt(params.slot || String(definition.slotId ?? 1), 10) || 1;
-      const content = params.content || currentInput;
-      await setTextSlot(slotId, content);
-      await showHUD(`Saved to Text Slot ${slotId}`);
-      return { output: content, message: `Saved to text slot ${slotId}.` };
-    }
-
-    if (definition.kind === "pasteSlot") {
-      const slotId = Number.parseInt(params.slot || String(definition.slotId ?? 1), 10) || 1;
-      const content = await getTextSlot(slotId);
-      if (!content) {
-        await showToast({ style: Toast.Style.Failure, title: `Text Slot ${slotId} is empty` });
-        return { output: "", warning: `Text Slot ${slotId} is empty.` };
-      }
-      return { output: content, message: `Text Slot ${slotId}` };
-    }
-
-    const res = definition.execute({
-      input: currentInput,
-      clipboard: currentClipboard,
-      params,
-      settings,
-    });
-
-    if (res.clipboardText !== undefined) {
-      await Clipboard.copy(res.clipboardText);
-    }
-
-    return res;
-  }
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      if (!cmd) {
-        setErrorMessage(`Unknown command: ${commandId}`);
-        setIsLoading(false);
-        return;
-      }
-
       const clip = (await Clipboard.readText()) ?? "";
       let initial = clip;
       try {
@@ -123,14 +69,25 @@ export function DirectCommand({ commandId, inlineArguments }: DirectCommandProps
       setClipboardText(clip);
       setInputText(initial);
 
-      const hasParams = (cmd.parameters?.length ?? 0) > 0;
-      const { params, hasAllRequired } = buildEffectiveParams(cmd, inlineArguments);
+      const hasParams = (command.parameters?.length ?? 0) > 0;
+      const { params, hasAllRequired } = buildEffectiveParams(command, inlineArguments);
+      setLastParams(params);
       const shouldRunDirectly = !hasParams || hasAllRequired;
 
       if (shouldRunDirectly) {
         try {
-          const res = await runCommand(cmd, params, initial, clip);
-          if (!cancelled) {
+          const action = getDirectCommandAction();
+          const res = await executeCommandDefinition(command, params, initial, clip, {
+            useHUD: true,
+            recordHistory: true,
+          });
+          if (cancelled) {
+            return;
+          }
+          if (res && action === "paste" && command.kind !== "clearHistory" && command.kind !== "setSlot") {
+            await pasteResultPreservingClipboard(res);
+            await showHUD(res.message ?? `Pasted: ${command.title}`);
+          } else {
             setResult(res);
           }
         } catch (err) {
@@ -138,6 +95,8 @@ export function DirectCommand({ commandId, inlineArguments }: DirectCommandProps
             setErrorMessage(err instanceof Error ? err.message : String(err));
           }
         }
+      } else {
+        setShowForm(true);
       }
       if (!cancelled) {
         setIsLoading(false);
@@ -147,41 +106,45 @@ export function DirectCommand({ commandId, inlineArguments }: DirectCommandProps
     return () => {
       cancelled = true;
     };
-  }, [commandId]);
-
-  if (!cmd) {
-    return <Detail markdown={`### Error\n\nUnknown command: \`${commandId}\``} />;
-  }
+  }, [command.id]);
 
   if (isLoading) {
-    return <Detail isLoading markdown={`Running **${cmd.title}**...`} />;
+    return <Detail isLoading markdown={`Running **${command.title}**...`} />;
   }
 
   if (errorMessage) {
-    return <Detail markdown={`### Error running ${cmd.title}\n\n${errorMessage}`} />;
+    return <Detail markdown={`### Error running ${command.title}\n\n${errorMessage}`} />;
   }
 
-  const handleUseAsInput = (text: string) => {
-    setInputText(text);
-    push(<CommandBrowser navigationTitle="Text Power Tools (Chain)" />);
+  const handleUseAsInput = async (text: string) => {
+    await launchCommand({
+      name: "index",
+      type: LaunchType.UserInitiated,
+      context: { initialInput: text },
+    });
   };
 
-  if (result !== null) {
+  if (result !== null && !showForm) {
+    const hasParams = (command.parameters?.length ?? 0) > 0;
     return (
       <ResultView
-        command={cmd}
+        command={command}
         result={result}
-        input={cmd.kind === "generate" ? undefined : inputText}
+        input={command.kind === "generate" ? undefined : inputText}
         onUseAsInput={handleUseAsInput}
+        onChangeParameters={hasParams ? () => setShowForm(true) : undefined}
       />
     );
   }
 
   return (
     <ParameterForm
-      command={cmd}
+      command={command}
       initialInput={inputText}
-      onExecute={(params, override) => runCommand(cmd, params, override ?? inputText, clipboardText)}
+      initialParams={lastParams}
+      onExecute={(params, override) =>
+        executeCommandDefinition(command, params, override ?? inputText, clipboardText, { useHUD: false })
+      }
       onUseAsInput={handleUseAsInput}
     />
   );

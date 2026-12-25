@@ -1,5 +1,6 @@
-import { DirectCommand } from "./components/DirectCommand";
+import { runNoViewCommand } from "./components/executor";
+import { latinizeCommand } from "./lib/registry/case";
 
-export default function Command() {
-  return <DirectCommand commandId="textPowerTools.latinize" />;
+export default async function Command() {
+  await runNoViewCommand(latinizeCommand);
 }

@@ -96,8 +96,7 @@ export function extractInformation(
 
   let regexObject: RegExp;
   try {
-    const pattern = settings.caseSensitiveFiltering ? filter : filter.toLocaleLowerCase();
-    regexObject = new RegExp(`^.*?${pattern}.*?$`, settings.caseSensitiveFiltering ? undefined : "i");
+    regexObject = new RegExp(`^.*?${filter}.*?$`, settings.caseSensitiveFiltering ? undefined : "i");
   } catch (err) {
     throw new Error(`Invalid regular expression: ${err instanceof Error ? err.message : String(err)}`);
   }

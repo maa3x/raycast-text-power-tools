@@ -1,5 +1,4 @@
 import { decode as decodeEntities, encode as encodeEntities } from "html-entities";
-import { Base64 } from "js-base64";
 import { joinLines, splitLinesPreserveEmpty } from "../types";
 
 export type EncodingType =
@@ -15,15 +14,15 @@ export type EncodingType =
 function encodeSingle(text: string, type: EncodingType): string {
   switch (type) {
     case "url":
-      return encodeURIComponent(text).replace(/\n/g, "%0A");
+      return encodeURIComponent(text);
     case "html":
-      return encodeEntities(text, { level: "html5", mode: "specialChars" }).replace(/\n/g, "&#13;");
+      return encodeEntities(text, { level: "html5", mode: "specialChars" }).replace(/\n/g, "&#10;");
     case "htmlNonAscii":
-      return encodeEntities(text, { level: "html5", mode: "nonAsciiPrintable" }).replace(/\n/g, "&#13;");
+      return encodeEntities(text, { level: "html5", mode: "nonAsciiPrintable" }).replace(/\n/g, "&#10;");
     case "htmlAllNamed":
-      return encodeEntities(text, { level: "html5", mode: "extensive" }).replace(/\n/g, "&#13;");
+      return encodeEntities(text, { level: "html5", mode: "extensive" }).replace(/\n/g, "&#10;");
     case "xml":
-      return encodeEntities(text, { level: "xml" }).replace(/\n/g, "&#13;");
+      return encodeEntities(text, { level: "xml" }).replace(/\n/g, "&#10;");
     case "json": {
       const jsonified = JSON.stringify(text);
       return jsonified.substring(1, jsonified.length - 1);
@@ -37,7 +36,7 @@ function encodeSingle(text: string, type: EncodingType): string {
       return result;
     }
     case "base64":
-      return Base64.encode(text);
+      return Buffer.from(text, "utf8").toString("base64");
   }
 }
 
@@ -48,9 +47,9 @@ function decodeSingle(text: string, type: EncodingType): string {
     case "html":
     case "htmlNonAscii":
     case "htmlAllNamed":
-      return decodeEntities(text, { level: "html5" }).replace(/&#13;/g, "\n");
+      return decodeEntities(text, { level: "html5" });
     case "xml":
-      return decodeEntities(text, { level: "xml" }).replace(/&#13;/g, "\n");
+      return decodeEntities(text, { level: "xml" });
     case "json": {
       try {
         const parsed: unknown = JSON.parse(`"${text}"`);
@@ -68,7 +67,7 @@ function decodeSingle(text: string, type: EncodingType): string {
       return JSON.parse(sourceJsonString) as string;
     }
     case "base64":
-      return Base64.decode(text);
+      return Buffer.from(text, "base64").toString("utf8");
   }
 }
 

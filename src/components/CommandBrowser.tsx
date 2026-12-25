@@ -13,56 +13,18 @@ import {
 } from "@raycast/api";
 import { useEffect, useMemo, useState } from "react";
 import { ALL_COMMANDS, getCommandsByCategories } from "../lib/commands";
-import { CATEGORY_LABELS, CommandCategoryId, CommandDefinition, ExecutionResult } from "../lib/types";
+import { CATEGORY_LABELS, CommandCategoryId, CommandDefinition } from "../lib/types";
 import { ParameterForm } from "./ParameterForm";
 import { ResultView } from "./ResultView";
+import { executeCommandDefinition, pasteResultPreservingClipboard } from "./executor";
 import { getTransformSettings } from "./settings";
-import { clearHistory, getAllTextSlots, getTextSlot, setTextSlot } from "./storage";
 
 type InputSource = "selection" | "clipboard" | "custom";
 
 interface CommandBrowserProps {
   categories?: CommandCategoryId[];
   navigationTitle?: string;
-}
-
-function stripCategoryPrefix(title: string, category: CommandCategoryId): string {
-  const rules: Partial<Record<CommandCategoryId, RegExp[]>> = {
-    FilterLines: [/^Filter lines\s+/i],
-    SeparateWords: [/^Separate words with\s+/i],
-    Trim: [/^Trim whitespace from\s+/i],
-    FormatContentAsTable: [/^Format content as table separated by\s+/i],
-    ChangeLetters: [/^Change case to\s+/i],
-    Sort: [/^Sort lines\s+/i],
-    GenerateFakeData: [/^Generate\s+/i],
-    InsertFacts: [/^Insert\s+/i],
-    InsertNumbers: [/^Insert\s+/i],
-    InsertLineNumbers: [/^Insert\s+/i],
-    InsertSeries: [/^Insert\s+/i],
-    Paste: [/^Spread paste\s+/i],
-    Converter: [/^Convert\s+/i],
-  };
-
-  const patterns = rules[category];
-  if (!patterns) {
-    return title;
-  }
-
-  for (const pattern of patterns) {
-    if (pattern.test(title)) {
-      const stripped = title.replace(pattern, "").trim();
-      if (!stripped) {
-        return title;
-      }
-      // Preserve intentional casing in Change Case titles (camelCase, snake_case, sWAP cASE, etc.)
-      if (category === "ChangeLetters") {
-        return stripped;
-      }
-      return stripped.charAt(0).toUpperCase() + stripped.slice(1);
-    }
-  }
-
-  return title;
+  initialInput?: string;
 }
 
 function getCategoryIcon(category: CommandCategoryId): Icon {
@@ -108,15 +70,15 @@ function getCategoryIcon(category: CommandCategoryId): Icon {
   }
 }
 
-export function CommandBrowser({ categories, navigationTitle }: CommandBrowserProps) {
-  const { push } = useNavigation();
-  const [source, setSource] = useState<InputSource>("selection");
-  const [inputText, setInputText] = useState<string>("");
+export function CommandBrowser({ categories, navigationTitle, initialInput }: CommandBrowserProps) {
+  const { push, pop } = useNavigation();
+  const hasInitialInput = initialInput !== undefined;
+  const [source, setSource] = useState<InputSource>(hasInitialInput ? "custom" : "selection");
+  const [inputText, setInputText] = useState<string>(initialInput ?? "");
   const [clipboardText, setClipboardText] = useState<string>("");
-  const [customText, setCustomText] = useState<string>("");
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [customText, setCustomText] = useState<string>(initialInput ?? "");
+  const [isLoading, setIsLoading] = useState<boolean>(!hasInitialInput);
   const [showPreview, setShowPreview] = useState<boolean>(false);
-  const [slots, setSlots] = useState<Record<number, string>>({});
 
   const commands = useMemo(
     () => (categories && categories.length > 0 ? getCommandsByCategories(categories) : ALL_COMMANDS),
@@ -151,8 +113,6 @@ export function CommandBrowser({ categories, navigationTitle }: CommandBrowserPr
           setInputText(clip);
         }
       }
-      const loadedSlots = await getAllTextSlots();
-      setSlots(loadedSlots);
     } finally {
       setIsLoading(false);
     }
@@ -162,57 +122,6 @@ export function CommandBrowser({ categories, navigationTitle }: CommandBrowserPr
     void refreshInput(source);
   }, [source]);
 
-  async function executeCommand(
-    cmd: CommandDefinition,
-    params: Record<string, string>,
-    inputOverride?: string,
-  ): Promise<ExecutionResult | null> {
-    const settings = getTransformSettings();
-    const effectiveInput = inputOverride ?? (source === "custom" ? customText : inputText);
-
-    if (cmd.kind === "clearHistory" && cmd.historyKey) {
-      await clearHistory(cmd.historyKey);
-      await showToast({ style: Toast.Style.Success, title: "History cleared", message: cmd.title });
-      return { output: "", message: "History cleared." };
-    }
-
-    if (cmd.kind === "setSlot") {
-      const slotId = Number.parseInt(params.slot || String(cmd.slotId ?? 1), 10) || 1;
-      const content = params.content || effectiveInput;
-      await setTextSlot(slotId, content);
-      setSlots((prev) => ({ ...prev, [slotId]: content }));
-      await showToast({
-        style: Toast.Style.Success,
-        title: `Saved to Text Slot ${slotId}`,
-        message: content.slice(0, 60) || "(empty)",
-      });
-      return { output: content, message: `Saved to text slot ${slotId}.` };
-    }
-
-    if (cmd.kind === "pasteSlot") {
-      const slotId = Number.parseInt(params.slot || String(cmd.slotId ?? 1), 10) || 1;
-      const content = await getTextSlot(slotId);
-      if (!content) {
-        await showToast({ style: Toast.Style.Failure, title: `Text Slot ${slotId} is empty` });
-        return null;
-      }
-      return { output: content, message: `Text Slot ${slotId}` };
-    }
-
-    const result = cmd.execute({
-      input: effectiveInput,
-      clipboard: clipboardText,
-      params,
-      settings,
-    });
-
-    if (result.clipboardText !== undefined) {
-      await Clipboard.copy(result.clipboardText);
-    }
-
-    return result;
-  }
-
   function handleUseAsInput(text: string) {
     setCustomText(text);
     setInputText(text);
@@ -221,7 +130,8 @@ export function CommandBrowser({ categories, navigationTitle }: CommandBrowserPr
 
   async function runDirect(cmd: CommandDefinition, mode: "detail" | "paste" | "copy") {
     try {
-      const res = await executeCommand(cmd, {});
+      const effectiveInput = source === "custom" ? customText : inputText;
+      const res = await executeCommandDefinition(cmd, {}, effectiveInput, clipboardText, { useHUD: false });
       if (!res) {
         return;
       }
@@ -229,7 +139,7 @@ export function CommandBrowser({ categories, navigationTitle }: CommandBrowserPr
         return;
       }
       if (mode === "paste") {
-        await Clipboard.paste(res.output);
+        await pasteResultPreservingClipboard(res);
         await showHUD(res.message ?? `Pasted: ${cmd.title}`);
       } else if (mode === "copy") {
         await Clipboard.copy(res.output);
@@ -239,8 +149,11 @@ export function CommandBrowser({ categories, navigationTitle }: CommandBrowserPr
           <ResultView
             command={cmd}
             result={res}
-            input={cmd.kind === "generate" ? undefined : source === "custom" ? customText : inputText}
-            onUseAsInput={handleUseAsInput}
+            input={cmd.kind === "generate" ? undefined : effectiveInput}
+            onUseAsInput={(text) => {
+              handleUseAsInput(text);
+              pop();
+            }}
           />,
         );
       }
@@ -263,6 +176,7 @@ export function CommandBrowser({ categories, navigationTitle }: CommandBrowserPr
               title="Use This Input"
               onSubmit={(values: { text: string }) => {
                 handleUseAsInput(values.text ?? "");
+                pop();
               }}
             />
           </ActionPanel>
@@ -275,8 +189,8 @@ export function CommandBrowser({ categories, navigationTitle }: CommandBrowserPr
 
   function buildPreviewMarkdown(cmd: CommandDefinition): string {
     const hasParams = (cmd.parameters?.length ?? 0) > 0;
-    const slotPreview = cmd.slotId ? slots[cmd.slotId] : undefined;
-    const inputPreview = inputText.length > 400 ? `${inputText.slice(0, 400)}…` : inputText;
+    const effectiveInput = source === "custom" ? customText : inputText;
+    const inputPreview = effectiveInput.length > 400 ? `${effectiveInput.slice(0, 400)}…` : effectiveInput;
 
     const lines = [
       `### ${cmd.title}`,
@@ -287,12 +201,10 @@ export function CommandBrowser({ categories, navigationTitle }: CommandBrowserPr
         : "**Parameters:** None (runs immediately)",
     ];
 
-    if (cmd.slotId !== undefined) {
-      lines.push(`**Slot ${cmd.slotId} Content:**\n\`\`\`text\n${slotPreview || "(empty)"}\n\`\`\``);
-    } else if (cmd.kind === "transform" && !hasParams) {
+    if (cmd.kind === "transform" && !hasParams) {
       try {
         const res = cmd.execute({
-          input: inputText,
+          input: effectiveInput,
           clipboard: clipboardText,
           params: {},
           settings: getTransformSettings(),
@@ -328,9 +240,7 @@ export function CommandBrowser({ categories, navigationTitle }: CommandBrowserPr
           {cmds.map((cmd) => {
             const hasParams = (cmd.parameters?.length ?? 0) > 0;
             const accessories: List.Item.Accessory[] = [];
-            if (cmd.slotId && cmd.kind === "pasteSlot" && slots[cmd.slotId]) {
-              accessories.push({ text: slots[cmd.slotId].slice(0, 24) });
-            } else if (hasParams) {
+            if (hasParams) {
               accessories.push({ tag: "Params" });
             }
             if (cmd.kind === "generate") {
@@ -340,7 +250,7 @@ export function CommandBrowser({ categories, navigationTitle }: CommandBrowserPr
             return (
               <List.Item
                 key={cmd.id}
-                title={stripCategoryPrefix(cmd.title, cmd.category)}
+                title={cmd.title}
                 subtitle={showPreview ? undefined : cmd.id.replace("textPowerTools.", "")}
                 icon={getCategoryIcon(cmd.category)}
                 keywords={[...(cmd.keywords ?? []), cmd.title, cmd.id, CATEGORY_LABELS[cmd.category]]}
@@ -357,8 +267,19 @@ export function CommandBrowser({ categories, navigationTitle }: CommandBrowserPr
                             <ParameterForm
                               command={cmd}
                               initialInput={source === "custom" ? customText : inputText}
-                              onExecute={(params, override) => executeCommand(cmd, params, override)}
-                              onUseAsInput={handleUseAsInput}
+                              onExecute={(params, override) =>
+                                executeCommandDefinition(
+                                  cmd,
+                                  params,
+                                  override ?? (source === "custom" ? customText : inputText),
+                                  clipboardText,
+                                  { useHUD: false },
+                                )
+                              }
+                              onUseAsInput={(text) => {
+                                handleUseAsInput(text);
+                                pop();
+                              }}
                             />,
                           )
                         }

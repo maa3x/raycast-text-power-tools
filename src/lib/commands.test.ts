@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ALL_COMMANDS, COMMAND_MAP } from "./commands";
+import { compressIpv6 } from "./transforms/generate";
 import { DEFAULT_SETTINGS } from "./types";
 
 function run(id: string, input: string, params: Record<string, string> = {}, clipboard = "") {
@@ -184,5 +185,56 @@ describe("Generators & Sequences", () => {
     expect(run("textPowerTools.insertLineNumbers", "a\nb\nc\nd\ne\nf\ng\nh\ni\nj", { style: "padded" }).output.startsWith("01 a")).toBe(true);
     expect(run("textPowerTools.spreadPaste", "x\ny\nz", { mode: "once", emptyLines: "include" }, "1\n2").output).toBe("1\n2\nz");
     expect(run("textPowerTools.spreadPaste", "x\ny\nz", { mode: "repeat", emptyLines: "include" }, "1\n2").output).toBe("1\n2\n1");
+  });
+});
+
+describe("Regression fixes", () => {
+  it("preserves regex metacharacters like \\D in case-insensitive extractInformation", () => {
+    const cmd = COMMAND_MAP.get("textPowerTools.extractInformation")!;
+    const res = cmd.execute({
+      input: "code=ABC123\ncode=456",
+      clipboard: "",
+      params: { filter: "code=(\\D+)", replacement: "$1" },
+      settings: { ...DEFAULT_SETTINGS, caseSensitiveFiltering: false },
+    });
+    expect(res.output).toBe("ABC");
+  });
+
+  it("roundtrips multiline HTML and XML entities with \\n (not \\r)", () => {
+    const input = "line 1\n<b>line 2</b>";
+    const htmlEnc = run("textPowerTools.htmlEntities", input, { direction: "encode" }).output;
+    expect(htmlEnc).toContain("&#10;");
+    expect(htmlEnc).not.toContain("&#13;");
+    expect(run("textPowerTools.htmlEntities", htmlEnc, { direction: "decode" }).output).toBe(input);
+
+    const xmlEnc = run("textPowerTools.xmlEntities", input, { direction: "encode" }).output;
+    expect(xmlEnc).toContain("&#10;");
+    expect(run("textPowerTools.xmlEntities", xmlEnc, { direction: "decode" }).output).toBe(input);
+  });
+
+  it("compresses IPv6 zero runs on octet boundaries without corrupting preceding hextets", () => {
+    expect(compressIpv6(["10", "0", "0", "2", "1", "2", "3", "4"])).toBe("10::2:1:2:3:4");
+    expect(compressIpv6(["0", "0", "1", "2", "3", "4", "5", "6"])).toBe("::1:2:3:4:5:6");
+    expect(compressIpv6(["1", "2", "3", "4", "5", "6", "0", "0"])).toBe("1:2:3:4:5:6::");
+  });
+
+  it("handles huge 8-bit hex increments in O(1) and removes space thousands separators", () => {
+    expect(run("textPowerTools.changeHexNumbers", "00", { increment: "1000000000", arithmetic: "8" }).output).toBe("0");
+    expect(run("textPowerTools.commaizeNumbers", "1 234 567", { mode: "remove" }).output).toBe("1234567");
+  });
+
+  it("preserves table alignment, trims trailing spaces for lastWord, handles invalid semver, and reverses graphemes", () => {
+    expect(run("textPowerTools.formatContentAsTable", "|a\nbb|c", { delimiter: "|", padding: "padded" }).output).toBe(
+      "   | a\nbb | c",
+    );
+    expect(run("textPowerTools.sortLines", "alpha zzz  \nbeta aaa ", { method: "lastWord", direction: "ascending" }).output).toBe(
+      "beta aaa \nalpha zzz  ",
+    );
+    expect(() => run("textPowerTools.sortLines", "not-a-semver\n1.0.0", { method: "semver", direction: "ascending" })).toThrow(
+      /invalid semantic version/i,
+    );
+    expect(run("textPowerTools.reverseText", "a👍🏽b").output).toBe("b👍🏽a");
+    expect(run("textPowerTools.generateRandomCoordinates", "", { region: "Africa", count: "2" }).output.split("\n")).toHaveLength(2);
+    expect(run("textPowerTools.generateRandomCoordinates", "", { region: "SouthAmerica", count: "2" }).output.split("\n")).toHaveLength(2);
   });
 });

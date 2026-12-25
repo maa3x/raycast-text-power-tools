@@ -1,12 +1,14 @@
-import { Action, ActionPanel, Clipboard, Detail, Icon, Toast, showHUD, showToast, useNavigation } from "@raycast/api";
+import { Action, ActionPanel, Clipboard, Detail, Icon, Toast, showHUD, showToast } from "@raycast/api";
 import { useMemo, useState } from "react";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
+import { pasteResultPreservingClipboard } from "./executor";
 
 interface ResultViewProps {
   command: CommandDefinition;
   result: ExecutionResult;
   input?: string;
-  onUseAsInput?: (text: string) => void;
+  onUseAsInput?: (text: string) => void | Promise<void>;
+  onChangeParameters?: () => void;
 }
 
 function formatStats(text: string): string {
@@ -113,8 +115,7 @@ function getSafeFence(content: string): string {
   return "`".repeat(Math.max(3, maxLen + 1));
 }
 
-export function ResultView({ command, result, input, onUseAsInput }: ResultViewProps) {
-  const { pop } = useNavigation();
+export function ResultView({ command, result, input, onUseAsInput, onChangeParameters }: ResultViewProps) {
   const display = result.output;
   const detectedLanguage = useMemo(() => detectLanguage(command, display), [command, display]);
   const [selectedLanguage, setSelectedLanguage] = useState<HighlightLanguage | null>(null);
@@ -145,17 +146,31 @@ export function ResultView({ command, result, input, onUseAsInput }: ResultViewP
       }
       actions={
         <ActionPanel>
-          <Action.Paste title="Paste Result" content={display} />
+          <Action
+            title="Paste Result"
+            icon={Icon.Document}
+            onAction={async () => {
+              await pasteResultPreservingClipboard(result);
+              await showHUD(result.message ?? `Pasted: ${command.title}`);
+            }}
+          />
           <Action.CopyToClipboard title="Copy Result to Clipboard" content={display} />
+          {onChangeParameters ? (
+            <Action
+              title="Change Parameters"
+              icon={Icon.Gear}
+              shortcut={{ modifiers: ["cmd"], key: "e" }}
+              onAction={onChangeParameters}
+            />
+          ) : null}
           {onUseAsInput ? (
             <Action
               title="Use Result as Input"
               icon={Icon.ArrowClockwise}
               shortcut={{ modifiers: ["cmd", "shift"], key: "u" }}
               onAction={async () => {
-                onUseAsInput(display);
+                await onUseAsInput(display);
                 await showToast({ style: Toast.Style.Success, title: "Result loaded as input" });
-                pop();
               }}
             />
           ) : null}

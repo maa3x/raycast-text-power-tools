@@ -7,18 +7,34 @@ import { getHistory, pushHistory } from "./storage";
 interface ParameterFormProps {
   command: CommandDefinition;
   initialInput: string;
+  initialParams?: Record<string, string>;
   onExecute: (params: Record<string, string>, inputOverride?: string) => Promise<ExecutionResult | null>;
-  onUseAsInput?: (text: string) => void;
+  onUseAsInput?: (text: string) => void | Promise<void>;
 }
 
-export function ParameterForm({ command, initialInput, onExecute, onUseAsInput }: ParameterFormProps) {
+export function ParameterForm({
+  command,
+  initialInput,
+  initialParams,
+  onExecute,
+  onUseAsInput,
+}: ParameterFormProps) {
   const { push, pop } = useNavigation();
   const params = command.parameters ?? [];
   const [histories, setHistories] = useState<Record<string, string[]>>({});
+  const [historiesLoaded, setHistoriesLoaded] = useState<boolean>(!params.some((p) => p.historyKey));
   const [inputText, setInputText] = useState<string>(initialInput);
 
   useEffect(() => {
+    setInputText(initialInput);
+  }, [initialInput]);
+
+  useEffect(() => {
     let cancelled = false;
+    if (!params.some((p) => p.historyKey)) {
+      setHistoriesLoaded(true);
+      return;
+    }
     (async () => {
       const loaded: Record<string, string[]> = {};
       for (const p of params) {
@@ -28,6 +44,7 @@ export function ParameterForm({ command, initialInput, onExecute, onUseAsInput }
       }
       if (!cancelled) {
         setHistories(loaded);
+        setHistoriesLoaded(true);
       }
     })();
     return () => {
@@ -48,7 +65,8 @@ export function ParameterForm({ command, initialInput, onExecute, onUseAsInput }
           await pushHistory(p.historyKey, values[p.name]);
         }
       }
-      const res = await onExecute(values, command.kind === "generate" ? undefined : inputText);
+      const effectiveInput = command.kind === "generate" ? undefined : inputText;
+      const res = await onExecute(values, effectiveInput);
       if (res) {
         if (command.kind === "setSlot") {
           pop();
@@ -58,8 +76,16 @@ export function ParameterForm({ command, initialInput, onExecute, onUseAsInput }
           <ResultView
             command={command}
             result={res}
-            input={command.kind === "generate" ? undefined : inputText}
-            onUseAsInput={onUseAsInput}
+            input={effectiveInput}
+            onChangeParameters={() => pop()}
+            onUseAsInput={
+              onUseAsInput
+                ? async (text: string) => {
+                    setInputText(text);
+                    await onUseAsInput(text);
+                  }
+                : undefined
+            }
           />,
         );
       }
@@ -74,6 +100,7 @@ export function ParameterForm({ command, initialInput, onExecute, onUseAsInput }
 
   return (
     <Form
+      isLoading={!historiesLoaded}
       navigationTitle={command.title}
       actions={
         <ActionPanel>
@@ -82,33 +109,36 @@ export function ParameterForm({ command, initialInput, onExecute, onUseAsInput }
       }
     >
       <Form.Description title="Command" text={command.title} />
-      {params.map((p) => {
-        if (p.type === "select" && p.options) {
-          return (
-            <Form.Dropdown
-              key={p.name}
-              id={p.name}
-              title={p.label}
-              defaultValue={p.defaultValue ?? p.options[0]?.value}
-            >
-              {p.options.map((opt) => (
-                <Form.Dropdown.Item key={opt.value} value={opt.value} title={opt.title} />
-              ))}
-            </Form.Dropdown>
-          );
-        }
-        const recent = histories[p.name];
-        return (
-          <Form.TextField
-            key={p.name}
-            id={p.name}
-            title={p.label}
-            placeholder={p.placeholder ?? p.defaultValue}
-            defaultValue={p.defaultValue ?? (recent?.[0] || "")}
-            info={recent && recent.length > 0 ? `Recent: ${recent.slice(0, 3).join(", ")}` : p.description}
-          />
-        );
-      })}
+      {historiesLoaded
+        ? params.map((p) => {
+            if (p.type === "select" && p.options) {
+              return (
+                <Form.Dropdown
+                  key={p.name}
+                  id={p.name}
+                  title={p.label}
+                  defaultValue={initialParams?.[p.name] ?? p.defaultValue ?? p.options[0]?.value}
+                >
+                  {p.options.map((opt) => (
+                    <Form.Dropdown.Item key={opt.value} value={opt.value} title={opt.title} />
+                  ))}
+                </Form.Dropdown>
+              );
+            }
+            const recent = histories[p.name];
+            const initialValue = initialParams?.[p.name] ?? p.defaultValue ?? (recent?.[0] || "");
+            return (
+              <Form.TextField
+                key={p.name}
+                id={p.name}
+                title={p.label}
+                placeholder={p.placeholder ?? p.defaultValue}
+                defaultValue={initialValue}
+                info={recent && recent.length > 0 ? `Recent: ${recent.slice(0, 3).join(", ")}` : p.description}
+              />
+            );
+          })
+        : null}
       {command.kind === "transform" ? (
         <>
           <Form.Separator />

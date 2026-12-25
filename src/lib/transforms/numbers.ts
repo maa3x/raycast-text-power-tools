@@ -52,40 +52,6 @@ function parseDecimalBigInt(raw: string, arithmetic?: NumberArithmetic): bigint 
   }
 }
 
-function handleOverflow(num: bigint, arithmetic: NumberArithmetic): bigint {
-  let ret = num;
-  const { min, max } = SIGNED_RANGES[arithmetic];
-  const width = max - min + 1n;
-  while (ret > max || ret < min) {
-    if (ret > max) {
-      ret -= width;
-    } else if (ret < min) {
-      ret += width;
-    }
-  }
-  return ret;
-}
-
-function decToHexArithmetic(num: bigint, arithmetic?: NumberArithmetic): bigint {
-  if (arithmetic === undefined) {
-    return num;
-  }
-  if (num < 0n) {
-    return UNSIGNED_RANGES[arithmetic].max - (-num - 1n);
-  }
-  return num;
-}
-
-function hexToDecArithmetic(num: bigint, arithmetic?: NumberArithmetic): bigint {
-  if (arithmetic === undefined) {
-    return num;
-  }
-  if (num > SIGNED_RANGES[arithmetic].max) {
-    return SIGNED_RANGES[arithmetic].min + (num - SIGNED_RANGES[arithmetic].max - 1n);
-  }
-  return num;
-}
-
 export function convertNumbers(
   input: string,
   options: {
@@ -127,20 +93,17 @@ export function convertNumbers(
 
     if (typeof increment === "bigint") {
       num += increment;
-      if (target === "hexadecimal" && arithmetic !== undefined) {
-        num = handleOverflow(num, arithmetic);
-      }
     }
 
     let replaced: string;
     if (target === "decimal") {
       if (arithmetic !== undefined) {
-        num = hexToDecArithmetic(num, arithmetic);
+        num = BigInt.asIntN(arithmetic, num);
       }
       replaced = num.toString(10);
     } else {
       if (arithmetic !== undefined) {
-        num = decToHexArithmetic(num, arithmetic);
+        num = BigInt.asUintN(arithmetic, num);
       }
       replaced = num.toString(16);
     }
@@ -169,7 +132,7 @@ export function commaizeNumbers(
   separator: "," | "_" | " " = ",",
 ): string {
   if (mode === "remove") {
-    return input.replace(/(\d),(?=\d{3}(?!\d))/g, "$1").replace(/(\d)_(?=\d{3}(?!\d))/g, "$1");
+    return input.replace(/(\d)[,_ ](?=\d{3}(?!\d))/g, "$1");
   }
 
   return input.replace(/(?<![\d.,_])(-?\d{4,})(\.\d+)?(?![\d_])/g, (_match, intPart: string, fracPart?: string) => {

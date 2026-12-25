@@ -1,5 +1,6 @@
-import { DirectCommand } from "./components/DirectCommand";
+import { runNoViewCommand } from "./components/executor";
+import { slugifyCommand } from "./lib/registry/case";
 
-export default function Command() {
-  return <DirectCommand commandId="textPowerTools.slugify" />;
+export default async function Command() {
+  await runNoViewCommand(slugifyCommand);
 }

@@ -1,6 +1,7 @@
 import { LaunchProps } from "@raycast/api";
 import { DirectCommand } from "./components/DirectCommand";
+import { joinLinesCommand } from "./lib/registry/format";
 
 export default function Command(props: LaunchProps<{ arguments: Record<string, string> }>) {
-  return <DirectCommand commandId="textPowerTools.joinLines" inlineArguments={props.arguments} />;
+  return <DirectCommand command={joinLinesCommand} inlineArguments={props.arguments} />;
 }

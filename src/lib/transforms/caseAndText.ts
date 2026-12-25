@@ -1,9 +1,61 @@
 import * as cc from "change-case";
-import { spongeCase } from "sponge-case";
-import { swapCase } from "swap-case";
 import { titleCase } from "title-case";
-import v from "voca";
 import { joinLines, splitLinesPreserveEmpty } from "../types";
+
+const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+const LATIN_REPLACEMENTS: Record<string, string> = {
+  ł: "l",
+  Ł: "L",
+  đ: "d",
+  Đ: "D",
+  ø: "o",
+  Ø: "O",
+  ß: "ss",
+  æ: "ae",
+  Æ: "AE",
+  œ: "oe",
+  Œ: "OE",
+};
+
+function latinizeText(input: string): string {
+  return input
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[łŁđĐøØßæÆœŒ]/g, (ch) => LATIN_REPLACEMENTS[ch] ?? ch);
+}
+
+function slugifyText(input: string): string {
+  return latinizeText(input)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function reverseGraphemes(input: string): string {
+  const segments: string[] = [];
+  for (const { segment } of graphemeSegmenter.segment(input)) {
+    segments.push(segment);
+  }
+  return segments.reverse().join("");
+}
+
+function toSpongeCase(input: string): string {
+  let result = "";
+  for (const ch of input) {
+    result += Math.random() >= 0.5 ? ch.toLocaleUpperCase() : ch.toLocaleLowerCase();
+  }
+  return result;
+}
+
+function toSwapCase(input: string): string {
+  let result = "";
+  for (const ch of input) {
+    const lower = ch.toLocaleLowerCase();
+    result += ch === lower ? ch.toLocaleUpperCase() : lower;
+  }
+  return result;
+}
 
 function splitWords(input: string): string[] {
   return input
@@ -51,7 +103,7 @@ export function changeCaseLines(input: string, type: CaseTransformType): string 
     splitLinesPreserveEmpty(input).map((line) => {
       switch (type) {
         case "camelCase":
-          return v.camelCase(line);
+          return cc.camelCase(line, CHANGE_CASE_OPTIONS);
         case "pascalCase":
           return cc.pascalCase(line, CHANGE_CASE_OPTIONS);
         case "snakeCase":
@@ -67,9 +119,9 @@ export function changeCaseLines(input: string, type: CaseTransformType): string 
         case "sentenceCase":
           return cc.sentenceCase(line, PRESERVE_PUNCTUATIONS_CHANGE_CASE_OPTIONS);
         case "spongeCase":
-          return spongeCase(line);
+          return toSpongeCase(line);
         case "swapCase":
-          return swapCase(line);
+          return toSwapCase(line);
         case "separateWithSpaces":
           return splitWords(line).join(" ");
         case "separateWithForwardSlashes":
@@ -99,13 +151,13 @@ export function transformTextLines(input: string, type: TextTransformType): stri
         case "removeWhitespace":
           return line.replace(/\s/g, "");
         case "reverse":
-          return v.reverse(line);
+          return reverseGraphemes(line);
         case "jsonString":
           return JSON.stringify(line);
         case "latinize":
-          return v.latinise(line);
+          return latinizeText(line);
         case "slugify":
-          return v.slugify(line);
+          return slugifyText(line);
         case "nfc":
           return line.normalize("NFC");
         case "nfd":

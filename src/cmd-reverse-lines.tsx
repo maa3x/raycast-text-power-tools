@@ -1,5 +1,6 @@
-import { DirectCommand } from "./components/DirectCommand";
+import { runNoViewCommand } from "./components/executor";
+import { reverseLinesCommand } from "./lib/registry/sort";
 
-export default function Command() {
-  return <DirectCommand commandId="textPowerTools.reverseLines" />;
+export default async function Command() {
+  await runNoViewCommand(reverseLinesCommand);
 }

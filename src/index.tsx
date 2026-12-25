@@ -1,5 +1,15 @@
+import { LaunchProps } from "@raycast/api";
 import { CommandBrowser } from "./components/CommandBrowser";
 
-export default function Command() {
-  return <CommandBrowser navigationTitle="Text Power Tools (All 59)" />;
+interface IndexLaunchContext {
+  initialInput?: string;
+}
+
+export default function Command(props: LaunchProps<{ launchContext?: IndexLaunchContext }>) {
+  return (
+    <CommandBrowser
+      navigationTitle="Text Power Tools (All 59)"
+      initialInput={props.launchContext?.initialInput}
+    />
+  );
 }

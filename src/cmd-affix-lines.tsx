@@ -1,6 +1,7 @@
 import { LaunchProps } from "@raycast/api";
 import { DirectCommand } from "./components/DirectCommand";
+import { affixLinesCommand } from "./lib/registry/format";
 
 export default function Command(props: LaunchProps<{ arguments: Record<string, string> }>) {
-  return <DirectCommand commandId="textPowerTools.affixLines" inlineArguments={props.arguments} />;
+  return <DirectCommand command={affixLinesCommand} inlineArguments={props.arguments} />;
 }

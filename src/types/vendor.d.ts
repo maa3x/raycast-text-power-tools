@@ -1,21 +1,3 @@
-declare module "voca" {
-  const v: {
-    camelCase(subject: string): string;
-    reverse(subject: string): string;
-    latinise(subject: string): string;
-    slugify(subject: string): string;
-    countWords(subject: string): number;
-    countGraphemes(subject: string): number;
-  };
-  export function camelCase(subject: string): string;
-  export function reverse(subject: string): string;
-  export function latinise(subject: string): string;
-  export function slugify(subject: string): string;
-  export function countWords(subject: string): number;
-  export function countGraphemes(subject: string): number;
-  export default v;
-}
-
 declare module "semver-sort" {
   const semverSort: {
     asc(versions: string[]): string[];

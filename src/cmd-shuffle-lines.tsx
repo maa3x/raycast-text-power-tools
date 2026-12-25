@@ -1,5 +1,6 @@
-import { DirectCommand } from "./components/DirectCommand";
+import { runNoViewCommand } from "./components/executor";
+import { shuffleLinesCommand } from "./lib/registry/sort";
 
-export default function Command() {
-  return <DirectCommand commandId="textPowerTools.shuffleLines" />;
+export default async function Command() {
+  await runNoViewCommand(shuffleLinesCommand);
 }

@@ -1,7 +1,10 @@
 import { getPreferenceValues } from "@raycast/api";
 import { DEFAULT_SETTINGS, TransformSettings } from "../lib/types";
 
+export type DirectCommandAction = "preview" | "paste";
+
 interface RawPreferences {
+  directCommandAction?: DirectCommandAction;
   caseSensitiveFiltering?: boolean;
   insertUppercaseHexNumbers?: boolean;
   defaultPadString?: string;
@@ -15,6 +18,11 @@ interface RawPreferences {
 function parsePositiveInt(raw: string | undefined, fallback: number): number {
   const n = Number.parseInt(raw ?? "", 10);
   return Number.isNaN(n) || n < 1 ? fallback : n;
+}
+
+export function getDirectCommandAction(): DirectCommandAction {
+  const prefs = getPreferenceValues<RawPreferences>();
+  return prefs.directCommandAction === "paste" ? "paste" : "preview";
 }
 
 export function getTransformSettings(): TransformSettings {
