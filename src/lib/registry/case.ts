@@ -3,7 +3,7 @@ import { CaseTransformType, changeCaseLines, transformTextLines } from "../trans
 
 export const separateWordsCommand: CommandDefinition = {
   id: "textPowerTools.separateWords",
-  title: "Separate words",
+  title: "Separate Words",
   category: "SeparateWords",
   kind: "transform",
   keywords: ["split", "words", "space", "slash", "backslash", "path"],
@@ -35,7 +35,7 @@ export const separateWordsCommand: CommandDefinition = {
 
 export const changeCaseCommand: CommandDefinition = {
   id: "textPowerTools.changeCase",
-  title: "Change case",
+  title: "Change Case",
   category: "ChangeLetters",
   kind: "transform",
   keywords: [
@@ -80,7 +80,7 @@ export const changeCaseCommand: CommandDefinition = {
 
 export const unicodeNormalizeCommand: CommandDefinition = {
   id: "textPowerTools.unicodeNormalize",
-  title: "Unicode normalize",
+  title: "Unicode Normalize",
   category: "ChangeLetters",
   kind: "transform",
   keywords: ["unicode", "normalize", "nfc", "nfd", "nfkc", "nfkd"],
@@ -106,7 +106,7 @@ export const unicodeNormalizeCommand: CommandDefinition = {
 
 export const reverseTextCommand: CommandDefinition = {
   id: "textPowerTools.reverseText",
-  title: "Reverse text",
+  title: "Reverse Text",
   category: "ChangeLetters",
   kind: "transform",
   keywords: ["reverse", "flip", "backwards"],
@@ -115,7 +115,7 @@ export const reverseTextCommand: CommandDefinition = {
 
 export const latinizeCommand: CommandDefinition = {
   id: "textPowerTools.latinize",
-  title: "Latinize (remove diacritics)",
+  title: "Latinize (Remove Diacritics)",
   category: "ChangeLetters",
   kind: "transform",
   keywords: ["latinize", "ascii", "accents", "diacritics"],

@@ -11,7 +11,7 @@ function parseCount(raw: string | undefined, fallback = 5): number {
 
 export const generateLoremIpsumCommand: CommandDefinition = {
   id: "textPowerTools.generateLoremIpsum",
-  title: "Generate Lorem ipsum",
+  title: "Generate Lorem Ipsum",
   category: "GenerateFakeData",
   kind: "generate",
   keywords: ["lorem", "ipsum", "placeholder", "sentence", "paragraph"],

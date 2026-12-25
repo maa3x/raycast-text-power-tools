@@ -11,7 +11,7 @@ function parseIntParam(raw: string | undefined, fallback: number, label: string)
 
 export const sortLinesCommand: CommandDefinition = {
   id: "textPowerTools.sortLines",
-  title: "Sort lines",
+  title: "Sort Lines",
   category: "Sort",
   kind: "transform",
   keywords: ["sort", "semver", "ip", "cidr", "decimal", "hex", "length", "word", "grapheme"],
@@ -57,7 +57,7 @@ export const sortLinesCommand: CommandDefinition = {
 
 export const sortLinesAtColumnCommand: CommandDefinition = {
   id: "textPowerTools.sortLinesAtColumn",
-  title: "Sort lines at column",
+  title: "Sort Lines at Column",
   category: "Sort",
   kind: "transform",
   keywords: ["sort", "column"],
@@ -96,7 +96,7 @@ export const sortLinesAtColumnCommand: CommandDefinition = {
 
 export const shuffleLinesCommand: CommandDefinition = {
   id: "textPowerTools.shuffleLines",
-  title: "Shuffle lines",
+  title: "Shuffle Lines",
   category: "Sort",
   kind: "transform",
   keywords: ["random", "randomize", "shuffle"],
@@ -105,7 +105,7 @@ export const shuffleLinesCommand: CommandDefinition = {
 
 export const reverseLinesCommand: CommandDefinition = {
   id: "textPowerTools.reverseLines",
-  title: "Reverse lines",
+  title: "Reverse Lines",
   category: "Sort",
   kind: "transform",
   keywords: ["reverse", "invert", "order"],

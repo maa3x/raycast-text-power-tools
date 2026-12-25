@@ -32,7 +32,7 @@ function parseBigIntParam(raw: string | undefined): bigint {
 
 export const convertHexToDecimalCommand: CommandDefinition = {
   id: "textPowerTools.convertHexToDecimal",
-  title: "Convert hex to decimal",
+  title: "Convert Hex to Decimal",
   category: "Converter",
   kind: "transform",
   keywords: ["hex", "hexadecimal", "decimal", "convert"],
@@ -50,7 +50,7 @@ export const convertHexToDecimalCommand: CommandDefinition = {
 
 export const convertDecimalToHexCommand: CommandDefinition = {
   id: "textPowerTools.convertDecimalToHex",
-  title: "Convert decimal to hex",
+  title: "Convert Decimal to Hex",
   category: "Converter",
   kind: "transform",
   keywords: ["decimal", "hex", "hexadecimal", "convert"],
@@ -68,7 +68,7 @@ export const convertDecimalToHexCommand: CommandDefinition = {
 
 export const commaizeNumbersCommand: CommandDefinition = {
   id: "textPowerTools.commaizeNumbers",
-  title: "Commaize / format numbers",
+  title: "Commaize / Format Numbers",
   category: "Converter",
   kind: "transform",
   keywords: ["comma", "commaize", "thousands", "separator", "format", "number", "numeric"],
@@ -106,7 +106,7 @@ export const commaizeNumbersCommand: CommandDefinition = {
 
 export const changeDecimalNumbersCommand: CommandDefinition = {
   id: "textPowerTools.changeDecimalNumbers",
-  title: "Change decimal numbers",
+  title: "Change Decimal Numbers",
   category: "IncreaseDecrease",
   kind: "transform",
   keywords: ["increase", "decrease", "increment", "decrement", "decimal", "math"],
@@ -124,7 +124,7 @@ export const changeDecimalNumbersCommand: CommandDefinition = {
 
 export const changeHexNumbersCommand: CommandDefinition = {
   id: "textPowerTools.changeHexNumbers",
-  title: "Change hex numbers",
+  title: "Change Hex Numbers",
   category: "IncreaseDecrease",
   kind: "transform",
   keywords: ["increase", "decrease", "increment", "decrement", "hex", "math"],

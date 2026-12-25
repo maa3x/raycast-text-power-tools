@@ -18,7 +18,7 @@ function parseIntParam(raw: string | undefined, fallback: number, label: string)
 
 export const padLinesCommand: CommandDefinition = {
   id: "textPowerTools.padLines",
-  title: "Pad lines",
+  title: "Pad Lines",
   category: "Pad",
   kind: "transform",
   keywords: ["pad", "left", "right", "align"],
@@ -55,7 +55,7 @@ export const padLinesCommand: CommandDefinition = {
 
 export const affixLinesCommand: CommandDefinition = {
   id: "textPowerTools.affixLines",
-  title: "Affix / wrap lines",
+  title: "Affix / Wrap Lines",
   category: "Pad",
   kind: "transform",
   keywords: ["prefix", "suffix", "prepend", "append", "wrap", "quote", "affix"],
@@ -95,7 +95,7 @@ export const affixLinesCommand: CommandDefinition = {
 
 export const trimLinesCommand: CommandDefinition = {
   id: "textPowerTools.trimLines",
-  title: "Trim lines",
+  title: "Trim Lines",
   category: "Trim",
   kind: "transform",
   keywords: ["trim", "leading", "trailing", "whitespace", "strip"],
@@ -119,7 +119,7 @@ export const trimLinesCommand: CommandDefinition = {
 
 export const formatContentAsTableCommand: CommandDefinition = {
   id: "textPowerTools.formatContentAsTable",
-  title: "Format as table",
+  title: "Format as Table",
   category: "FormatContentAsTable",
   kind: "transform",
   keywords: ["table", "align", "csv", "tsv", "pipe", "semicolon", "markdown"],
@@ -152,7 +152,7 @@ export const formatContentAsTableCommand: CommandDefinition = {
 
 export const joinLinesCommand: CommandDefinition = {
   id: "textPowerTools.joinLines",
-  title: "Join every N lines",
+  title: "Join Every N Lines",
   category: "Join",
   kind: "transform",
   keywords: ["join", "merge", "combine", "lines", "single"],
@@ -184,7 +184,7 @@ export const joinLinesCommand: CommandDefinition = {
 
 export const splitLinesCommand: CommandDefinition = {
   id: "textPowerTools.splitLines",
-  title: "Split lines by string",
+  title: "Split Lines by String",
   category: "Join",
   kind: "transform",
   keywords: ["split", "explode", "delimiter", "comma", "space", "pipe"],

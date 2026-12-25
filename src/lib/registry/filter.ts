@@ -9,7 +9,7 @@ import {
 
 export const filterLinesIncludeCommand: CommandDefinition = {
   id: "textPowerTools.filterLinesInclude",
-  title: "Filter lines (include)",
+  title: "Filter Lines (Include)",
   category: "FilterLines",
   kind: "transform",
   keywords: ["grep", "include", "contains", "match", "regex", "copy", "cut"],
@@ -55,7 +55,7 @@ export const filterLinesIncludeCommand: CommandDefinition = {
 
 export const filterLinesExcludeCommand: CommandDefinition = {
   id: "textPowerTools.filterLinesExclude",
-  title: "Filter lines (exclude)",
+  title: "Filter Lines (Exclude)",
   category: "FilterLines",
   kind: "transform",
   keywords: ["grep", "exclude", "remove", "invert", "regex", "copy", "cut"],
@@ -101,7 +101,7 @@ export const filterLinesExcludeCommand: CommandDefinition = {
 
 export const clearFilterHistoryCommand: CommandDefinition = {
   id: "textPowerTools.clearFilterHistory",
-  title: "Clear filter & extract history",
+  title: "Clear Filter & Extract History",
   category: "FilterLines",
   kind: "clearHistory",
   keywords: ["clear", "history", "reset"],
@@ -112,7 +112,7 @@ export const clearFilterHistoryCommand: CommandDefinition = {
 
 export const extractInformationCommand: CommandDefinition = {
   id: "textPowerTools.extractInformation",
-  title: "Extract info (regex)",
+  title: "Extract Info (Regex)",
   category: "ExtractInfo",
   kind: "transform",
   keywords: ["regex", "extract", "capture", "replace"],
@@ -140,7 +140,7 @@ export const extractInformationCommand: CommandDefinition = {
 
 export const countOccurrencesCommand: CommandDefinition = {
   id: "textPowerTools.countOccurrences",
-  title: "Count occurrences",
+  title: "Count Occurrences",
   category: "ExtractInfo",
   kind: "transform",
   keywords: ["uniq", "count", "frequency", "occurrences", "adjacent"],

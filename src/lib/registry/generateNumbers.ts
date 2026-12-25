@@ -23,7 +23,7 @@ function parseStartIncrement(rawStart: string | undefined, rawInc: string | unde
 
 export const generateRandomDecimalFromRangeCommand: CommandDefinition = {
   id: "textPowerTools.generateRandomDecimalFromRange",
-  title: "Generate random decimal from range",
+  title: "Generate Random Decimal from Range",
   category: "GenerateFakeData",
   kind: "generate",
   keywords: ["random", "number", "decimal", "range"],
@@ -46,7 +46,7 @@ export const generateRandomDecimalFromRangeCommand: CommandDefinition = {
 
 export const generateRandomHexFromRangeCommand: CommandDefinition = {
   id: "textPowerTools.generateRandomHexFromRange",
-  title: "Generate random hex from range",
+  title: "Generate Random Hex from Range",
   category: "GenerateFakeData",
   kind: "generate",
   keywords: ["random", "number", "hex", "range"],
@@ -69,7 +69,7 @@ export const generateRandomHexFromRangeCommand: CommandDefinition = {
 
 export const generateRandomRealFromRangeCommand: CommandDefinition = {
   id: "textPowerTools.generateRandomRealFromRange",
-  title: "Generate random real from range",
+  title: "Generate Random Real from Range",
   category: "GenerateFakeData",
   kind: "generate",
   keywords: ["random", "number", "float", "real", "range"],
@@ -92,7 +92,7 @@ export const generateRandomRealFromRangeCommand: CommandDefinition = {
 
 export const insertDecimalSequenceCommand: CommandDefinition = {
   id: "textPowerTools.insertDecimalSequence",
-  title: "Insert decimal number sequence",
+  title: "Insert Decimal Number Sequence",
   category: "InsertNumbers",
   kind: "generate",
   keywords: ["numbers", "sequence", "decimal", "counter"],
@@ -109,7 +109,7 @@ export const insertDecimalSequenceCommand: CommandDefinition = {
 
 export const insertHexSequenceCommand: CommandDefinition = {
   id: "textPowerTools.insertHexSequence",
-  title: "Insert hex number sequence",
+  title: "Insert Hex Number Sequence",
   category: "InsertNumbers",
   kind: "generate",
   keywords: ["numbers", "sequence", "hex", "hexadecimal"],
@@ -128,7 +128,7 @@ export const insertHexSequenceCommand: CommandDefinition = {
 
 export const insertRomanSequenceCommand: CommandDefinition = {
   id: "textPowerTools.insertRomanSequence",
-  title: "Insert Roman numeral sequence",
+  title: "Insert Roman Numeral Sequence",
   category: "InsertNumbers",
   kind: "generate",
   keywords: ["numbers", "sequence", "roman"],

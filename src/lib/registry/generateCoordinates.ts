@@ -12,7 +12,7 @@ function parseCount(raw: string | undefined, fallback = 5): number {
 
 export const generateRandomCoordinatesCommand: CommandDefinition = {
   id: "textPowerTools.generateRandomCoordinates",
-  title: "Generate random coordinates",
+  title: "Generate Random Coordinates",
   category: "GenerateFakeData",
   kind: "generate",
   keywords: ["gps", "lat", "lon", "coordinates", "wgs84"],

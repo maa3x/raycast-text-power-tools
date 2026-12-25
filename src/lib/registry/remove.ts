@@ -22,7 +22,7 @@ function parseIntParam(raw: string | undefined, fallback: number, label: string)
 
 export const repeatTextCommand: CommandDefinition = {
   id: "textPowerTools.repeatText",
-  title: "Repeat text",
+  title: "Repeat Text",
   category: "Selection",
   kind: "transform",
   keywords: ["duplicate", "repeat", "double", "multiply"],
@@ -34,7 +34,7 @@ export const repeatTextCommand: CommandDefinition = {
 
 export const removeDuplicatesCommand: CommandDefinition = {
   id: "textPowerTools.removeDuplicates",
-  title: "Remove duplicate lines",
+  title: "Remove Duplicate Lines",
   category: "Remove",
   kind: "transform",
   keywords: ["uniq", "dedupe", "unique", "adjacent"],
@@ -70,7 +70,7 @@ export const removeDuplicatesCommand: CommandDefinition = {
 
 export const keepDuplicateOrUniqueLinesCommand: CommandDefinition = {
   id: "textPowerTools.keepDuplicateOrUniqueLines",
-  title: "Keep duplicates or unique lines",
+  title: "Keep Duplicates or Unique Lines",
   category: "Remove",
   kind: "transform",
   keywords: ["duplicates", "unique", "uniq", "keep"],
@@ -112,7 +112,7 @@ export const keepDuplicateOrUniqueLinesCommand: CommandDefinition = {
 
 export const removeEmptyOrBlankLinesCommand: CommandDefinition = {
   id: "textPowerTools.removeEmptyOrBlankLines",
-  title: "Remove empty / blank lines",
+  title: "Remove Empty / Blank Lines",
   category: "Remove",
   kind: "transform",
   keywords: ["empty", "blank", "surplus", "lines"],
@@ -148,7 +148,7 @@ export const removeEmptyOrBlankLinesCommand: CommandDefinition = {
 
 export const cleanWhitespaceCommand: CommandDefinition = {
   id: "textPowerTools.cleanWhitespace",
-  title: "Clean whitespace & newlines",
+  title: "Clean Whitespace & Newlines",
   category: "Remove",
   kind: "transform",
   keywords: ["whitespace", "newlines", "collapse", "space"],
@@ -186,7 +186,7 @@ export const cleanWhitespaceCommand: CommandDefinition = {
 
 export const keepRandomLinesCommand: CommandDefinition = {
   id: "textPowerTools.keepRandomLines",
-  title: "Keep random lines",
+  title: "Keep Random Lines",
   category: "Remove",
   kind: "transform",
   keywords: ["sample", "random", "percentage", "lines"],
@@ -212,7 +212,7 @@ export const keepRandomLinesCommand: CommandDefinition = {
 
 export const stripSpecialCharactersCommand: CommandDefinition = {
   id: "textPowerTools.stripSpecialCharacters",
-  title: "Remove control / ANSI characters",
+  title: "Remove Control / ANSI Characters",
   category: "Remove",
   kind: "transform",
   keywords: ["ansi", "control", "color", "terminal", "strip", "sanitize"],

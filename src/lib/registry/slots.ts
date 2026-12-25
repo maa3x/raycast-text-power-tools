@@ -2,7 +2,7 @@ import { CommandDefinition } from "../types";
 
 export const pasteTextSlotCommand: CommandDefinition = {
   id: "textPowerTools.pasteTextSlot",
-  title: "Paste text slot",
+  title: "Paste Text Slot",
   category: "TextSlot",
   kind: "pasteSlot",
   keywords: ["slot", "paste", "snippet", "clipboard"],
@@ -21,7 +21,7 @@ export const pasteTextSlotCommand: CommandDefinition = {
 
 export const setTextSlotCommand: CommandDefinition = {
   id: "textPowerTools.setTextSlot",
-  title: "Set text slot",
+  title: "Set Text Slot",
   category: "TextSlot",
   kind: "setSlot",
   keywords: ["slot", "save", "store", "snippet"],

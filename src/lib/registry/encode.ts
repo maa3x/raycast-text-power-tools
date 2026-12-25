@@ -18,7 +18,7 @@ const SCOPE_OPTIONS_LINE_DEFAULT = [
 
 export const urlEncodeDecodeCommand: CommandDefinition = {
   id: "textPowerTools.urlEncodeDecode",
-  title: "URL encode / decode",
+  title: "URL Encode / Decode",
   category: "Encoder",
   kind: "transform",
   keywords: ["url", "uri", "percent", "encode", "decode"],
@@ -45,7 +45,7 @@ export const urlEncodeDecodeCommand: CommandDefinition = {
 
 export const htmlEntitiesCommand: CommandDefinition = {
   id: "textPowerTools.htmlEntities",
-  title: "HTML entities encode / decode",
+  title: "HTML Entities Encode / Decode",
   category: "Encoder",
   kind: "transform",
   keywords: ["html", "entities", "encode", "decode"],
@@ -83,7 +83,7 @@ export const htmlEntitiesCommand: CommandDefinition = {
 
 export const xmlEntitiesCommand: CommandDefinition = {
   id: "textPowerTools.xmlEntities",
-  title: "XML entities encode / decode",
+  title: "XML Entities Encode / Decode",
   category: "Encoder",
   kind: "transform",
   keywords: ["xml", "entities", "encode", "decode"],
@@ -110,7 +110,7 @@ export const xmlEntitiesCommand: CommandDefinition = {
 
 export const jsonEscapeCommand: CommandDefinition = {
   id: "textPowerTools.jsonEscape",
-  title: "JSON escape / unescape",
+  title: "JSON Escape / Unescape",
   category: "Encoder",
   kind: "transform",
   keywords: ["json", "escape", "unescape", "string"],
@@ -131,7 +131,7 @@ export const jsonEscapeCommand: CommandDefinition = {
 
 export const convertToJsonStringCommand: CommandDefinition = {
   id: "textPowerTools.convertToJsonString",
-  title: "Convert lines to JSON strings",
+  title: "Convert Lines to JSON Strings",
   category: "Encoder",
   kind: "transform",
   keywords: ["json", "string", "literal", "quote"],
@@ -142,7 +142,7 @@ export const convertToJsonStringCommand: CommandDefinition = {
 
 export const unicodeEscapesCommand: CommandDefinition = {
   id: "textPowerTools.unicodeEscapes",
-  title: "Unicode escapes encode / decode",
+  title: "Unicode Escapes Encode / Decode",
   category: "Encoder",
   kind: "transform",
   keywords: ["unicode", "escape", "encode", "decode"],
@@ -169,7 +169,7 @@ export const unicodeEscapesCommand: CommandDefinition = {
 
 export const base64Command: CommandDefinition = {
   id: "textPowerTools.base64",
-  title: "Base64 encode / decode",
+  title: "Base64 Encode / Decode",
   category: "Encoder",
   kind: "transform",
   keywords: ["base64", "b64", "encode", "decode"],

@@ -40,7 +40,7 @@ function parseLengthRange(raw: string | undefined): { min: number; max: number }
 
 export const generateFakeDataCommand: CommandDefinition = {
   id: "textPowerTools.generateFakeData",
-  title: "Generate fake names",
+  title: "Generate Fake Names",
   category: "GenerateFakeData",
   kind: "generate",
   keywords: ["faker", "fake", "name", "person"],
@@ -71,7 +71,7 @@ export const generateFakeDataCommand: CommandDefinition = {
 
 export const generateRandomFromListCommand: CommandDefinition = {
   id: "textPowerTools.generateRandomFromList",
-  title: "Generate random from list",
+  title: "Generate Random from List",
   category: "GenerateFakeData",
   kind: "generate",
   keywords: ["random", "choice", "pick", "list"],
@@ -93,7 +93,7 @@ export const generateRandomFromListCommand: CommandDefinition = {
 
 export const generateRandomStringCommand: CommandDefinition = {
   id: "textPowerTools.generateRandomString",
-  title: "Generate random string",
+  title: "Generate Random String",
   category: "GenerateFakeData",
   kind: "generate",
   keywords: ["random", "word", "string", "password", "token", "hex", "ascii"],
@@ -154,7 +154,7 @@ export const generateGuidsCommand: CommandDefinition = {
 
 export const generateRandomIpsCommand: CommandDefinition = {
   id: "textPowerTools.generateRandomIps",
-  title: "Generate random IP addresses",
+  title: "Generate Random IP Addresses",
   category: "GenerateFakeData",
   kind: "generate",
   keywords: ["ip", "ipv4", "ipv6", "network"],
@@ -179,7 +179,7 @@ export const generateRandomIpsCommand: CommandDefinition = {
 
 export const insertDateTimeCommand: CommandDefinition = {
   id: "textPowerTools.insertDateTime",
-  title: "Insert date / time",
+  title: "Insert Date / Time",
   category: "InsertFacts",
   kind: "generate",
   keywords: ["date", "time", "timestamp", "utc", "unix", "iso"],
@@ -220,7 +220,7 @@ export const insertDateTimeCommand: CommandDefinition = {
 
 export const insertLineNumbersCommand: CommandDefinition = {
   id: "textPowerTools.insertLineNumbers",
-  title: "Insert line numbers",
+  title: "Insert Line Numbers",
   category: "InsertLineNumbers",
   kind: "transform",
   keywords: ["line", "numbers", "pad", "prefix"],
@@ -241,7 +241,7 @@ export const insertLineNumbersCommand: CommandDefinition = {
 
 export const insertSequenceCommand: CommandDefinition = {
   id: "textPowerTools.insertSequence",
-  title: "Insert predefined sequence",
+  title: "Insert Predefined Sequence",
   category: "InsertSeries",
   kind: "generate",
   keywords: ["sequence", "letters", "greek", "nato", "months", "days"],
@@ -290,7 +290,7 @@ export const insertSequenceCommand: CommandDefinition = {
 
 export const spreadPasteCommand: CommandDefinition = {
   id: "textPowerTools.spreadPaste",
-  title: "Spread paste from clipboard",
+  title: "Spread Paste from Clipboard",
   category: "Paste",
   kind: "transform",
   keywords: ["spread", "paste", "clipboard", "lines"],
