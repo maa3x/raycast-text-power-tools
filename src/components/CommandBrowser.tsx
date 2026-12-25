@@ -4,6 +4,7 @@ import {
   Clipboard,
   Form,
   Icon,
+  Keyboard,
   List,
   Toast,
   getSelectedText,
@@ -296,7 +297,7 @@ export function CommandBrowser({ categories, navigationTitle, initialInput }: Co
                         <Action
                           title="Copy Result to Clipboard"
                           icon={Icon.Clipboard}
-                          shortcut={{ modifiers: ["cmd", "shift"], key: "c" }}
+                          shortcut={Keyboard.Shortcut.Common.Copy}
                           onAction={() => void runDirect(cmd, "copy")}
                         />
                       </>
@@ -304,25 +305,25 @@ export function CommandBrowser({ categories, navigationTitle, initialInput }: Co
                     <Action
                       title={showPreview ? "Hide Preview" : "Show Preview"}
                       icon={Icon.Sidebar}
-                      shortcut={{ modifiers: ["cmd"], key: "p" }}
+                      shortcut={{ modifiers: ["cmd", "shift"], key: "p" }}
                       onAction={() => setShowPreview((prev) => !prev)}
                     />
                     <Action
                       title="Edit Custom Input"
                       icon={Icon.Pencil}
-                      shortcut={{ modifiers: ["cmd"], key: "e" }}
+                      shortcut={Keyboard.Shortcut.Common.Edit}
                       onAction={openCustomInputEditor}
                     />
                     <Action
                       title="Refresh Input"
                       icon={Icon.ArrowClockwise}
-                      shortcut={{ modifiers: ["cmd"], key: "r" }}
+                      shortcut={Keyboard.Shortcut.Common.Refresh}
                       onAction={() => void refreshInput(source)}
                     />
                     <Action.CopyToClipboard
                       title="Copy Command ID"
                       content={cmd.id}
-                      shortcut={{ modifiers: ["cmd", "opt"], key: "c" }}
+                      shortcut={Keyboard.Shortcut.Common.CopyName}
                     />
                   </ActionPanel>
                 }

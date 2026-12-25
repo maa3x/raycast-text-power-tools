@@ -1,11 +1,4 @@
-import {
-  Clipboard,
-  Detail,
-  LaunchType,
-  getSelectedText,
-  launchCommand,
-  showHUD,
-} from "@raycast/api";
+import { Clipboard, Detail, LaunchType, getSelectedText, launchCommand, showHUD } from "@raycast/api";
 import { useEffect, useState } from "react";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
 import { ParameterForm } from "./ParameterForm";

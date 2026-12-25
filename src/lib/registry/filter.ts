@@ -1,5 +1,11 @@
 import { CommandDefinition } from "../types";
-import { FilterSourceType, FilterTarget, countOccurrences, extractInformation, filterLines } from "../transforms/filter";
+import {
+  FilterSourceType,
+  FilterTarget,
+  countOccurrences,
+  extractInformation,
+  filterLines,
+} from "../transforms/filter";
 
 export const filterLinesIncludeCommand: CommandDefinition = {
   id: "textPowerTools.filterLinesInclude",
@@ -99,7 +105,8 @@ export const clearFilterHistoryCommand: CommandDefinition = {
   category: "FilterLines",
   kind: "clearHistory",
   keywords: ["clear", "history", "reset"],
-  historyKey: "history.filterText-string,history.filterText-regex,history.extractInfo-filter,history.extractInfo-replacement",
+  historyKey:
+    "history.filterText-string,history.filterText-regex,history.extractInfo-filter,history.extractInfo-replacement",
   execute: () => ({ output: "", message: "Cleared filter and extract history." }),
 };
 
@@ -149,8 +156,7 @@ export const countOccurrencesCommand: CommandDefinition = {
       ],
     },
   ],
-  execute: (ctx) =>
-    countOccurrences(ctx.input, { onlyAdjacent: ctx.params.mode === "adjacent", openInDetail: false }),
+  execute: (ctx) => countOccurrences(ctx.input, { onlyAdjacent: ctx.params.mode === "adjacent", openInDetail: false }),
 };
 
 export const FILTER_COMMANDS: CommandDefinition[] = [

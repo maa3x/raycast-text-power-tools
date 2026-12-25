@@ -93,12 +93,7 @@ export interface ExecutionResult {
   warning?: string;
 }
 
-export type CommandKind =
-  | "transform"
-  | "generate"
-  | "clearHistory"
-  | "setSlot"
-  | "pasteSlot";
+export type CommandKind = "transform" | "generate" | "clearHistory" | "setSlot" | "pasteSlot";
 
 export interface CommandContext {
   input: string;

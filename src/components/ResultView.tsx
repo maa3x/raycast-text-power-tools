@@ -1,4 +1,4 @@
-import { Action, ActionPanel, Clipboard, Detail, Icon, Toast, showHUD, showToast } from "@raycast/api";
+import { Action, ActionPanel, Clipboard, Detail, Icon, Keyboard, Toast, showHUD, showToast } from "@raycast/api";
 import { useMemo, useState } from "react";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
 import { pasteResultPreservingClipboard } from "./executor";
@@ -53,10 +53,7 @@ function detectLanguage(command: CommandDefinition, output: string): HighlightLa
   }
 
   // Content-based detection
-  if (
-    (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
-    (trimmed.startsWith("[") && trimmed.endsWith("]"))
-  ) {
+  if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
     try {
       JSON.parse(trimmed);
       return "json";
@@ -68,7 +65,10 @@ function detectLanguage(command: CommandDefinition, output: string): HighlightLa
   if (/^<\?xml\b/i.test(trimmed)) {
     return "xml";
   }
-  if (/^<!DOCTYPE html>/i.test(trimmed) || /<(html|head|body|div|span|section|article|main|table|form|button|a|p)\b/i.test(trimmed)) {
+  if (
+    /^<!DOCTYPE html>/i.test(trimmed) ||
+    /<(html|head|body|div|span|section|article|main|table|form|button|a|p)\b/i.test(trimmed)
+  ) {
     return "html";
   }
   if (/^<[a-zA-Z][\w:-]*(\s[^>]*)?>[\s\S]*<\/[a-zA-Z][\w:-]*>$/.test(trimmed)) {
@@ -83,7 +83,7 @@ function detectLanguage(command: CommandDefinition, output: string): HighlightLa
   if (/^#!\/(usr\/bin\/env\s+)?(ba|z|k)?sh\b/.test(trimmed)) {
     return "bash";
   }
-  if (/\b(interface|type)\s+[A-Z]\w*\s*[={]|\:\s*(string|number|boolean|unknown)\b/.test(trimmed)) {
+  if (/\b(interface|type)\s+[A-Z]\w*\s*[={]|:\s*(string|number|boolean|unknown)\b/.test(trimmed)) {
     return "typescript";
   }
   if (/\b(const|let|var|function|export|import)\b/.test(trimmed) && /[;{}]/.test(trimmed)) {
@@ -159,7 +159,7 @@ export function ResultView({ command, result, input, onUseAsInput, onChangeParam
             <Action
               title="Change Parameters"
               icon={Icon.Gear}
-              shortcut={{ modifiers: ["cmd"], key: "e" }}
+              shortcut={Keyboard.Shortcut.Common.Edit}
               onAction={onChangeParameters}
             />
           ) : null}
@@ -184,11 +184,7 @@ export function ResultView({ command, result, input, onUseAsInput, onChangeParam
               }}
             />
           ) : null}
-          <ActionPanel.Submenu
-            title="Syntax Highlight"
-            icon={Icon.Code}
-            shortcut={{ modifiers: ["cmd"], key: "l" }}
-          >
+          <ActionPanel.Submenu title="Syntax Highlight" icon={Icon.Code} shortcut={{ modifiers: ["cmd"], key: "l" }}>
             {LANGUAGES.map((lang) => (
               <Action
                 key={lang}

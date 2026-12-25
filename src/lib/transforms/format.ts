@@ -1,11 +1,6 @@
 import { joinLines, splitLinesPreserveEmpty } from "../types";
 
-export function padLines(
-  input: string,
-  direction: "start" | "end",
-  length: number,
-  fillString: string,
-): string {
+export function padLines(input: string, direction: "start" | "end", length: number, fillString: string): string {
   if (!Number.isFinite(length) || Number.isNaN(length)) {
     throw new Error("The entered pad length is not a valid number.");
   }

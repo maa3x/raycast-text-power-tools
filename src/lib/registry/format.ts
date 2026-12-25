@@ -35,7 +35,13 @@ export const padLinesCommand: CommandDefinition = {
       ],
     },
     { name: "length", label: "Target Length", type: "number", required: true, placeholder: "10" },
-    { name: "padString", label: "Pad String (optional)", type: "text", required: false, placeholder: "Default pad char" },
+    {
+      name: "padString",
+      label: "Pad String (optional)",
+      type: "text",
+      required: false,
+      placeholder: "Default pad char",
+    },
   ],
   execute: (ctx) => ({
     output: padLines(
@@ -151,8 +157,21 @@ export const joinLinesCommand: CommandDefinition = {
   kind: "transform",
   keywords: ["join", "merge", "combine", "lines", "single"],
   parameters: [
-    { name: "lineCount", label: "Lines per Group (blank or <2 = all)", type: "number", defaultValue: "", required: false },
-    { name: "joinString", label: "Separator", type: "text", defaultValue: "", placeholder: "Space, comma, pipe...", required: false },
+    {
+      name: "lineCount",
+      label: "Lines per Group (blank or <2 = all)",
+      type: "number",
+      defaultValue: "",
+      required: false,
+    },
+    {
+      name: "joinString",
+      label: "Separator",
+      type: "text",
+      defaultValue: "",
+      placeholder: "Space, comma, pipe...",
+      required: false,
+    },
   ],
   execute: (ctx) => {
     const raw = ctx.params.lineCount?.trim() ?? "";
@@ -170,7 +189,14 @@ export const splitLinesCommand: CommandDefinition = {
   kind: "transform",
   keywords: ["split", "explode", "delimiter", "comma", "space", "pipe"],
   parameters: [
-    { name: "splitString", label: "Split String", type: "text", defaultValue: ",", placeholder: ", ; | or space", required: false },
+    {
+      name: "splitString",
+      label: "Split String",
+      type: "text",
+      defaultValue: ",",
+      placeholder: ", ; | or space",
+      required: false,
+    },
   ],
   execute: (ctx) => ({ output: splitLinesByString(ctx.input, ctx.params.splitString || ",") }),
 };

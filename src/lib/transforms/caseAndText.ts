@@ -134,15 +134,7 @@ export function changeCaseLines(input: string, type: CaseTransformType): string 
 }
 
 export type TextTransformType =
-  | "removeWhitespace"
-  | "reverse"
-  | "jsonString"
-  | "latinize"
-  | "slugify"
-  | "nfc"
-  | "nfd"
-  | "nfkc"
-  | "nfkd";
+  "removeWhitespace" | "reverse" | "jsonString" | "latinize" | "slugify" | "nfc" | "nfd" | "nfkc" | "nfkd";
 
 export function transformTextLines(input: string, type: TextTransformType): string {
   return joinLines(

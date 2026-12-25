@@ -26,7 +26,7 @@ const SIGNED_RANGES: Record<NumberArithmetic, ArithmeticRange> = {
 function parseHexBigInt(raw: string, arithmetic?: NumberArithmetic): bigint | null {
   try {
     const isSigned = raw[0] === "-";
-    let num = isSigned ? -BigInt(`0x${raw.substring(1)}`) : BigInt(`0x${raw}`);
+    const num = isSigned ? -BigInt(`0x${raw.substring(1)}`) : BigInt(`0x${raw}`);
     if (arithmetic !== undefined) {
       if (num > UNSIGNED_RANGES[arithmetic].max || num < UNSIGNED_RANGES[arithmetic].min) {
         return null;

@@ -2604,6 +2604,7 @@
     {
       "name": "loremIpsumMinWordsPerSentence",
       "title": "Lorem Ipsum Min Words/Sentence",
+      "description": "Minimum number of words per generated Lorem Ipsum sentence.",
       "type": "textfield",
       "default": "4",
       "required": false
@@ -2611,6 +2612,7 @@
     {
       "name": "loremIpsumMaxWordsPerSentence",
       "title": "Lorem Ipsum Max Words/Sentence",
+      "description": "Maximum number of words per generated Lorem Ipsum sentence.",
       "type": "textfield",
       "default": "16",
       "required": false
@@ -2618,6 +2620,7 @@
     {
       "name": "loremIpsumMinSentencesPerParagraph",
       "title": "Lorem Ipsum Min Sentences/Paragraph",
+      "description": "Minimum number of sentences per generated Lorem Ipsum paragraph.",
       "type": "textfield",
       "default": "4",
       "required": false
@@ -2625,6 +2628,7 @@
     {
       "name": "loremIpsumMaxSentencesPerParagraph",
       "title": "Lorem Ipsum Max Sentences/Paragraph",
+      "description": "Maximum number of sentences per generated Lorem Ipsum paragraph.",
       "type": "textfield",
       "default": "8",
       "required": false

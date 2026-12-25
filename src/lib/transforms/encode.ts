@@ -2,14 +2,7 @@ import { decode as decodeEntities, encode as encodeEntities } from "html-entitie
 import { joinLines, splitLinesPreserveEmpty } from "../types";
 
 export type EncodingType =
-  | "url"
-  | "html"
-  | "htmlNonAscii"
-  | "htmlAllNamed"
-  | "xml"
-  | "json"
-  | "unicodeEscape"
-  | "base64";
+  "url" | "html" | "htmlNonAscii" | "htmlAllNamed" | "xml" | "json" | "unicodeEscape" | "base64";
 
 function encodeSingle(text: string, type: EncodingType): string {
   switch (type) {

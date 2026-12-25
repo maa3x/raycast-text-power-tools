@@ -26,7 +26,9 @@ export const repeatTextCommand: CommandDefinition = {
   category: "Selection",
   kind: "transform",
   keywords: ["duplicate", "repeat", "double", "multiply"],
-  parameters: [{ name: "repeatCount", label: "Repeat Count (≥ 2)", type: "number", defaultValue: "2", required: false }],
+  parameters: [
+    { name: "repeatCount", label: "Repeat Count (≥ 2)", type: "number", defaultValue: "2", required: false },
+  ],
   execute: (ctx) => ({ output: repeatText(ctx.input, parseIntParam(ctx.params.repeatCount, 2, "Repeat count")) }),
 };
 

@@ -1,11 +1,7 @@
 import { LoremIpsum } from "lorem-ipsum";
 import { TransformSettings, joinLines } from "../types";
 
-export function generateLoremIpsum(
-  kind: "sentence" | "paragraph",
-  count: number,
-  settings: TransformSettings,
-): string {
+export function generateLoremIpsum(kind: "sentence" | "paragraph", count: number, settings: TransformSettings): string {
   const n = Math.max(1, Math.min(100, Math.floor(count || 1)));
   const lorem = new LoremIpsum({
     wordsPerSentence: {

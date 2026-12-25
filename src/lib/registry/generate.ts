@@ -123,7 +123,7 @@ export const generateRandomStringCommand: CommandDefinition = {
     const table =
       charset === "hex"
         ? getHexCharTable(ctx.settings)
-        : CHAR_TABLES[charset as keyof typeof CHAR_TABLES] ?? CHAR_TABLES.alphanumeric;
+        : (CHAR_TABLES[charset as keyof typeof CHAR_TABLES] ?? CHAR_TABLES.alphanumeric);
     return { output: generateRandomCharWords(table, min, max, parseCount(ctx.params.count)) };
   },
 };

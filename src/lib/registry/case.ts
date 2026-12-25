@@ -38,7 +38,20 @@ export const changeCaseCommand: CommandDefinition = {
   title: "Change case",
   category: "ChangeLetters",
   kind: "transform",
-  keywords: ["case", "camel", "pascal", "snake", "kebab", "dash", "constant", "dot", "title", "sentence", "sponge", "swap"],
+  keywords: [
+    "case",
+    "camel",
+    "pascal",
+    "snake",
+    "kebab",
+    "dash",
+    "constant",
+    "dot",
+    "title",
+    "sentence",
+    "sponge",
+    "swap",
+  ],
   parameters: [
     {
       name: "caseType",

@@ -12,13 +12,7 @@ interface ParameterFormProps {
   onUseAsInput?: (text: string) => void | Promise<void>;
 }
 
-export function ParameterForm({
-  command,
-  initialInput,
-  initialParams,
-  onExecute,
-  onUseAsInput,
-}: ParameterFormProps) {
+export function ParameterForm({ command, initialInput, initialParams, onExecute, onUseAsInput }: ParameterFormProps) {
   const { push, pop } = useNavigation();
   const params = command.parameters ?? [];
   const [histories, setHistories] = useState<Record<string, string[]>>({});

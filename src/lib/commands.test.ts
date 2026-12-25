@@ -34,12 +34,10 @@ describe("Filter & Extract", () => {
     expect(run("textPowerTools.filterLinesInclude", sample, { filter: "ERROR" }).output).toBe(
       "ERROR disk full\nERROR timeout",
     );
-    expect(run("textPowerTools.filterLinesExclude", sample, { filter: "ERROR" }).output).toBe(
-      "INFO start\nWARN retry",
-    );
-    expect(run("textPowerTools.filterLinesInclude", sample, { filter: "^(INFO|WARN)", sourceType: "regex" }).output).toBe(
-      "INFO start\nWARN retry",
-    );
+    expect(run("textPowerTools.filterLinesExclude", sample, { filter: "ERROR" }).output).toBe("INFO start\nWARN retry");
+    expect(
+      run("textPowerTools.filterLinesInclude", sample, { filter: "^(INFO|WARN)", sourceType: "regex" }).output,
+    ).toBe("INFO start\nWARN retry");
     const cut = run("textPowerTools.filterLinesInclude", sample, {
       filter: "ERROR",
       sourceType: "regex",
@@ -72,15 +70,17 @@ describe("Pad, Affix, Trim, Table, Join & Split", () => {
     expect(run("textPowerTools.affixLines", "a\nb", { mode: "prefix", prefix: "- " }).output).toBe("- a\n- b");
     expect(run("textPowerTools.affixLines", "a\nb", { mode: "suffix", prefix: ";" }).output).toBe("a;\nb;");
     expect(run("textPowerTools.affixLines", "a\nb", { mode: "both", prefix: '"' }).output).toBe('"a"\n"b"');
-    expect(run("textPowerTools.affixLines", "a\nb", { mode: "wrap", prefix: "[", suffix: "]" }).output).toBe("[a]\n[b]");
+    expect(run("textPowerTools.affixLines", "a\nb", { mode: "wrap", prefix: "[", suffix: "]" }).output).toBe(
+      "[a]\n[b]",
+    );
     expect(run("textPowerTools.trimLines", "  a  \n\tb ", { direction: "start" }).output).toBe("a  \nb ");
     expect(run("textPowerTools.trimLines", "  a  \n\tb ", { direction: "both" }).output).toBe("a\nb");
   });
 
   it("formats table, joins, and splits lines", () => {
-    expect(run("textPowerTools.formatContentAsTable", "a|bb\nccc|d", { delimiter: "|", padding: "padded" }).output).toBe(
-      "a   | bb\nccc | d",
-    );
+    expect(
+      run("textPowerTools.formatContentAsTable", "a|bb\nccc|d", { delimiter: "|", padding: "padded" }).output,
+    ).toBe("a   | bb\nccc | d");
     expect(run("textPowerTools.joinLines", "a\nb\nc\nd", { lineCount: "2", joinString: "," }).output).toBe("a,b\nc,d");
     expect(run("textPowerTools.joinLines", "a\nb\nc\nd", { lineCount: "3", joinString: " " }).output).toBe("a b c\nd");
     expect(run("textPowerTools.joinLines", "a\nb\nc\nd", { lineCount: "", joinString: "," }).output).toBe("a,b,c,d");
@@ -110,34 +110,65 @@ describe("Change Case & Text Transformations", () => {
 
 describe("Sorting", () => {
   it("sorts semver, decimal, hex, ip, column, reverse", () => {
-    expect(run("textPowerTools.sortLines", "1.10.0\n1.2.0\n2.0.0", { method: "semver", direction: "ascending" }).output).toBe(
-      "1.2.0\n1.10.0\n2.0.0",
-    );
+    expect(
+      run("textPowerTools.sortLines", "1.10.0\n1.2.0\n2.0.0", { method: "semver", direction: "ascending" }).output,
+    ).toBe("1.2.0\n1.10.0\n2.0.0");
     expect(run("textPowerTools.sortLines", "10\n2\n30", { method: "decimal", direction: "ascending" }).output).toBe(
       "2\n10\n30",
     );
     expect(run("textPowerTools.sortLines", "a\nff\n2", { method: "hexadecimal", direction: "descending" }).output).toBe(
       "ff\na\n2",
     );
-    expect(run("textPowerTools.sortLines", "10.0.0.2\n10.0.0.10\n10.0.0.1", { method: "ipAddress", direction: "ascending" }).output).toBe(
-      "10.0.0.1\n10.0.0.2\n10.0.0.10",
-    );
-    expect(run("textPowerTools.sortLinesAtColumn", "1-c\n2-a\n3-b", { column: "3", sensitivity: "sensitive", direction: "ascending" }).output).toBe(
-      "2-a\n3-b\n1-c",
-    );
+    expect(
+      run("textPowerTools.sortLines", "10.0.0.2\n10.0.0.10\n10.0.0.1", { method: "ipAddress", direction: "ascending" })
+        .output,
+    ).toBe("10.0.0.1\n10.0.0.2\n10.0.0.10");
+    expect(
+      run("textPowerTools.sortLinesAtColumn", "1-c\n2-a\n3-b", {
+        column: "3",
+        sensitivity: "sensitive",
+        direction: "ascending",
+      }).output,
+    ).toBe("2-a\n3-b\n1-c");
     expect(run("textPowerTools.reverseLines", "a\nb\nc").output).toBe("c\nb\na");
   });
 });
 
 describe("Encoders & Number Converters", () => {
   it("roundtrips encodings and escapes JSON to a single line", () => {
-    expect(run("textPowerTools.urlEncodeDecode", run("textPowerTools.urlEncodeDecode", "a b&c", { direction: "encode" }).output, { direction: "decode" }).output).toBe("a b&c");
-    expect(run("textPowerTools.base64", run("textPowerTools.base64", "hello", { direction: "encode" }).output, { direction: "decode" }).output).toBe("hello");
-    expect(run("textPowerTools.htmlEntities", run("textPowerTools.htmlEntities", "<b>&</b>", { direction: "encode" }).output, { direction: "decode" }).output).toBe("<b>&</b>");
-    expect(run("textPowerTools.xmlEntities", run("textPowerTools.xmlEntities", "<x attr='1'/>", { direction: "encode" }).output, { direction: "decode" }).output).toBe("<x attr='1'/>");
+    expect(
+      run(
+        "textPowerTools.urlEncodeDecode",
+        run("textPowerTools.urlEncodeDecode", "a b&c", { direction: "encode" }).output,
+        { direction: "decode" },
+      ).output,
+    ).toBe("a b&c");
+    expect(
+      run("textPowerTools.base64", run("textPowerTools.base64", "hello", { direction: "encode" }).output, {
+        direction: "decode",
+      }).output,
+    ).toBe("hello");
+    expect(
+      run(
+        "textPowerTools.htmlEntities",
+        run("textPowerTools.htmlEntities", "<b>&</b>", { direction: "encode" }).output,
+        { direction: "decode" },
+      ).output,
+    ).toBe("<b>&</b>");
+    expect(
+      run(
+        "textPowerTools.xmlEntities",
+        run("textPowerTools.xmlEntities", "<x attr='1'/>", { direction: "encode" }).output,
+        { direction: "decode" },
+      ).output,
+    ).toBe("<x attr='1'/>");
     expect(run("textPowerTools.jsonEscape", 'a"b\nc', { direction: "encode" }).output).toBe('a\\"b\\nc');
     expect(run("textPowerTools.jsonEscape", 'a\\"b\\nc', { direction: "decode" }).output).toBe('a"b\nc');
-    expect(run("textPowerTools.unicodeEscapes", run("textPowerTools.unicodeEscapes", "hi", { direction: "encode" }).output, { direction: "decode" }).output).toBe("hi");
+    expect(
+      run("textPowerTools.unicodeEscapes", run("textPowerTools.unicodeEscapes", "hi", { direction: "encode" }).output, {
+        direction: "decode",
+      }).output,
+    ).toBe("hi");
   });
 
   it("converts and increments decimal/hex numbers including 8-bit arithmetic", () => {
@@ -147,9 +178,10 @@ describe("Encoders & Number Converters", () => {
     expect(run("textPowerTools.changeDecimalNumbers", "10\n-1", { increment: "1" }).output).toBe("11\n0");
     expect(run("textPowerTools.changeHexNumbers", "a\n10", { increment: "-1" }).output).toBe("9\nf");
     expect(run("textPowerTools.changeDecimalNumbers", "10\n20", { increment: "5" }).output).toBe("15\n25");
-    expect(run("textPowerTools.commaizeNumbers", "1000\n-1234567.89\nTotal: 9876543", { mode: "add", separator: "," }).output).toBe(
-      "1,000\n-1,234,567.89\nTotal: 9,876,543",
-    );
+    expect(
+      run("textPowerTools.commaizeNumbers", "1000\n-1234567.89\nTotal: 9876543", { mode: "add", separator: "," })
+        .output,
+    ).toBe("1,000\n-1,234,567.89\nTotal: 9,876,543");
     expect(run("textPowerTools.commaizeNumbers", "1000000", { mode: "add", separator: "_" }).output).toBe("1_000_000");
     expect(run("textPowerTools.commaizeNumbers", "1,234,567.89", { mode: "remove" }).output).toBe("1234567.89");
   });
@@ -163,10 +195,16 @@ describe("Remove & Clean", () => {
     expect(run("textPowerTools.cleanWhitespace", "a   b\t\tc", { mode: "collapseSpaces" }).output).toBe("a b c");
     expect(run("textPowerTools.removeDuplicates", "a\nb\na\nc", { mode: "all" }).output).toBe("a\nb\nc");
     expect(run("textPowerTools.removeDuplicates", "a\na\nb\na", { mode: "adjacent" }).output).toBe("a\nb\na");
-    expect(run("textPowerTools.keepDuplicateOrUniqueLines", "a\nb\na\nc\nb", { what: "duplicates" }).output).toBe("a\nb");
+    expect(run("textPowerTools.keepDuplicateOrUniqueLines", "a\nb\na\nc\nb", { what: "duplicates" }).output).toBe(
+      "a\nb",
+    );
     expect(run("textPowerTools.keepDuplicateOrUniqueLines", "a\nb\na\nc", { what: "uniques" }).output).toBe("b\nc");
-    expect(run("textPowerTools.removeEmptyOrBlankLines", "a\n\nb\n\nc", { type: "empty", mode: "all" }).output).toBe("a\nb\nc");
-    expect(run("textPowerTools.removeEmptyOrBlankLines", "a\n\n\nb", { type: "empty", mode: "surplus" }).output).toBe("a\n\nb");
+    expect(run("textPowerTools.removeEmptyOrBlankLines", "a\n\nb\n\nc", { type: "empty", mode: "all" }).output).toBe(
+      "a\nb\nc",
+    );
+    expect(run("textPowerTools.removeEmptyOrBlankLines", "a\n\n\nb", { type: "empty", mode: "surplus" }).output).toBe(
+      "a\n\nb",
+    );
     expect(run("textPowerTools.stripSpecialCharacters", "\u001b[31mred\u001b[0m", { type: "ansi" }).output).toBe("red");
     expect(run("textPowerTools.stripSpecialCharacters", "a\u0000b\u0007c", { type: "control" }).output).toBe("abc");
   });
@@ -174,17 +212,41 @@ describe("Remove & Clean", () => {
 
 describe("Generators & Sequences", () => {
   it("generates GUIDs, IPs, coordinates, strings, sequences, line numbers, spread paste", () => {
-    expect(run("textPowerTools.generateGuids", "", { format: "withDash", count: "2" }).output.split("\n")).toHaveLength(2);
+    expect(run("textPowerTools.generateGuids", "", { format: "withDash", count: "2" }).output.split("\n")).toHaveLength(
+      2,
+    );
     expect(run("textPowerTools.generateGuids", "", { format: "noDash", count: "1" }).output).not.toContain("-");
-    expect(run("textPowerTools.generateRandomIps", "", { type: "ipv4", count: "3" }).output.split("\n")).toHaveLength(3);
-    expect(run("textPowerTools.generateRandomCoordinates", "", { region: "Europe", count: "2" }).output.split("\n")).toHaveLength(2);
-    expect(run("textPowerTools.generateRandomString", "", { charset: "lowercase", length: "6-10", count: "3" }).output.split("\n")).toHaveLength(3);
-    expect(run("textPowerTools.insertDecimalSequence", "", { start: "10", increment: "5", count: "3" }).output).toBe("10\n15\n20");
-    expect(run("textPowerTools.insertRomanSequence", "", { start: "1", increment: "1", count: "4" }).output).toBe("I\nII\nIII\nIV");
-    expect(run("textPowerTools.insertSequence", "", { sequence: "lowercaseGreek", count: "24" }).output.endsWith("ω")).toBe(true);
-    expect(run("textPowerTools.insertLineNumbers", "a\nb\nc\nd\ne\nf\ng\nh\ni\nj", { style: "padded" }).output.startsWith("01 a")).toBe(true);
-    expect(run("textPowerTools.spreadPaste", "x\ny\nz", { mode: "once", emptyLines: "include" }, "1\n2").output).toBe("1\n2\nz");
-    expect(run("textPowerTools.spreadPaste", "x\ny\nz", { mode: "repeat", emptyLines: "include" }, "1\n2").output).toBe("1\n2\n1");
+    expect(run("textPowerTools.generateRandomIps", "", { type: "ipv4", count: "3" }).output.split("\n")).toHaveLength(
+      3,
+    );
+    expect(
+      run("textPowerTools.generateRandomCoordinates", "", { region: "Europe", count: "2" }).output.split("\n"),
+    ).toHaveLength(2);
+    expect(
+      run("textPowerTools.generateRandomString", "", { charset: "lowercase", length: "6-10", count: "3" }).output.split(
+        "\n",
+      ),
+    ).toHaveLength(3);
+    expect(run("textPowerTools.insertDecimalSequence", "", { start: "10", increment: "5", count: "3" }).output).toBe(
+      "10\n15\n20",
+    );
+    expect(run("textPowerTools.insertRomanSequence", "", { start: "1", increment: "1", count: "4" }).output).toBe(
+      "I\nII\nIII\nIV",
+    );
+    expect(
+      run("textPowerTools.insertSequence", "", { sequence: "lowercaseGreek", count: "24" }).output.endsWith("ω"),
+    ).toBe(true);
+    expect(
+      run("textPowerTools.insertLineNumbers", "a\nb\nc\nd\ne\nf\ng\nh\ni\nj", { style: "padded" }).output.startsWith(
+        "01 a",
+      ),
+    ).toBe(true);
+    expect(run("textPowerTools.spreadPaste", "x\ny\nz", { mode: "once", emptyLines: "include" }, "1\n2").output).toBe(
+      "1\n2\nz",
+    );
+    expect(run("textPowerTools.spreadPaste", "x\ny\nz", { mode: "repeat", emptyLines: "include" }, "1\n2").output).toBe(
+      "1\n2\n1",
+    );
   });
 });
 
@@ -227,14 +289,18 @@ describe("Regression fixes", () => {
     expect(run("textPowerTools.formatContentAsTable", "|a\nbb|c", { delimiter: "|", padding: "padded" }).output).toBe(
       "   | a\nbb | c",
     );
-    expect(run("textPowerTools.sortLines", "alpha zzz  \nbeta aaa ", { method: "lastWord", direction: "ascending" }).output).toBe(
-      "beta aaa \nalpha zzz  ",
-    );
-    expect(() => run("textPowerTools.sortLines", "not-a-semver\n1.0.0", { method: "semver", direction: "ascending" })).toThrow(
-      /invalid semantic version/i,
-    );
+    expect(
+      run("textPowerTools.sortLines", "alpha zzz  \nbeta aaa ", { method: "lastWord", direction: "ascending" }).output,
+    ).toBe("beta aaa \nalpha zzz  ");
+    expect(() =>
+      run("textPowerTools.sortLines", "not-a-semver\n1.0.0", { method: "semver", direction: "ascending" }),
+    ).toThrow(/invalid semantic version/i);
     expect(run("textPowerTools.reverseText", "a👍🏽b").output).toBe("b👍🏽a");
-    expect(run("textPowerTools.generateRandomCoordinates", "", { region: "Africa", count: "2" }).output.split("\n")).toHaveLength(2);
-    expect(run("textPowerTools.generateRandomCoordinates", "", { region: "SouthAmerica", count: "2" }).output.split("\n")).toHaveLength(2);
+    expect(
+      run("textPowerTools.generateRandomCoordinates", "", { region: "Africa", count: "2" }).output.split("\n"),
+    ).toHaveLength(2);
+    expect(
+      run("textPowerTools.generateRandomCoordinates", "", { region: "SouthAmerica", count: "2" }).output.split("\n"),
+    ).toHaveLength(2);
   });
 });

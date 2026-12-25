@@ -32,11 +32,7 @@ function countWords(text: string): number {
 }
 
 function countGraphemes(text: string): number {
-  let count = 0;
-  for (const _ of graphemeSegmenter.segment(text)) {
-    count++;
-  }
-  return count;
+  return [...graphemeSegmenter.segment(text)].length;
 }
 
 function compareNumbers(a: number, b: number): number {
