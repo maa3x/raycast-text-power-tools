@@ -3,7 +3,7 @@
   "name": "text-power-tools",
   "title": "Text Power Tools",
   "description": "All-in-one advanced text manipulation with 59 commands ported from VS Code Text Power Tools: filter/grep lines, extract info, pad/affix, tables, case changes, join/split, sort, fake data, sequences, number conversions, encoders/decoders, text slots, and cleanup.",
-  "icon": "command-icon.png",
+  "icon": "icon.png",
   "author": "matrix",
   "categories": [
     "Developer Tools",
