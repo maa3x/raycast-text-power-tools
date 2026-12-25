@@ -24,56 +24,64 @@
       "title": "Filter & Extract Lines",
       "subtitle": "Text Power Tools",
       "description": "Filter lines by string, regex (grep), selection, extract info, or count occurrences.",
-      "mode": "view"
+      "mode": "view",
+      "icon": "icons/filter-include.png"
     },
     {
       "name": "change-case",
       "title": "Change Case & Transform",
       "subtitle": "Text Power Tools",
       "description": "Convert between camel, Pascal, snake, kebab, constant, dot, title, sentence, sponge, swap case, reverse, latinize, slugify, and Unicode normalization.",
-      "mode": "view"
+      "mode": "view",
+      "icon": "icons/case-pascal.png"
     },
     {
       "name": "sort-lines",
       "title": "Sort Lines",
       "subtitle": "Text Power Tools",
       "description": "Sort lines case-sensitively, by column, length, word/grapheme count, last word, semver, IP address, decimal, hex, shuffle, or reverse.",
-      "mode": "view"
+      "mode": "view",
+      "icon": "icons/sort-lines.png"
     },
     {
       "name": "encode-decode",
       "title": "Encode & Decode",
       "subtitle": "Text Power Tools",
       "description": "URL, HTML entities, XML entities, JSON escape/string, Unicode escape sequences, and Base64.",
-      "mode": "view"
+      "mode": "view",
+      "icon": "icons/url-encode.png"
     },
     {
       "name": "generate-fake-data",
       "title": "Generate Fake Data",
       "subtitle": "Text Power Tools",
       "description": "Generate random numbers, strings, GUIDs, IPv4/IPv6 addresses, WGS84 coordinates, Lorem Ipsum, and localized names.",
-      "mode": "view"
+      "mode": "view",
+      "icon": "icons/fake-names.png"
     },
     {
       "name": "insert-data",
       "title": "Insert Numbers, Dates & Sequences",
       "subtitle": "Text Power Tools",
       "description": "Insert dates, timestamps, paths, decimal/hex/Roman sequences, line numbers, letters, Greek letters, NATO phonetic, months, and days.",
-      "mode": "view"
+      "mode": "view",
+      "icon": "icons/dec-sequence.png"
     },
     {
       "name": "remove-clean",
       "title": "Remove & Clean Text",
       "subtitle": "Text Power Tools",
       "description": "Remove whitespace, newlines, duplicates, empty/blank lines, control characters, ANSI escape codes, or keep random/duplicate/unique lines.",
-      "mode": "view"
+      "mode": "view",
+      "icon": "icons/trim-lines.png"
     },
     {
       "name": "text-slots",
       "title": "Text Slots & Spread Paste",
       "subtitle": "Text Power Tools",
       "description": "Store and paste persistent text slots (1–5) and spread-paste clipboard lines.",
-      "mode": "view"
+      "mode": "view",
+      "icon": "icons/text-slots.png"
     },
     {
       "name": "cmd-filter-lines-include",
@@ -81,6 +89,7 @@
       "subtitle": "Filter Lines",
       "description": "Filter lines (include) (textPowerTools.filterLinesInclude)",
       "mode": "view",
+      "icon": "icons/filter-include.png",
       "arguments": [
         {
           "name": "filter",
@@ -141,6 +150,7 @@
       "subtitle": "Filter Lines",
       "description": "Filter lines (exclude) (textPowerTools.filterLinesExclude)",
       "mode": "view",
+      "icon": "icons/filter-exclude.png",
       "arguments": [
         {
           "name": "filter",
@@ -201,6 +211,7 @@
       "subtitle": "Filter Lines",
       "description": "Clear filter & extract history (textPowerTools.clearFilterHistory)",
       "mode": "no-view",
+      "icon": "icons/clear-history.png",
       "keywords": [
         "clear",
         "history",
@@ -213,6 +224,7 @@
       "subtitle": "Extract Info & Count",
       "description": "Extract info (regex) (textPowerTools.extractInformation)",
       "mode": "view",
+      "icon": "icons/extract-info.png",
       "arguments": [
         {
           "name": "filter",
@@ -240,6 +252,7 @@
       "subtitle": "Extract Info & Count",
       "description": "Count occurrences (textPowerTools.countOccurrences)",
       "mode": "view",
+      "icon": "icons/count-occurrences.png",
       "arguments": [
         {
           "name": "mode",
@@ -272,6 +285,7 @@
       "subtitle": "Pad & Affix",
       "description": "Pad lines (textPowerTools.padLines)",
       "mode": "view",
+      "icon": "icons/pad-lines.png",
       "arguments": [
         {
           "name": "direction",
@@ -315,6 +329,7 @@
       "subtitle": "Pad & Affix",
       "description": "Affix / wrap lines (textPowerTools.affixLines)",
       "mode": "view",
+      "icon": "icons/affix-lines.png",
       "arguments": [
         {
           "name": "mode",
@@ -369,6 +384,7 @@
       "subtitle": "Trim",
       "description": "Trim lines (textPowerTools.trimLines)",
       "mode": "view",
+      "icon": "icons/trim-lines.png",
       "arguments": [
         {
           "name": "direction",
@@ -405,6 +421,7 @@
       "subtitle": "Format as Table",
       "description": "Format as table (textPowerTools.formatContentAsTable)",
       "mode": "view",
+      "icon": "icons/format-table.png",
       "arguments": [
         {
           "name": "delimiter",
@@ -445,6 +462,7 @@
       "subtitle": "Join & Split Lines",
       "description": "Join every N lines (textPowerTools.joinLines)",
       "mode": "view",
+      "icon": "icons/join-lines.png",
       "arguments": [
         {
           "name": "lineCount",
@@ -473,6 +491,7 @@
       "subtitle": "Join & Split Lines",
       "description": "Split lines by string (textPowerTools.splitLines)",
       "mode": "view",
+      "icon": "icons/split-lines.png",
       "arguments": [
         {
           "name": "splitString",
@@ -496,6 +515,7 @@
       "subtitle": "Separate Words",
       "description": "Separate words (textPowerTools.separateWords)",
       "mode": "view",
+      "icon": "icons/separate-words.png",
       "arguments": [
         {
           "name": "separator",
@@ -533,6 +553,7 @@
       "subtitle": "Change Case & Transform",
       "description": "Change case (textPowerTools.changeCase)",
       "mode": "view",
+      "icon": "icons/case-pascal.png",
       "arguments": [
         {
           "name": "caseType",
@@ -604,6 +625,7 @@
       "subtitle": "Change Case & Transform",
       "description": "Unicode normalize (textPowerTools.unicodeNormalize)",
       "mode": "view",
+      "icon": "icons/unicode-normalize.png",
       "arguments": [
         {
           "name": "form",
@@ -645,6 +667,7 @@
       "subtitle": "Change Case & Transform",
       "description": "Reverse text (textPowerTools.reverseText)",
       "mode": "no-view",
+      "icon": "icons/reverse-text.png",
       "keywords": [
         "reverse",
         "flip",
@@ -657,6 +680,7 @@
       "subtitle": "Change Case & Transform",
       "description": "Latinize (remove diacritics) (textPowerTools.latinize)",
       "mode": "no-view",
+      "icon": "icons/latinize.png",
       "keywords": [
         "latinize",
         "ascii",
@@ -670,6 +694,7 @@
       "subtitle": "Change Case & Transform",
       "description": "Slugify (textPowerTools.slugify)",
       "mode": "no-view",
+      "icon": "icons/slugify.png",
       "keywords": [
         "slug",
         "url",
@@ -682,6 +707,7 @@
       "subtitle": "Sort Lines",
       "description": "Sort lines (textPowerTools.sortLines)",
       "mode": "view",
+      "icon": "icons/sort-lines.png",
       "arguments": [
         {
           "name": "method",
@@ -766,6 +792,7 @@
       "subtitle": "Sort Lines",
       "description": "Sort lines at column (textPowerTools.sortLinesAtColumn)",
       "mode": "view",
+      "icon": "icons/sort-column.png",
       "arguments": [
         {
           "name": "column",
@@ -817,6 +844,7 @@
       "subtitle": "Sort Lines",
       "description": "Shuffle lines (textPowerTools.shuffleLines)",
       "mode": "no-view",
+      "icon": "icons/shuffle-lines.png",
       "keywords": [
         "random",
         "randomize",
@@ -829,6 +857,7 @@
       "subtitle": "Sort Lines",
       "description": "Reverse lines (textPowerTools.reverseLines)",
       "mode": "no-view",
+      "icon": "icons/reverse-lines.png",
       "keywords": [
         "reverse",
         "invert",
@@ -841,6 +870,7 @@
       "subtitle": "Repeat & Selection",
       "description": "Repeat text (textPowerTools.repeatText)",
       "mode": "view",
+      "icon": "icons/align-columns.png",
       "arguments": [
         {
           "name": "repeatCount",
@@ -862,6 +892,7 @@
       "subtitle": "Remove & Clean",
       "description": "Remove duplicate lines (textPowerTools.removeDuplicates)",
       "mode": "view",
+      "icon": "icons/filter-exclude.png",
       "arguments": [
         {
           "name": "mode",
@@ -909,6 +940,7 @@
       "subtitle": "Remove & Clean",
       "description": "Keep duplicates or unique lines (textPowerTools.keepDuplicateOrUniqueLines)",
       "mode": "view",
+      "icon": "icons/match-grep.png",
       "arguments": [
         {
           "name": "what",
@@ -960,6 +992,7 @@
       "subtitle": "Remove & Clean",
       "description": "Remove empty / blank lines (textPowerTools.removeEmptyOrBlankLines)",
       "mode": "view",
+      "icon": "icons/grep-cut.png",
       "arguments": [
         {
           "name": "type",
@@ -1007,6 +1040,7 @@
       "subtitle": "Remove & Clean",
       "description": "Clean whitespace & newlines (textPowerTools.cleanWhitespace)",
       "mode": "view",
+      "icon": "icons/trim-lines.png",
       "arguments": [
         {
           "name": "mode",
@@ -1050,6 +1084,7 @@
       "subtitle": "Remove & Clean",
       "description": "Keep random lines (textPowerTools.keepRandomLines)",
       "mode": "view",
+      "icon": "icons/shuffle-lines.png",
       "arguments": [
         {
           "name": "unit",
@@ -1087,6 +1122,7 @@
       "subtitle": "Remove & Clean",
       "description": "Remove control / ANSI characters (textPowerTools.stripSpecialCharacters)",
       "mode": "view",
+      "icon": "icons/strip-ansi.png",
       "arguments": [
         {
           "name": "type",
@@ -1124,6 +1160,7 @@
       "subtitle": "Generate Fake Data",
       "description": "Generate fake names (textPowerTools.generateFakeData)",
       "mode": "view",
+      "icon": "icons/fake-names.png",
       "arguments": [
         {
           "name": "dataType",
@@ -1205,6 +1242,7 @@
       "subtitle": "Generate Fake Data",
       "description": "Generate random from list (textPowerTools.generateRandomFromList)",
       "mode": "view",
+      "icon": "icons/random-string.png",
       "arguments": [
         {
           "name": "items",
@@ -1232,6 +1270,7 @@
       "subtitle": "Generate Fake Data",
       "description": "Generate random string (textPowerTools.generateRandomString)",
       "mode": "view",
+      "icon": "icons/random-string.png",
       "arguments": [
         {
           "name": "charset",
@@ -1298,6 +1337,7 @@
       "subtitle": "Generate Fake Data",
       "description": "Generate GUIDs / UUIDs (textPowerTools.generateGuids)",
       "mode": "view",
+      "icon": "icons/uuid-guid.png",
       "arguments": [
         {
           "name": "format",
@@ -1335,6 +1375,7 @@
       "subtitle": "Generate Fake Data",
       "description": "Generate random IP addresses (textPowerTools.generateRandomIps)",
       "mode": "view",
+      "icon": "icons/random-ips.png",
       "arguments": [
         {
           "name": "type",
@@ -1372,6 +1413,7 @@
       "subtitle": "Insert Dates & Times",
       "description": "Insert date / time (textPowerTools.insertDateTime)",
       "mode": "view",
+      "icon": "icons/clear-history.png",
       "arguments": [
         {
           "name": "kind",
@@ -1429,6 +1471,7 @@
       "subtitle": "Insert Line Numbers",
       "description": "Insert line numbers (textPowerTools.insertLineNumbers)",
       "mode": "view",
+      "icon": "icons/dec-sequence.png",
       "arguments": [
         {
           "name": "style",
@@ -1460,6 +1503,7 @@
       "subtitle": "Insert Predefined Sequences",
       "description": "Insert predefined sequence (textPowerTools.insertSequence)",
       "mode": "view",
+      "icon": "icons/hex-sequence.png",
       "arguments": [
         {
           "name": "sequence",
@@ -1543,6 +1587,7 @@
       "subtitle": "Spread Paste",
       "description": "Spread paste from clipboard (textPowerTools.spreadPaste)",
       "mode": "view",
+      "icon": "icons/spread-paste.png",
       "arguments": [
         {
           "name": "mode",
@@ -1590,6 +1635,7 @@
       "subtitle": "Generate Fake Data",
       "description": "Generate random decimal from range (textPowerTools.generateRandomDecimalFromRange)",
       "mode": "view",
+      "icon": "icons/dec-sequence.png",
       "arguments": [
         {
           "name": "rangeStart",
@@ -1623,6 +1669,7 @@
       "subtitle": "Generate Fake Data",
       "description": "Generate random hex from range (textPowerTools.generateRandomHexFromRange)",
       "mode": "view",
+      "icon": "icons/hex-sequence.png",
       "arguments": [
         {
           "name": "rangeStart",
@@ -1656,6 +1703,7 @@
       "subtitle": "Generate Fake Data",
       "description": "Generate random real from range (textPowerTools.generateRandomRealFromRange)",
       "mode": "view",
+      "icon": "icons/commaize.png",
       "arguments": [
         {
           "name": "rangeStart",
@@ -1690,6 +1738,7 @@
       "subtitle": "Insert Number Sequences",
       "description": "Insert decimal number sequence (textPowerTools.insertDecimalSequence)",
       "mode": "view",
+      "icon": "icons/dec-sequence.png",
       "arguments": [
         {
           "name": "start",
@@ -1723,6 +1772,7 @@
       "subtitle": "Insert Number Sequences",
       "description": "Insert hex number sequence (textPowerTools.insertHexSequence)",
       "mode": "view",
+      "icon": "icons/hex-sequence.png",
       "arguments": [
         {
           "name": "start",
@@ -1756,6 +1806,7 @@
       "subtitle": "Insert Number Sequences",
       "description": "Insert Roman numeral sequence (textPowerTools.insertRomanSequence)",
       "mode": "view",
+      "icon": "icons/roman-sequence.png",
       "arguments": [
         {
           "name": "start",
@@ -1788,6 +1839,7 @@
       "subtitle": "Generate Fake Data",
       "description": "Generate random coordinates (textPowerTools.generateRandomCoordinates)",
       "mode": "view",
+      "icon": "icons/random-coords.png",
       "arguments": [
         {
           "name": "region",
@@ -1842,6 +1894,7 @@
       "subtitle": "Generate Fake Data",
       "description": "Generate Lorem ipsum (textPowerTools.generateLoremIpsum)",
       "mode": "view",
+      "icon": "icons/lorem-ipsum.png",
       "arguments": [
         {
           "name": "kind",
@@ -1880,6 +1933,7 @@
       "subtitle": "Text Slots (1–5)",
       "description": "Paste text slot (textPowerTools.pasteTextSlot)",
       "mode": "view",
+      "icon": "icons/text-slots.png",
       "arguments": [
         {
           "name": "slot",
@@ -1923,6 +1977,7 @@
       "subtitle": "Text Slots (1–5)",
       "description": "Set text slot (textPowerTools.setTextSlot)",
       "mode": "view",
+      "icon": "icons/text-slots.png",
       "arguments": [
         {
           "name": "slot",
@@ -1972,6 +2027,7 @@
       "subtitle": "Convert & Format Numbers",
       "description": "Convert hex to decimal (textPowerTools.convertHexToDecimal)",
       "mode": "view",
+      "icon": "icons/hex-to-dec.png",
       "arguments": [
         {
           "name": "arithmetic",
@@ -2015,6 +2071,7 @@
       "subtitle": "Convert & Format Numbers",
       "description": "Convert decimal to hex (textPowerTools.convertDecimalToHex)",
       "mode": "view",
+      "icon": "icons/dec-to-hex.png",
       "arguments": [
         {
           "name": "arithmetic",
@@ -2058,6 +2115,7 @@
       "subtitle": "Convert & Format Numbers",
       "description": "Commaize / format numbers (textPowerTools.commaizeNumbers)",
       "mode": "view",
+      "icon": "icons/commaize.png",
       "arguments": [
         {
           "name": "mode",
@@ -2112,6 +2170,7 @@
       "subtitle": "Increase / Decrease Numbers",
       "description": "Change decimal numbers (textPowerTools.changeDecimalNumbers)",
       "mode": "view",
+      "icon": "icons/change-decimal.png",
       "arguments": [
         {
           "name": "increment",
@@ -2135,6 +2194,7 @@
       "subtitle": "Increase / Decrease Numbers",
       "description": "Change hex numbers (textPowerTools.changeHexNumbers)",
       "mode": "view",
+      "icon": "icons/change-hex.png",
       "arguments": [
         {
           "name": "increment",
@@ -2186,6 +2246,7 @@
       "subtitle": "Encode & Decode",
       "description": "URL encode / decode (textPowerTools.urlEncodeDecode)",
       "mode": "view",
+      "icon": "icons/url-encode.png",
       "arguments": [
         {
           "name": "direction",
@@ -2234,6 +2295,7 @@
       "subtitle": "Encode & Decode",
       "description": "HTML entities encode / decode (textPowerTools.htmlEntities)",
       "mode": "view",
+      "icon": "icons/html-entities.png",
       "arguments": [
         {
           "name": "direction",
@@ -2301,6 +2363,7 @@
       "subtitle": "Encode & Decode",
       "description": "XML entities encode / decode (textPowerTools.xmlEntities)",
       "mode": "view",
+      "icon": "icons/xml-entities.png",
       "arguments": [
         {
           "name": "direction",
@@ -2348,6 +2411,7 @@
       "subtitle": "Encode & Decode",
       "description": "JSON escape / unescape (textPowerTools.jsonEscape)",
       "mode": "view",
+      "icon": "icons/json-escape.png",
       "arguments": [
         {
           "name": "direction",
@@ -2379,6 +2443,7 @@
       "subtitle": "Encode & Decode",
       "description": "Convert lines to JSON strings (textPowerTools.convertToJsonString)",
       "mode": "no-view",
+      "icon": "icons/json-string.png",
       "keywords": [
         "json",
         "string",
@@ -2392,6 +2457,7 @@
       "subtitle": "Encode & Decode",
       "description": "Unicode escapes encode / decode (textPowerTools.unicodeEscapes)",
       "mode": "view",
+      "icon": "icons/unicode-escape.png",
       "arguments": [
         {
           "name": "direction",
@@ -2439,6 +2505,7 @@
       "subtitle": "Encode & Decode",
       "description": "Base64 encode / decode (textPowerTools.base64)",
       "mode": "view",
+      "icon": "icons/base64.png",
       "arguments": [
         {
           "name": "direction",

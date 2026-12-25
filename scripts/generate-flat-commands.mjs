@@ -117,11 +117,17 @@ async function loadRegistryEntries() {
   });
 
   const typesMod = await bundleAndLoad(path.join(srcDir, "lib", "types.ts"));
-  return { entries: ordered, categoryLabels: typesMod.CATEGORY_LABELS };
+  const iconsMod = await bundleAndLoad(path.join(srcDir, "lib", "icons.ts"));
+  return {
+    entries: ordered,
+    categoryLabels: typesMod.CATEGORY_LABELS,
+    commandIcons: iconsMod.COMMAND_ICONS,
+    groupedIcons: iconsMod.GROUPED_COMMAND_ICONS,
+  };
 }
 
 async function main() {
-  const { entries, categoryLabels } = await loadRegistryEntries();
+  const { entries, categoryLabels, commandIcons, groupedIcons } = await loadRegistryEntries();
   const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
 
   // Remove previously generated src/cmd-*.tsx files
@@ -178,6 +184,9 @@ export default async function Command() {
       description: `${cmd.title} (${cmd.id})`,
       mode: isNoView ? "no-view" : "view",
     };
+    if (commandIcons[cmd.id]) {
+      entry.icon = commandIcons[cmd.id];
+    }
     if (raycastArgs) {
       entry.arguments = raycastArgs;
     }
@@ -187,7 +196,9 @@ export default async function Command() {
     flatEntries.push(entry);
   }
 
-  const groupedEntries = pkg.commands.filter((c) => GROUPED_COMMAND_NAMES.has(c.name));
+  const groupedEntries = pkg.commands
+    .filter((c) => GROUPED_COMMAND_NAMES.has(c.name))
+    .map((c) => (groupedIcons[c.name] ? { ...c, icon: groupedIcons[c.name] } : c));
   pkg.commands = [...groupedEntries, ...flatEntries];
   pkg.scripts["generate:flat"] = "node scripts/generate-flat-commands.mjs";
 

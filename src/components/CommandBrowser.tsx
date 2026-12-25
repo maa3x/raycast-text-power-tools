@@ -13,6 +13,7 @@ import {
 } from "@raycast/api";
 import { useEffect, useMemo, useState } from "react";
 import { ALL_COMMANDS, getCommandsByCategories } from "../lib/commands";
+import { COMMAND_ICONS } from "../lib/icons";
 import { CATEGORY_LABELS, CommandCategoryId, CommandDefinition } from "../lib/types";
 import { ParameterForm } from "./ParameterForm";
 import { ResultView } from "./ResultView";
@@ -252,7 +253,7 @@ export function CommandBrowser({ categories, navigationTitle, initialInput }: Co
                 key={cmd.id}
                 title={cmd.title}
                 subtitle={showPreview ? undefined : cmd.id.replace("textPowerTools.", "")}
-                icon={getCategoryIcon(cmd.category)}
+                icon={COMMAND_ICONS[cmd.id] ? { source: COMMAND_ICONS[cmd.id] } : getCategoryIcon(cmd.category)}
                 keywords={[...(cmd.keywords ?? []), cmd.title, cmd.id, CATEGORY_LABELS[cmd.category]]}
                 accessories={showPreview ? undefined : accessories}
                 detail={showPreview ? <List.Item.Detail markdown={buildPreviewMarkdown(cmd)} /> : undefined}
