@@ -1109,7 +1109,7 @@
         {
           "name": "amount",
           "type": "text",
-          "placeholder": "Amount (5)",
+          "placeholder": "5 (or 50 for %)",
           "required": false
         }
       ],
@@ -2671,6 +2671,7 @@
     "fix-lint": "ray lint --fix",
     "lint": "ray lint",
     "typecheck": "tsc --noEmit",
+    "test": "node --require ./tests/ts-hook.cjs --test tests/*.test.cjs",
     "publish": "npx @raycast/api@latest publish"
   }
 }
