@@ -1,4 +1,5 @@
-import { Action, ActionPanel, Form, Toast, showToast, useNavigation } from "@raycast/api";
+import { Action, ActionPanel, Form, useNavigation } from "@raycast/api";
+import { showFailureToast } from "@raycast/utils";
 import { useEffect, useState } from "react";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
 import { ResultView } from "./ResultView";
@@ -9,7 +10,7 @@ interface ParameterFormProps {
   initialInput: string;
   initialParams?: Record<string, string>;
   onExecute: (params: Record<string, string>, inputOverride?: string) => Promise<ExecutionResult | null>;
-  onUseAsInput?: (text: string) => void | Promise<void>;
+  onUseAsInput?: (text: string) => void | boolean | Promise<void | boolean>;
 }
 
 export function ParameterForm({ command, initialInput, initialParams, onExecute, onUseAsInput }: ParameterFormProps) {
@@ -50,7 +51,7 @@ export function ParameterForm({ command, initialInput, initialParams, onExecute,
     try {
       for (const p of params) {
         if (p.required && !values[p.name]?.length) {
-          await showToast({ style: Toast.Style.Failure, title: `${p.label} is required` });
+          await showFailureToast(`${p.label} is required`, { title: "Missing Required Field" });
           return;
         }
       }
@@ -76,7 +77,7 @@ export function ParameterForm({ command, initialInput, initialParams, onExecute,
               onUseAsInput
                 ? async (text: string) => {
                     setInputText(text);
-                    await onUseAsInput(text);
+                    return await onUseAsInput(text);
                   }
                 : undefined
             }
@@ -84,11 +85,7 @@ export function ParameterForm({ command, initialInput, initialParams, onExecute,
         );
       }
     } catch (err) {
-      await showToast({
-        style: Toast.Style.Failure,
-        title: "Command failed",
-        message: err instanceof Error ? err.message : String(err),
-      });
+      await showFailureToast(err, { title: "Command failed" });
     }
   }
 

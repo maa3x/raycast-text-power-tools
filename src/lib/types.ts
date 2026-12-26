@@ -88,6 +88,7 @@ export interface CommandParameterDef {
 export interface ExecutionResult {
   output: string;
   clipboardText?: string;
+  copyOnly?: boolean;
   message?: string;
   openInDetail?: boolean;
   warning?: string;

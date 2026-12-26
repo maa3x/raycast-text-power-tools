@@ -50,12 +50,12 @@ export function formatContentAsTable(input: string, splitChar: string, padAlignC
   }
 
   const separator = padAlignChar ? ` ${splitChar} ` : splitChar;
-  const outputLines = splitRows.map((cells) =>
-    cells
-      .map((cell, i) => cell.padEnd(maxColumnLengths[i], " "))
-      .join(separator)
-      .trimEnd(),
-  );
+  const outputLines = splitRows.map((cells) => {
+    const row = cells
+      .map((cell, i) => (i < cells.length - 1 ? cell.padEnd(maxColumnLengths[i], " ") : cell))
+      .join(separator);
+    return padAlignChar && splitChar !== " " ? row.replace(/ +$/, "") : row;
+  });
 
   return joinLines(outputLines);
 }

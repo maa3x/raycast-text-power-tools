@@ -1,4 +1,4 @@
-import { CommandDefinition, joinLines, splitLinesPreserveEmpty } from "../types";
+import { CommandDefinition } from "../types";
 import {
   keepOnly,
   keepRandomLines,
@@ -171,7 +171,7 @@ export const cleanWhitespaceCommand: CommandDefinition = {
   execute: (ctx) => {
     switch (ctx.params.mode) {
       case "removeWhitespace":
-        return { output: joinLines(splitLinesPreserveEmpty(ctx.input).map((l) => l.replace(/\s/g, ""))) };
+        return { output: ctx.input.replace(/\s+/g, "") };
       case "removeNewLines":
         return { output: removeNewLines(ctx.input, false) };
       case "trimAndRemoveNewLines":

@@ -6,12 +6,11 @@ import {
   Icon,
   Keyboard,
   List,
-  Toast,
   getSelectedText,
   showHUD,
-  showToast,
   useNavigation,
 } from "@raycast/api";
+import { showFailureToast } from "@raycast/utils";
 import { useEffect, useMemo, useState } from "react";
 import { ALL_COMMANDS, getCommandsByCategories } from "../lib/commands";
 import { COMMAND_ICONS } from "../lib/icons";
@@ -25,7 +24,6 @@ type InputSource = "selection" | "clipboard" | "custom";
 
 interface CommandBrowserProps {
   categories?: CommandCategoryId[];
-  navigationTitle?: string;
   initialInput?: string;
 }
 
@@ -72,7 +70,7 @@ function getCategoryIcon(category: CommandCategoryId): Icon {
   }
 }
 
-export function CommandBrowser({ categories, navigationTitle, initialInput }: CommandBrowserProps) {
+export function CommandBrowser({ categories, initialInput }: CommandBrowserProps) {
   const { push, pop } = useNavigation();
   const hasInitialInput = initialInput !== undefined;
   const [source, setSource] = useState<InputSource>(hasInitialInput ? "custom" : "selection");
@@ -141,8 +139,12 @@ export function CommandBrowser({ categories, navigationTitle, initialInput }: Co
         return;
       }
       if (mode === "paste") {
-        await pasteResultPreservingClipboard(res);
-        await showHUD(res.message ?? `Pasted: ${cmd.title}`);
+        if (res.copyOnly) {
+          await showHUD(res.message ?? `Copied: ${cmd.title}`);
+        } else {
+          await pasteResultPreservingClipboard(res);
+          await showHUD(res.message ?? `Pasted: ${cmd.title}`);
+        }
       } else if (mode === "copy") {
         await Clipboard.copy(res.output);
         await showHUD(res.message ?? `Copied: ${cmd.title}`);
@@ -160,11 +162,7 @@ export function CommandBrowser({ categories, navigationTitle, initialInput }: Co
         );
       }
     } catch (err) {
-      await showToast({
-        style: Toast.Style.Failure,
-        title: "Command failed",
-        message: err instanceof Error ? err.message : String(err),
-      });
+      await showFailureToast(err, { title: "Command failed" });
     }
   }
 
@@ -184,7 +182,12 @@ export function CommandBrowser({ categories, navigationTitle, initialInput }: Co
           </ActionPanel>
         }
       >
-        <Form.TextArea id="text" title="Input Text" defaultValue={source === "custom" ? customText : inputText} />
+        <Form.TextArea
+          id="text"
+          title="Input Text"
+          placeholder="Enter or paste text to transform..."
+          defaultValue={source === "custom" ? customText : inputText}
+        />
       </Form>,
     );
   }
@@ -227,7 +230,6 @@ export function CommandBrowser({ categories, navigationTitle, initialInput }: Co
     <List
       isLoading={isLoading}
       isShowingDetail={showPreview}
-      navigationTitle={navigationTitle ?? "Text Power Tools"}
       searchBarPlaceholder={`Search ${commands.length} commands...`}
       searchBarAccessory={
         <List.Dropdown tooltip="Input Source" value={source} onChange={(val) => setSource(val as InputSource)}>
@@ -305,7 +307,10 @@ export function CommandBrowser({ categories, navigationTitle, initialInput }: Co
                     <Action
                       title={showPreview ? "Hide Preview" : "Show Preview"}
                       icon={Icon.Sidebar}
-                      shortcut={{ modifiers: ["cmd", "shift"], key: "p" }}
+                      shortcut={{
+                        macOS: { modifiers: ["cmd", "shift"], key: "p" },
+                        Windows: { modifiers: ["ctrl", "shift"], key: "p" },
+                      }}
                       onAction={() => setShowPreview((prev) => !prev)}
                     />
                     <Action

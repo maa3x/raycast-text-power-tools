@@ -61,6 +61,7 @@ export function filterLines(
     return {
       output: matchedText,
       clipboardText: matchedText,
+      copyOnly: true,
       message: `Copied ${matchedLines.length} matching line(s) to clipboard`,
     };
   }
@@ -96,7 +97,7 @@ export function extractInformation(
 
   let regexObject: RegExp;
   try {
-    regexObject = new RegExp(`^.*?${filter}.*?$`, settings.caseSensitiveFiltering ? undefined : "i");
+    regexObject = new RegExp(`^.*?(?:${filter}).*?$`, settings.caseSensitiveFiltering ? undefined : "i");
   } catch (err) {
     throw new Error(`Invalid regular expression: ${err instanceof Error ? err.message : String(err)}`);
   }

@@ -145,23 +145,35 @@ export function sortLines(
       }
       break;
     }
-    case "semver":
-      try {
-        lines = direction === "ascending" ? semverSort.asc(lines) : semverSort.desc(lines);
-      } catch {
-        throw new Error("Failed to sort: input contains invalid semantic version strings.");
-      }
-      break;
-    case "ipAddress":
-      try {
-        lines.sort(sortIpAddressesOrCidrRanges);
-        if (direction === "descending") {
-          lines.reverse();
+    case "semver": {
+      const nonEmpty = lines.filter((l) => l.trim() !== "");
+      const emptyLines = lines.filter((l) => l.trim() === "");
+      if (nonEmpty.length > 0) {
+        try {
+          const sortedNonEmpty = direction === "ascending" ? semverSort.asc(nonEmpty) : semverSort.desc(nonEmpty);
+          lines = [...sortedNonEmpty, ...emptyLines];
+        } catch {
+          throw new Error("Failed to sort: input contains invalid semantic version strings.");
         }
-      } catch {
-        throw new Error("Failed to sort: input contains invalid IP addresses.");
       }
       break;
+    }
+    case "ipAddress": {
+      const nonEmpty = lines.filter((l) => l.trim() !== "");
+      const emptyLines = lines.filter((l) => l.trim() === "");
+      if (nonEmpty.length > 0) {
+        try {
+          nonEmpty.sort(sortIpAddressesOrCidrRanges);
+          if (direction === "descending") {
+            nonEmpty.reverse();
+          }
+          lines = [...nonEmpty, ...emptyLines];
+        } catch {
+          throw new Error("Failed to sort: input contains invalid IP addresses.");
+        }
+      }
+      break;
+    }
     case "decimal":
     case "hexadecimal": {
       const withNumbers: Array<[number, string]> = lines.map((line) => {

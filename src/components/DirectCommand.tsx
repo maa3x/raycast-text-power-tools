@@ -1,4 +1,5 @@
 import { Clipboard, Detail, LaunchType, getSelectedText, launchCommand, showHUD } from "@raycast/api";
+import { showFailureToast } from "@raycast/utils";
 import { useEffect, useState } from "react";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
 import { ParameterForm } from "./ParameterForm";
@@ -8,12 +9,12 @@ import { getDirectCommandAction } from "./settings";
 
 interface DirectCommandProps {
   command: CommandDefinition;
-  inlineArguments?: Record<string, string>;
+  inlineArguments?: Partial<Record<string, string>>;
 }
 
 function buildEffectiveParams(
   definition: CommandDefinition,
-  inlineArgs: Record<string, string> | undefined,
+  inlineArgs: Partial<Record<string, string>> | undefined,
 ): { params: Record<string, string>; hasAllRequired: boolean } {
   const defs = definition.parameters ?? [];
   const params: Record<string, string> = {};
@@ -78,8 +79,12 @@ export function DirectCommand({ command, inlineArguments }: DirectCommandProps) 
             return;
           }
           if (res && action === "paste" && command.kind !== "clearHistory" && command.kind !== "setSlot") {
-            await pasteResultPreservingClipboard(res);
-            await showHUD(res.message ?? `Pasted: ${command.title}`);
+            if (res.copyOnly) {
+              await showHUD(res.message ?? `Copied: ${command.title}`);
+            } else {
+              await pasteResultPreservingClipboard(res);
+              await showHUD(res.message ?? `Pasted: ${command.title}`);
+            }
           } else {
             setResult(res);
           }
@@ -109,12 +114,18 @@ export function DirectCommand({ command, inlineArguments }: DirectCommandProps) 
     return <Detail markdown={`### Error running ${command.title}\n\n${errorMessage}`} />;
   }
 
-  const handleUseAsInput = async (text: string) => {
-    await launchCommand({
-      name: "index",
-      type: LaunchType.UserInitiated,
-      context: { initialInput: text },
-    });
+  const handleUseAsInput = async (text: string): Promise<boolean> => {
+    try {
+      await launchCommand({
+        name: "index",
+        type: LaunchType.UserInitiated,
+        context: { initialInput: text },
+      });
+      return true;
+    } catch (err) {
+      await showFailureToast(err, { title: "Failed to open Text Power Tools" });
+      return false;
+    }
   };
 
   if (result !== null && !showForm) {

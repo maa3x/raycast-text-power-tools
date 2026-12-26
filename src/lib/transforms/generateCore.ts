@@ -482,13 +482,13 @@ export function insertLineNumbers(input: string, padWithZero: boolean): string {
 }
 
 export function getDayNames(locale: string | undefined, format: "long" | "short" | "narrow"): string[] {
-  const formatter = new Intl.DateTimeFormat(locale || undefined, { weekday: format });
+  const formatter = new Intl.DateTimeFormat(locale || undefined, { weekday: format, timeZone: "UTC" });
   // 2024-01-01 is a Monday
   return Array.from({ length: 7 }, (_, i) => formatter.format(new Date(Date.UTC(2024, 0, 1 + i))));
 }
 
 export function getMonthNames(locale: string | undefined, format: "long" | "short" | "narrow"): string[] {
-  const formatter = new Intl.DateTimeFormat(locale || undefined, { month: format });
+  const formatter = new Intl.DateTimeFormat(locale || undefined, { month: format, timeZone: "UTC" });
   return Array.from({ length: 12 }, (_, i) => formatter.format(new Date(Date.UTC(2024, i, 1))));
 }
 

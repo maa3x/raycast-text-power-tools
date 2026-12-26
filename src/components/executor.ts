@@ -1,4 +1,5 @@
 import { Clipboard, Toast, getSelectedText, showHUD, showToast } from "@raycast/api";
+import { showFailureToast } from "@raycast/utils";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
 import { getTransformSettings } from "./settings";
 import { clearHistory, getTextSlot, pushHistory, setTextSlot } from "./storage";
@@ -50,7 +51,7 @@ export async function executeCommandDefinition(
     const slotId = Number.parseInt(params.slot || "1", 10) || 1;
     const content = await getTextSlot(slotId);
     if (!content) {
-      await showToast({ style: Toast.Style.Failure, title: `Text Slot ${slotId} is empty` });
+      await showFailureToast(`Text Slot ${slotId} is empty`, { title: "Text Slot Empty" });
       return null;
     }
     return { output: content, message: `Text Slot ${slotId}` };
@@ -104,10 +105,6 @@ export async function runNoViewCommand(command: CommandDefinition): Promise<void
     await pasteResultPreservingClipboard(res);
     await showHUD(res.message ?? `Pasted: ${command.title}`);
   } catch (err) {
-    await showToast({
-      style: Toast.Style.Failure,
-      title: `Failed: ${command.title}`,
-      message: err instanceof Error ? err.message : String(err),
-    });
+    await showFailureToast(err, { title: `Failed: ${command.title}` });
   }
 }

@@ -1,4 +1,5 @@
 import { Action, ActionPanel, Clipboard, Detail, Icon, Keyboard, Toast, showHUD, showToast } from "@raycast/api";
+import { showFailureToast } from "@raycast/utils";
 import { useMemo, useState } from "react";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
 import { pasteResultPreservingClipboard } from "./executor";
@@ -7,7 +8,7 @@ interface ResultViewProps {
   command: CommandDefinition;
   result: ExecutionResult;
   input?: string;
-  onUseAsInput?: (text: string) => void | Promise<void>;
+  onUseAsInput?: (text: string) => void | boolean | Promise<void | boolean>;
   onChangeParameters?: () => void;
 }
 
@@ -167,10 +168,19 @@ export function ResultView({ command, result, input, onUseAsInput, onChangeParam
             <Action
               title="Use Result as Input"
               icon={Icon.ArrowClockwise}
-              shortcut={{ modifiers: ["cmd", "shift"], key: "u" }}
+              shortcut={{
+                macOS: { modifiers: ["cmd", "shift"], key: "u" },
+                Windows: { modifiers: ["ctrl", "shift"], key: "u" },
+              }}
               onAction={async () => {
-                await onUseAsInput(display);
-                await showToast({ style: Toast.Style.Success, title: "Result loaded as input" });
+                try {
+                  const ok = await onUseAsInput(display);
+                  if (ok !== false) {
+                    await showToast({ style: Toast.Style.Success, title: "Result loaded as input" });
+                  }
+                } catch (err) {
+                  await showFailureToast(err, { title: "Failed to load result as input" });
+                }
               }}
             />
           ) : null}
@@ -184,7 +194,14 @@ export function ResultView({ command, result, input, onUseAsInput, onChangeParam
               }}
             />
           ) : null}
-          <ActionPanel.Submenu title="Syntax Highlight" icon={Icon.Code} shortcut={{ modifiers: ["cmd"], key: "l" }}>
+          <ActionPanel.Submenu
+            title="Syntax Highlight"
+            icon={Icon.Code}
+            shortcut={{
+              macOS: { modifiers: ["cmd"], key: "l" },
+              Windows: { modifiers: ["ctrl"], key: "l" },
+            }}
+          >
             {LANGUAGES.map((lang) => (
               <Action
                 key={lang}
