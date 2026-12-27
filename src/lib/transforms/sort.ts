@@ -2,9 +2,14 @@ import { compareCIDR } from "ip6addr";
 import semverSort from "semver-sort";
 import { countGraphemes, graphemeSegmenter, normalizeLocale } from "../text";
 import { joinLines, splitLinesPreserveEmpty } from "../types";
+import { JsonSortIndent, sortJsoncKeys } from "./jsonc";
+
+export type { JsonSortIndent };
 
 export type SortMethod =
   | "caseSensitive"
+  | "alphabeticalInsensitive"
+  | "natural"
   | "caseSensitiveAtColumn"
   | "caseInsensitiveAtColumn"
   | "lengthCaseSensitive"
@@ -18,6 +23,8 @@ export type SortMethod =
   | "hexadecimal"
   | "shuffle"
   | "reverse";
+
+export type WordSortMethod = "alphabetical" | "alphabeticalInsensitive" | "natural" | "length";
 
 const wordSegmenter = new Intl.Segmenter(undefined, { granularity: "word" });
 
@@ -128,6 +135,14 @@ export function sortLines(
     case "caseSensitive":
       lines.sort((a, b) => getVariantCollator().compare(a, b) * dir);
       break;
+    case "alphabeticalInsensitive":
+      lines.sort((a, b) => a.localeCompare(b, safeLocale, { sensitivity: "base" }) * dir);
+      break;
+    case "natural": {
+      const naturalCollator = new Intl.Collator(safeLocale, { numeric: true, sensitivity: "base" });
+      lines.sort((a, b) => naturalCollator.compare(a, b) * dir);
+      break;
+    }
     case "caseSensitiveAtColumn": {
       const mapped = lines.map((line) => ({ line, col: sliceFromGrapheme(line, colIndex) }));
       mapped.sort((a, b) => {
@@ -246,4 +261,66 @@ export function sortLines(
   }
 
   return joinLines(lines);
+}
+
+export function sortLineWords(
+  input: string,
+  method: WordSortMethod,
+  direction: "ascending" | "descending",
+  separator?: string,
+  locale?: string,
+): string {
+  const dir = direction === "descending" ? -1 : 1;
+  const safeLocale = normalizeLocale(locale);
+  let variantCollator: Intl.Collator | undefined;
+  let naturalCollator: Intl.Collator | undefined;
+  const getVariantCollator = () =>
+    (variantCollator ??= new Intl.Collator(safeLocale, { sensitivity: "variant", caseFirst: "upper" }));
+  const getNaturalCollator = () =>
+    (naturalCollator ??= new Intl.Collator(safeLocale, { numeric: true, sensitivity: "base" }));
+
+  const compareTokens = (a: string, b: string): number => {
+    switch (method) {
+      case "alphabeticalInsensitive":
+        return a.localeCompare(b, safeLocale, { sensitivity: "base" }) * dir;
+      case "natural":
+        return getNaturalCollator().compare(a, b) * dir;
+      case "length": {
+        const lenDiff = compareNumbers(a.length, b.length);
+        return (lenDiff !== 0 ? lenDiff : getVariantCollator().compare(a, b)) * dir;
+      }
+      case "alphabetical":
+      default:
+        return getVariantCollator().compare(a, b) * dir;
+    }
+  };
+
+  const hasCustomSeparator = separator !== undefined && separator !== "";
+  const lines = splitLinesPreserveEmpty(input).map((line) => {
+    if (hasCustomSeparator) {
+      if (line === "") {
+        return "";
+      }
+      const tokens = line.split(separator).map((token) => token.trim());
+      tokens.sort(compareTokens);
+      return tokens.join(separator);
+    }
+    const trimmed = line.trim();
+    if (trimmed === "") {
+      return "";
+    }
+    const tokens = trimmed.split(/\s+/);
+    tokens.sort(compareTokens);
+    return tokens.join(" ");
+  });
+
+  return joinLines(lines);
+}
+
+export function sortJsonKeys(
+  input: string,
+  direction: "ascending" | "descending",
+  indent: JsonSortIndent = "2",
+): string {
+  return sortJsoncKeys(input, direction, indent);
 }
