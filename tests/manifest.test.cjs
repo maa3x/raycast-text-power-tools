@@ -5,6 +5,7 @@ const path = require("node:path");
 
 const { ALL_COMMANDS } = require("../src/lib/commands.ts");
 const { COMMAND_ICONS } = require("../src/lib/icons.ts");
+const { BROWSER_SPECS } = require("../src/lib/types.ts");
 
 const ROOT = path.resolve(__dirname, "..");
 const SRC_DIR = path.join(ROOT, "src");
@@ -39,23 +40,54 @@ describe("manifest and registry parity", () => {
       assert.equal(pc.icon, COMMAND_ICONS[id], `Icon mismatch for ${pc.name}`);
 
       const src = fs.readFileSync(path.join(SRC_DIR, `${pc.name}.tsx`), "utf8");
-      if (pc.mode === "no-view") {
+      const defParams = def.parameters ?? [];
+      if (defParams.length === 0 && !def.customView) {
+        assert.equal(pc.mode, "no-view", `${pc.name} has zero params but mode is ${pc.mode}`);
         assert.ok(src.includes("runNoViewCommand"), `${pc.name} is no-view but does not use runNoViewCommand`);
         assert.equal((pc.arguments ?? []).length, 0, `${pc.name} is no-view but declares arguments`);
+      } else if (def.customView === "convertCase") {
+        assert.equal(pc.mode, "view", `${pc.name} uses customView convertCase so mode must be view`);
+        assert.ok(src.includes("ConvertCaseView"), `${pc.name} uses customView convertCase but does not use ConvertCaseView`);
+      } else if (def.customView === "regexTester") {
+        assert.equal(pc.mode, "view", `${pc.name} uses customView regexTester so mode must be view`);
+        assert.ok(src.includes("RegexTesterView"), `${pc.name} uses customView regexTester but does not use RegexTesterView`);
+      } else if (def.customView === "textSlots") {
+        assert.equal(pc.mode, "view", `${pc.name} uses customView textSlots so mode must be view`);
+        assert.ok(
+          src.includes("TextSlotsDirectCommand"),
+          `${pc.name} uses customView textSlots but does not use TextSlotsDirectCommand`,
+        );
+      } else if (def.customView === "optionList") {
+        assert.equal(pc.mode, "view", `${pc.name} uses customView optionList so mode must be view`);
+        assert.ok(src.includes("DirectCommand"), `${pc.name} uses customView optionList but does not use DirectCommand`);
       } else {
+        assert.equal(pc.mode, "view", `${pc.name} has params but mode is ${pc.mode}`);
         assert.ok(src.includes("DirectCommand"), `${pc.name} is view mode but does not use DirectCommand`);
       }
 
+      // Direct registry import check: never import from ./lib/commands
+      assert.ok(
+        /from\s+"\.\/lib\/registry\/[^"]+"/.test(src),
+        `${pc.name}.tsx must import directly from ./lib/registry/...`,
+      );
+      assert.ok(!src.includes("./lib/commands"), `${pc.name}.tsx must never import from ./lib/commands`);
+
+      // Inline arguments: <= 3, matching exact slice def.parameters.filter(p => p.inline !== false).slice(0, 3)
       const pkgArgs = pc.arguments ?? [];
-      const defParams = def.parameters ?? [];
-      assert.equal(pkgArgs.length, defParams.length, `Arg count mismatch for ${pc.name}`);
+      const expectedParams = defParams.filter((p) => p.inline !== false).slice(0, 3);
+      assert.ok(pkgArgs.length <= 3, `${pc.name} declares more than 3 inline arguments (${pkgArgs.length})`);
+      assert.equal(pkgArgs.length, expectedParams.length, `Arg count mismatch for ${pc.name}`);
 
       for (let i = 0; i < pkgArgs.length; i++) {
         const a = pkgArgs[i];
-        const p = defParams[i];
+        const p = expectedParams[i];
         assert.equal(a.name, p.name, `Arg name mismatch at index ${i} for ${pc.name}`);
-        const expectedReq = Boolean(p.required || p.requireInlineSelection);
-        assert.equal(Boolean(a.required), expectedReq, `Arg required mismatch for ${pc.name}.${a.name}`);
+        if (def.customView === "optionList" || def.customView === "textSlots") {
+          assert.equal(Boolean(a.required), false, `Arg ${pc.name}.${a.name} must be optional for ${def.customView}`);
+        } else {
+          const expectedReq = Boolean(p.required || p.requireInlineSelection);
+          assert.equal(Boolean(a.required), expectedReq, `Arg required mismatch for ${pc.name}.${a.name}`);
+        }
         if (a.type === "dropdown" && p.options) {
           assert.deepEqual(
             (a.data ?? []).map((x) => x.value),
@@ -67,7 +99,7 @@ describe("manifest and registry parity", () => {
     }
   });
 
-  it("has valid icon files for all commands and no unused assets/icons files", () => {
+  it("has valid light and @dark 512x512 icon pairs for all commands and no unused assets/icons files", () => {
     const cmdIds = new Set(ALL_COMMANDS.map((c) => c.id));
     for (const id of cmdIds) {
       assert.ok(COMMAND_ICONS[id], `Missing icon in COMMAND_ICONS for ${id}`);
@@ -80,39 +112,70 @@ describe("manifest and registry parity", () => {
     for (const c of pkg.commands) {
       if (c.icon) {
         usedIcons.add(c.icon);
-        assert.ok(fs.existsSync(path.join(ROOT, "assets", c.icon)), `Missing icon file assets/${c.icon}`);
       }
     }
     for (const icon of Object.values(COMMAND_ICONS)) {
       usedIcons.add(icon);
-      assert.ok(fs.existsSync(path.join(ROOT, "assets", icon)), `Missing icon file assets/${icon}`);
     }
 
-    const assetIcons = fs.readdirSync(ASSETS_ICONS_DIR).map((f) => `icons/${f}`);
-    const unusedIcons = assetIcons.filter((icon) => !usedIcons.has(icon));
+    const expectedAssetIcons = new Set();
+    for (const icon of usedIcons) {
+      assert.ok(icon.endsWith(".png") && !icon.endsWith("@dark.png"), `Expected base light PNG icon path: ${icon}`);
+      const darkIcon = icon.replace(/\.png$/, "@dark.png");
+      assert.ok(fs.existsSync(path.join(ROOT, "assets", icon)), `Missing light icon file assets/${icon}`);
+      assert.ok(fs.existsSync(path.join(ROOT, "assets", darkIcon)), `Missing dark icon file assets/${darkIcon}`);
+      expectedAssetIcons.add(icon);
+      expectedAssetIcons.add(darkIcon);
+    }
+
+    const assetFiles = fs.readdirSync(ASSETS_ICONS_DIR).sort();
+    const assetIcons = assetFiles.map((f) => `icons/${f}`);
+    const unusedIcons = assetIcons.filter((icon) => !expectedAssetIcons.has(icon));
     assert.deepEqual(unusedIcons, [], `Unused icon files: ${unusedIcons.join(", ")}`);
+    assert.equal(assetIcons.length, expectedAssetIcons.size);
+
+    const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    for (const file of assetFiles) {
+      const buf = fs.readFileSync(path.join(ASSETS_ICONS_DIR, file));
+      assert.ok(buf.length >= 24 && buf.subarray(0, 8).equals(pngSig), `Invalid PNG signature: assets/icons/${file}`);
+      assert.equal(buf.readUInt32BE(16), 512, `Expected width 512 for assets/icons/${file}`);
+      assert.equal(buf.readUInt32BE(20), 512, `Expected height 512 for assets/icons/${file}`);
+    }
   });
 
-  it("exposes every command category in at least one grouped browser", () => {
-    const browsers = [
-      "filter-lines",
-      "change-case",
-      "sort-lines",
-      "encode-decode",
-      "generate-fake-data",
-      "insert-data",
-      "remove-clean",
-      "text-slots",
-    ];
+  it("exposes every command category in its browser in BROWSER_SPECS", () => {
     const coveredCats = new Set();
-    for (const browser of browsers) {
-      const txt = fs.readFileSync(path.join(SRC_DIR, `${browser}.tsx`), "utf8");
-      for (const m of txt.matchAll(/"([A-Za-z]+)"/g)) {
-        coveredCats.add(m[1]);
+    for (const browser of BROWSER_SPECS) {
+      const browserPath = path.join(SRC_DIR, `${browser.name}.tsx`);
+      assert.ok(fs.existsSync(browserPath), `Missing browser file src/${browser.name}.tsx`);
+      const txt = fs.readFileSync(browserPath, "utf8");
+      if (browser.name === "text-slots") {
+        assert.ok(txt.includes("TextSlotsView"), "text-slots.tsx must render TextSlotsView");
+        for (const cat of browser.categories) {
+          coveredCats.add(cat);
+        }
+        continue;
+      }
+      for (const cat of browser.categories) {
+        assert.ok(txt.includes(JSON.stringify(cat)), `Browser ${browser.name}.tsx missing category ${cat}`);
+        coveredCats.add(cat);
       }
     }
     for (const cmd of ALL_COMMANDS) {
-      assert.ok(coveredCats.has(cmd.category), `Category ${cmd.category} (${cmd.id}) not in any grouped browser`);
+      assert.ok(coveredCats.has(cmd.category), `Category ${cmd.category} (${cmd.id}) not in any BROWSER_SPECS browser`);
     }
+  });
+
+  it("includes the pipelines workbench entry point and icon", () => {
+    const pipelinesCmd = pkg.commands.find((c) => c.name === "pipelines");
+    assert.ok(pipelinesCmd, "Missing pipelines command in package.json");
+    assert.equal(pipelinesCmd.mode, "view", "pipelines command must be view mode");
+    assert.equal(pipelinesCmd.icon, "icons/pipelines.png", "pipelines icon mismatch");
+    assert.ok(fs.existsSync(path.join(SRC_DIR, "pipelines.tsx")), "Missing src/pipelines.tsx");
+    assert.ok(fs.existsSync(path.join(ASSETS_ICONS_DIR, "pipelines.png")), "Missing assets/icons/pipelines.png");
+    assert.ok(
+      fs.existsSync(path.join(ASSETS_ICONS_DIR, "pipelines@dark.png")),
+      "Missing assets/icons/pipelines@dark.png",
+    );
   });
 });

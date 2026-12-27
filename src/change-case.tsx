@@ -1,9 +1,5 @@
 import { CommandBrowser } from "./components/CommandBrowser";
 
 export default function Command() {
-  return (
-    <CommandBrowser
-      categories={["ChangeLetters", "SeparateWords", "Trim", "Pad", "FormatContentAsTable", "Join", "Selection"]}
-    />
-  );
+  return <CommandBrowser categories={["ChangeCase"]} />;
 }
