@@ -1,11 +1,141 @@
+import { parseIntParam } from "../params";
+import {
+  CaseTransformType,
+  SELECTIVE_CASE_OPTIONS,
+  SelectiveCaseType,
+  changeCaseLines,
+  convertCaseToCase,
+  transformTextLines,
+} from "../transforms/caseAndText";
+import { repeatText } from "../transforms/remove";
 import { CommandDefinition } from "../types";
-import { CaseTransformType, changeCaseLines, transformTextLines } from "../transforms/caseAndText";
+
+const SELECTIVE_CASE_PARAM_OPTIONS = SELECTIVE_CASE_OPTIONS.map(({ title, value }) => ({ title, value }));
+
+const SELECTIVE_CASES = new Set<SelectiveCaseType>(SELECTIVE_CASE_OPTIONS.map((opt) => opt.value));
+
+function parseSelectiveCase(raw: string | undefined, fallback: SelectiveCaseType): SelectiveCaseType {
+  if (raw && SELECTIVE_CASES.has(raw as SelectiveCaseType)) {
+    return raw as SelectiveCaseType;
+  }
+  return fallback;
+}
+
+export const changeCaseCommand: CommandDefinition = {
+  id: "textPowerTools.changeCase",
+  cliName: "cmd-change-case",
+  title: "Change Case",
+  category: "ChangeCase",
+  kind: "transform",
+  customView: "optionList",
+  keywords: [
+    "case",
+    "camel",
+    "pascal",
+    "snake",
+    "kebab",
+    "constant",
+    "dot",
+    "title",
+    "sentence",
+    "lower",
+    "upper",
+    "swap",
+  ],
+  parameters: [
+    {
+      name: "caseType",
+      label: "Target Case",
+      type: "select",
+      defaultValue: "camelCase",
+      requireInlineSelection: true,
+      options: [
+        { title: "camelCase", value: "camelCase" },
+        { title: "PascalCase", value: "pascalCase" },
+        { title: "snake_case", value: "snakeCase" },
+        { title: "dash-case (kebab-case)", value: "dashCase" },
+        { title: "CONSTANT_CASE", value: "constantCase" },
+        { title: "dot.case", value: "dotCase" },
+        { title: "Pascal_Snake_Case", value: "pascalSnakeCase" },
+        { title: "Title Case", value: "titleCase" },
+        { title: "Sentence case", value: "sentenceCase" },
+        { title: "lowercase", value: "lowerCase" },
+        { title: "UPPERCASE", value: "upperCase" },
+        { title: "SpOnGe cAsE", value: "spongeCase" },
+        { title: "sWAP cASE", value: "swapCase" },
+      ],
+    },
+  ],
+  execute: (ctx) => ({
+    output: changeCaseLines(ctx.input, (ctx.params.caseType as CaseTransformType) || "camelCase"),
+  }),
+};
+
+export const convertCaseToCaseCommand: CommandDefinition = {
+  id: "textPowerTools.convertCaseToCase",
+  cliName: "cmd-convert-case-to-case",
+  title: "Convert Case to Case",
+  category: "ChangeCase",
+  kind: "transform",
+  customView: "convertCase",
+  keywords: [
+    "case",
+    "convert",
+    "identifier",
+    "selective",
+    "camel",
+    "pascal",
+    "snake",
+    "kebab",
+    "constant",
+    "dot",
+    "pascal_snake",
+    "code",
+  ],
+  parameters: [
+    {
+      name: "fromCase",
+      label: "From Case",
+      type: "select",
+      defaultValue: "snakeCase",
+      inline: false,
+      options: SELECTIVE_CASE_PARAM_OPTIONS,
+    },
+    {
+      name: "toCase",
+      label: "To Case",
+      type: "select",
+      defaultValue: "camelCase",
+      inline: false,
+      options: SELECTIVE_CASE_PARAM_OPTIONS,
+    },
+  ],
+  execute: (ctx) => ({
+    output: convertCaseToCase(
+      ctx.input,
+      parseSelectiveCase(ctx.params.fromCase, "snakeCase"),
+      parseSelectiveCase(ctx.params.toCase, "camelCase"),
+    ),
+  }),
+};
+
+export const slugifyCommand: CommandDefinition = {
+  id: "textPowerTools.slugify",
+  cliName: "cmd-slugify",
+  title: "Slugify",
+  category: "ChangeCase",
+  kind: "transform",
+  keywords: ["slug", "url", "kebab"],
+  execute: (ctx) => ({ output: transformTextLines(ctx.input, "slugify") }),
+};
 
 export const separateWordsCommand: CommandDefinition = {
   id: "textPowerTools.separateWords",
+  cliName: "cmd-separate-words",
   title: "Separate Words",
-  category: "SeparateWords",
+  category: "ChangeCase",
   kind: "transform",
+  customView: "optionList",
   keywords: ["split", "words", "space", "slash", "backslash", "path"],
   parameters: [
     {
@@ -33,109 +163,35 @@ export const separateWordsCommand: CommandDefinition = {
   },
 };
 
-export const changeCaseCommand: CommandDefinition = {
-  id: "textPowerTools.changeCase",
-  title: "Change Case",
-  category: "ChangeLetters",
-  kind: "transform",
-  keywords: [
-    "case",
-    "camel",
-    "pascal",
-    "snake",
-    "kebab",
-    "dash",
-    "constant",
-    "dot",
-    "title",
-    "sentence",
-    "sponge",
-    "swap",
-  ],
-  parameters: [
-    {
-      name: "caseType",
-      label: "Target Case",
-      type: "select",
-      defaultValue: "camelCase",
-      requireInlineSelection: true,
-      options: [
-        { title: "camelCase", value: "camelCase" },
-        { title: "PascalCase", value: "pascalCase" },
-        { title: "snake_case", value: "snakeCase" },
-        { title: "dash-case (kebab-case)", value: "dashCase" },
-        { title: "CONSTANT_CASE", value: "constantCase" },
-        { title: "dot.case", value: "dotCase" },
-        { title: "Title Case", value: "titleCase" },
-        { title: "Sentence case", value: "sentenceCase" },
-        { title: "SpOnGe cAsE", value: "spongeCase" },
-        { title: "sWAP cASE", value: "swapCase" },
-      ],
-    },
-  ],
-  execute: (ctx) => ({
-    output: changeCaseLines(ctx.input, (ctx.params.caseType as CaseTransformType) || "camelCase"),
-  }),
-};
-
-export const unicodeNormalizeCommand: CommandDefinition = {
-  id: "textPowerTools.unicodeNormalize",
-  title: "Unicode Normalize",
-  category: "ChangeLetters",
-  kind: "transform",
-  keywords: ["unicode", "normalize", "nfc", "nfd", "nfkc", "nfkd"],
-  parameters: [
-    {
-      name: "form",
-      label: "Form",
-      type: "select",
-      defaultValue: "nfc",
-      requireInlineSelection: true,
-      options: [
-        { title: "NFC", value: "nfc" },
-        { title: "NFD", value: "nfd" },
-        { title: "NFKC", value: "nfkc" },
-        { title: "NFKD", value: "nfkd" },
-      ],
-    },
-  ],
-  execute: (ctx) => ({
-    output: transformTextLines(ctx.input, (ctx.params.form as "nfc" | "nfd" | "nfkc" | "nfkd") || "nfc"),
-  }),
-};
-
 export const reverseTextCommand: CommandDefinition = {
   id: "textPowerTools.reverseText",
+  cliName: "cmd-reverse-text",
   title: "Reverse Text",
-  category: "ChangeLetters",
+  category: "ChangeCase",
   kind: "transform",
   keywords: ["reverse", "flip", "backwards"],
   execute: (ctx) => ({ output: transformTextLines(ctx.input, "reverse") }),
 };
 
-export const latinizeCommand: CommandDefinition = {
-  id: "textPowerTools.latinize",
-  title: "Latinize (Remove Diacritics)",
-  category: "ChangeLetters",
+export const repeatTextCommand: CommandDefinition = {
+  id: "textPowerTools.repeatText",
+  cliName: "cmd-repeat-text",
+  lineBased: false,
+  title: "Repeat Text",
+  category: "ChangeCase",
   kind: "transform",
-  keywords: ["latinize", "ascii", "accents", "diacritics"],
-  execute: (ctx) => ({ output: transformTextLines(ctx.input, "latinize") }),
-};
-
-export const slugifyCommand: CommandDefinition = {
-  id: "textPowerTools.slugify",
-  title: "Slugify",
-  category: "ChangeLetters",
-  kind: "transform",
-  keywords: ["slug", "url", "kebab"],
-  execute: (ctx) => ({ output: transformTextLines(ctx.input, "slugify") }),
+  keywords: ["duplicate", "repeat", "double", "multiply"],
+  parameters: [
+    { name: "repeatCount", label: "Repeat Count (≥ 2)", type: "number", defaultValue: "2", required: false },
+  ],
+  execute: (ctx) => ({ output: repeatText(ctx.input, parseIntParam(ctx.params.repeatCount, 2, "Repeat count")) }),
 };
 
 export const CASE_COMMANDS: CommandDefinition[] = [
-  separateWordsCommand,
   changeCaseCommand,
-  unicodeNormalizeCommand,
-  reverseTextCommand,
-  latinizeCommand,
+  convertCaseToCaseCommand,
   slugifyCommand,
+  separateWordsCommand,
+  reverseTextCommand,
+  repeatTextCommand,
 ];
