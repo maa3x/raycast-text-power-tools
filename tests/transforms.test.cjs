@@ -4,18 +4,18 @@ const assert = require("node:assert/strict");
 const { runDefinition } = require("../src/lib/execute.ts");
 const { getSafeFence, normalizeLocale } = require("../src/lib/text.ts");
 const { DEFAULT_SETTINGS } = require("../src/lib/types.ts");
-const { convertToJsonStringCommand } = require("../src/lib/registry/encode.ts");
+const { jsonEscapeCommand } = require("../src/lib/registry/encode.ts");
 const { formatContentAsTableCommand } = require("../src/lib/registry/format.ts");
-const { spreadPasteCommand } = require("../src/lib/registry/generate.ts");
-const { keepRandomLinesCommand } = require("../src/lib/registry/remove.ts");
+const { spreadPasteCommand } = require("../src/lib/registry/slots.ts");
+const { keepRandomLinesCommand } = require("../src/lib/registry/count.ts");
 const { sortLinesAtColumnCommand } = require("../src/lib/registry/sort.ts");
 const { modifyEncoding } = require("../src/lib/transforms/encode.ts");
-const { countOccurrences, extractInformation } = require("../src/lib/transforms/filter.ts");
+const { countOccurrences, keepRandomLines } = require("../src/lib/transforms/count.ts");
+const { extractInformation } = require("../src/lib/transforms/extract.ts");
 const { formatContentAsTable, padLines } = require("../src/lib/transforms/format.ts");
 const { generateRandomIps, insertFact } = require("../src/lib/transforms/generateCore.ts");
 const { generateRandomRealFromRange } = require("../src/lib/transforms/generateNumbers.ts");
 const { commaizeNumbers } = require("../src/lib/transforms/numbers.ts");
-const { keepRandomLines } = require("../src/lib/transforms/remove.ts");
 const { sortLines } = require("../src/lib/transforms/sort.ts");
 
 describe("text helpers", () => {
@@ -97,7 +97,7 @@ describe("extractInformation and countOccurrences", () => {
   });
 });
 
-describe("spreadPaste and convertToJsonStringCommand", () => {
+describe("spreadPaste and jsonEscapeCommand", () => {
   it("spreadPaste strips a single trailing newline from clipboard", () => {
     const repeatRes = runDefinition(spreadPasteCommand, {
       input: "1\n2\n3\n4\n",
@@ -116,21 +116,21 @@ describe("spreadPaste and convertToJsonStringCommand", () => {
     assert.equal(onceCrlfRes.output, "A\r\nB\r\n3\r\n");
   });
 
-  it("convertToJsonStringCommand is line-based and preserves trailing newlines and CRLF", () => {
+  it("jsonEscapeCommand linesToJsonStrings is line-based and preserves trailing newlines and CRLF", () => {
     assert.equal(
-      runDefinition(convertToJsonStringCommand, {
+      runDefinition(jsonEscapeCommand, {
         input: "hello\nworld\n",
         clipboard: "",
-        params: {},
+        params: { mode: "linesToJsonStrings" },
         settings: DEFAULT_SETTINGS,
       }).output,
       '"hello"\n"world"\n',
     );
     assert.equal(
-      runDefinition(convertToJsonStringCommand, {
+      runDefinition(jsonEscapeCommand, {
         input: "hello\r\nworld\r\n",
         clipboard: "",
-        params: {},
+        params: { mode: "linesToJsonStrings" },
         settings: DEFAULT_SETTINGS,
       }).output,
       '"hello"\r\n"world"\r\n',
