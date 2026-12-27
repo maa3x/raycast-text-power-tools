@@ -2,6 +2,7 @@ import { Action, ActionPanel, Detail, Icon, LaunchType, launchCommand, useNaviga
 import { showFailureToast } from "@raycast/utils";
 import { useEffect, useState } from "react";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
+import { OptionListView } from "./OptionListView";
 import { ParameterForm } from "./ParameterForm";
 import { ResultView } from "./ResultView";
 import { commandNeedsInput, deliverResult, executeCommandDefinition, readInputAndClipboard } from "./executor";
@@ -14,10 +15,25 @@ interface DirectCommandProps {
 
 type DirectViewState =
   | { status: "loading" }
+  | { status: "optionList" }
   | { status: "form" }
   | { status: "result"; result: ExecutionResult }
   | { status: "error"; message: string }
   | { status: "done"; message: string };
+
+function hasAnyInlineArgument(inlineArgs: Partial<Record<string, string>> | undefined): boolean {
+  if (!inlineArgs) {
+    return false;
+  }
+  return Object.values(inlineArgs).some((val) => val !== undefined && val !== "");
+}
+
+function canRenderOptionList(command: CommandDefinition): boolean {
+  return (
+    command.customView === "optionList" &&
+    Boolean(command.parameters?.some((p) => p.type === "select" && (p.options?.length ?? 0) > 0))
+  );
+}
 
 function buildEffectiveParams(
   definition: CommandDefinition,
@@ -60,6 +76,11 @@ export function DirectCommand({ command, inlineArguments }: DirectCommandProps) 
 
       setClipboardText(clip);
       setInputText(initial);
+
+      if (canRenderOptionList(command) && !hasAnyInlineArgument(inlineArguments)) {
+        setViewState({ status: "optionList" });
+        return;
+      }
 
       const hasParams = (command.parameters?.length ?? 0) > 0;
       const { params, hasAllRequired } = buildEffectiveParams(command, inlineArguments);
@@ -133,6 +154,17 @@ export function DirectCommand({ command, inlineArguments }: DirectCommandProps) 
 
   if (viewState.status === "loading") {
     return <Detail isLoading markdown={`Running **${command.title}**...`} />;
+  }
+
+  if (viewState.status === "optionList") {
+    return (
+      <OptionListView
+        command={command}
+        initialInput={inputText}
+        clipboardText={clipboardText}
+        onUseAsInput={handleUseAsInput}
+      />
+    );
   }
 
   if (viewState.status === "error") {

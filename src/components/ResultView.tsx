@@ -1,14 +1,31 @@
-import { Action, ActionPanel, Clipboard, Detail, Icon, Keyboard, Toast, showHUD, showToast } from "@raycast/api";
+import {
+  Action,
+  ActionPanel,
+  Clipboard,
+  Detail,
+  Form,
+  Icon,
+  Keyboard,
+  Toast,
+  showHUD,
+  showToast,
+  useNavigation,
+} from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
 import { useMemo, useState } from "react";
+import { formatUnifiedDiff } from "../lib/diff";
+import { PipelineStep } from "../lib/pipelines";
 import { getSafeFence } from "../lib/text";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
 import { deliverResult } from "./executor";
+import { getDefaultResultViewMode } from "./settings";
+import { savePipeline } from "./storage";
 
 interface ResultViewProps {
   command: CommandDefinition;
   result: ExecutionResult;
   input?: string;
+  chainSteps?: PipelineStep[];
   onUseAsInput?: (text: string) => void | boolean | Promise<void | boolean>;
   onChangeParameters?: () => void;
 }
@@ -44,14 +61,86 @@ function detectLanguage(command: CommandDefinition, output: string): HighlightLa
   }
 
   // Command-specific hints
-  if (command.id === "textPowerTools.convertToJsonString") {
-    return "json";
+  const idLower = command.id.toLowerCase();
+  if (
+    idLower.includes("sortjsonkeys") ||
+    idLower.includes("jwt") ||
+    idLower.includes("jsonescape") ||
+    idLower.includes("parseurl")
+  ) {
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      return "json";
+    }
   }
-  if (command.id.toLowerCase().includes("htmlentities")) {
-    return "html";
+  if (idLower.includes("jsontransform")) {
+    if (/^\s*export\s+interface\s+/m.test(trimmed)) {
+      return "typescript";
+    }
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      return "json";
+    }
+    return "text";
   }
-  if (command.id.toLowerCase().includes("xmlentities")) {
-    return "xml";
+  if (idLower.includes("markdowntools")) {
+    if (/^<(?:!DOCTYPE|html|h[1-6]|p|div|ul|ol|table|blockquote|pre)\b/i.test(trimmed)) {
+      return "html";
+    }
+    return "markdown";
+  }
+  if (idLower.includes("linestolist")) {
+    if (trimmed.startsWith('["') || trimmed === "[]") {
+      return "json";
+    }
+    if (trimmed.startsWith("(") && trimmed.endsWith(")")) {
+      return "sql";
+    }
+    if (/^(?:- |\d+\. )/m.test(trimmed)) {
+      return "markdown";
+    }
+  }
+  if (idLower.includes("htmlxmlentities")) {
+    return /^<\?xml\b/i.test(trimmed) ? "xml" : "html";
+  }
+  if (idLower.includes("jsonyaml")) {
+    if (
+      trimmed.length <= 200_000 &&
+      ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]")))
+    ) {
+      try {
+        JSON.parse(trimmed);
+        return "json";
+      } catch {
+        // Fall through to YAML
+      }
+    }
+    return "yaml";
+  }
+  if (idLower.includes("prettifyminify")) {
+    if (
+      trimmed.length <= 200_000 &&
+      ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]")))
+    ) {
+      try {
+        JSON.parse(trimmed);
+        return "json";
+      } catch {
+        // Not valid JSON
+      }
+    }
+    if (/^<\?xml\b/i.test(trimmed)) {
+      return "xml";
+    }
+    if (
+      /^\s*(SELECT|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+TABLE|ALTER\s+TABLE|WITH\s+)/i.test(trimmed)
+    ) {
+      return "sql";
+    }
+    if (/[.#@]?[a-zA-Z_-][\w-]*\s*\{[^{}]*:[^{}]*/.test(trimmed) && !/\b(const|let|var|function)\b/.test(trimmed)) {
+      return "css";
+    }
+    if (/^<[a-zA-Z][\w:-]*(\s[^>]*)?>[\s\S]*<\/[a-zA-Z][\w:-]*>$/.test(trimmed)) {
+      return "xml";
+    }
   }
 
   // Content-based detection
@@ -116,22 +205,101 @@ function detectLanguage(command: CommandDefinition, output: string): HighlightLa
   return "text";
 }
 
-export function ResultView({ command, result, input, onUseAsInput, onChangeParameters }: ResultViewProps) {
+export function ResultView({ command, result, input, chainSteps, onUseAsInput, onChangeParameters }: ResultViewProps) {
+  const { push, pop } = useNavigation();
   const display = result.output;
   const detectedLanguage = useMemo(() => detectLanguage(command, display), [command, display]);
   const [selectedLanguage, setSelectedLanguage] = useState<HighlightLanguage | null>(null);
+  const [showDiff, setShowDiff] = useState<boolean>(() => input !== undefined && getDefaultResultViewMode() === "diff");
   const activeLanguage = selectedLanguage ?? detectedLanguage;
 
-  const fence = useMemo(() => getSafeFence(display), [display]);
+  const canShowDiff = input !== undefined;
+  const diffResult = useMemo(
+    () => (showDiff && canShowDiff ? formatUnifiedDiff(input, display) : null),
+    [showDiff, canShowDiff, input, display],
+  );
 
-  const markdown = [
-    `### ${command.title}`,
-    result.warning ? `> **Warning:** ${result.warning}` : "",
-    result.message ? `_${result.message}_` : "",
-    `${fence}${activeLanguage}\n${display || "(empty)"}\n${fence}`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  const fence = useMemo(() => getSafeFence(display), [display]);
+  const diffFence = useMemo(() => getSafeFence(diffResult?.diff ?? ""), [diffResult]);
+
+  const markdown = useMemo(() => {
+    const sections = [
+      `### ${command.title}`,
+      result.warning ? `> **Warning:** ${result.warning}` : "",
+      result.message ? `_${result.message}_` : "",
+    ];
+
+    if (showDiff && diffResult) {
+      if (!diffResult.changed) {
+        sections.push("No changes — output matches input.");
+      } else {
+        sections.push(`**Diff:** +${diffResult.added} / -${diffResult.removed} lines`);
+        sections.push(`${diffFence}diff\n${diffResult.diff}\n${diffFence}`);
+      }
+    } else {
+      sections.push(`${fence}${activeLanguage}\n${display || "(empty)"}\n${fence}`);
+    }
+
+    return sections.filter(Boolean).join("\n\n");
+  }, [command.title, result.warning, result.message, showDiff, diffResult, diffFence, fence, activeLanguage, display]);
+
+  function openSaveChainForm() {
+    if (!chainSteps || chainSteps.length < 2) {
+      return;
+    }
+    const defaultName = `Chain (${chainSteps.length} steps)`;
+    push(
+      <Form
+        navigationTitle="Save Chain as Pipeline"
+        actions={
+          <ActionPanel>
+            <Action.SubmitForm
+              title="Save Pipeline"
+              icon={Icon.SaveDocument}
+              onSubmit={async (values: { name: string; description: string }) => {
+                const name = (values.name ?? "").trim();
+                if (!name) {
+                  await showFailureToast("Pipeline name is required", { title: "Missing Name" });
+                  return;
+                }
+                try {
+                  await savePipeline({
+                    id: `custom.${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 6)}`,
+                    name,
+                    description: (values.description ?? "").trim() || undefined,
+                    builtIn: false,
+                    steps: chainSteps.map((step) => ({
+                      commandId: step.commandId,
+                      params: { ...step.params },
+                    })),
+                  });
+                  await showToast({
+                    style: Toast.Style.Success,
+                    title: "Pipeline saved",
+                    message: name,
+                  });
+                  pop();
+                } catch (err) {
+                  await showFailureToast(err, { title: "Failed to save pipeline" });
+                }
+              }}
+            />
+          </ActionPanel>
+        }
+      >
+        <Form.TextField id="name" title="Pipeline Name" placeholder="e.g. Clean & Format" defaultValue={defaultName} />
+        <Form.TextArea
+          id="description"
+          title="Description"
+          placeholder="Optional description of what this pipeline does..."
+        />
+        <Form.Description
+          title="Steps"
+          text={chainSteps.map((step, idx) => `${idx + 1}. ${step.commandId}`).join("\n")}
+        />
+      </Form>,
+    );
+  }
 
   return (
     <Detail
@@ -139,10 +307,13 @@ export function ResultView({ command, result, input, onUseAsInput, onChangeParam
       metadata={
         <Detail.Metadata>
           <Detail.Metadata.Label title="Command ID" text={command.id} />
-          <Detail.Metadata.Label title="Syntax" text={activeLanguage} />
+          <Detail.Metadata.Label title="Syntax" text={showDiff && diffResult ? "diff" : activeLanguage} />
           <Detail.Metadata.Separator />
           {input !== undefined ? <Detail.Metadata.Label title="Input" text={formatStats(input)} /> : null}
           <Detail.Metadata.Label title="Output" text={formatStats(display)} />
+          {showDiff && diffResult && diffResult.changed ? (
+            <Detail.Metadata.Label title="Changes" text={`+${diffResult.added} / -${diffResult.removed} lines`} />
+          ) : null}
         </Detail.Metadata>
       }
       actions={
@@ -186,6 +357,25 @@ export function ResultView({ command, result, input, onUseAsInput, onChangeParam
               />
             </>
           )}
+          {canShowDiff ? (
+            <Action
+              title={showDiff ? "Hide Diff" : "Toggle Diff"}
+              icon={Icon.Switch}
+              shortcut={{
+                macOS: { modifiers: ["cmd"], key: "d" },
+                Windows: { modifiers: ["ctrl"], key: "d" },
+              }}
+              onAction={() => setShowDiff((prev) => !prev)}
+            />
+          ) : null}
+          {chainSteps && chainSteps.length >= 2 ? (
+            <Action
+              title="Save Chain as Pipeline"
+              icon={Icon.SaveDocument}
+              shortcut={Keyboard.Shortcut.Common.Save}
+              onAction={openSaveChainForm}
+            />
+          ) : null}
           {onChangeParameters ? (
             <Action
               title="Change Parameters"

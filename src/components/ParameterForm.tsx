@@ -78,6 +78,12 @@ export function ParameterForm({
           const message = `${p.label} must be a valid integer`;
           nextErrors[p.name] = message;
           firstError ??= { title: "Invalid Number", message };
+          continue;
+        }
+        if (p.type === "float" && raw !== undefined && raw.trim() !== "" && !Number.isFinite(Number(raw.trim()))) {
+          const message = `${p.label} must be a valid number`;
+          nextErrors[p.name] = message;
+          firstError ??= { title: "Invalid Number", message };
         }
       }
 

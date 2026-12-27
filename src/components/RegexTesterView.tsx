@@ -1,0 +1,343 @@
+import { Action, ActionPanel, Clipboard, Form, Icon, Keyboard, List, showHUD, useNavigation } from "@raycast/api";
+import { showFailureToast } from "@raycast/utils";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getSafeFence } from "../lib/text";
+import { applyRegexReplacement, evaluateRegex } from "../lib/transforms/regexTest";
+import { CommandDefinition } from "../lib/types";
+import { ResultView } from "./ResultView";
+import { readInputAndClipboard } from "./executor";
+import { recordCommandUsage } from "./storage";
+
+const FLAG_OPTIONS = [
+  { title: "gm (global, multiline)", value: "gm" },
+  { title: "gim (global, insensitive, multiline)", value: "gim" },
+  { title: "g (global)", value: "g" },
+  { title: "gi (global, insensitive)", value: "gi" },
+  { title: "gms (global, multiline, dotAll)", value: "gms" },
+  { title: "gims (all flags)", value: "gims" },
+];
+
+const EXAMPLE_PATTERNS = [
+  { title: "Emails", pattern: "[\\w.+-]+@[\\w-]+\\.[\\w.-]+", description: "Match email addresses" },
+  { title: "URLs", pattern: "https?://[^\\s]+", description: "Match HTTP/HTTPS URLs" },
+  { title: "Numbers", pattern: "-?\\d+(?:\\.\\d+)?", description: "Match integers and decimals" },
+  { title: "Key=Value", pattern: "(\\w+)=([^\\s&]+)", description: "Capture key ($1) and value ($2)" },
+];
+
+interface RegexTesterViewProps {
+  command: CommandDefinition;
+  initialInput?: string;
+  onUseAsInput?: (text: string) => void | boolean | Promise<void | boolean>;
+  onExecuted?: () => void;
+}
+
+export function RegexTesterView({ command, initialInput, onUseAsInput, onExecuted }: RegexTesterViewProps) {
+  const { push, pop } = useNavigation();
+  const hasInitialInput = initialInput !== undefined;
+  const [inputText, setInputText] = useState<string>(initialInput ?? "");
+  const [isLoading, setIsLoading] = useState<boolean>(!hasInitialInput);
+  const [pattern, setPattern] = useState<string>("");
+  const [flags, setFlags] = useState<string>("gm");
+  const refreshSeqRef = useRef(0);
+
+  const loadInput = useCallback(async () => {
+    const seq = ++refreshSeqRef.current;
+    setIsLoading(true);
+    try {
+      const { input } = await readInputAndClipboard();
+      if (seq !== refreshSeqRef.current) {
+        return;
+      }
+      setInputText(input);
+    } finally {
+      if (seq === refreshSeqRef.current) {
+        setIsLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (hasInitialInput) {
+      return;
+    }
+    void loadInput();
+    return () => {
+      refreshSeqRef.current += 1;
+    };
+  }, [hasInitialInput, loadInput]);
+
+  const evalResult = useMemo(() => evaluateRegex(inputText, pattern, flags), [inputText, pattern, flags]);
+  const allMatchesText = useMemo(() => evalResult.matches.map((m) => m.match).join("\n"), [evalResult.matches]);
+  const lines = useMemo(() => inputText.split(/\r?\n/), [inputText]);
+
+  const recordUse = useCallback(async () => {
+    try {
+      await recordCommandUsage(command.id);
+    } catch {
+      // Non-fatal
+    }
+    onExecuted?.();
+  }, [command.id, onExecuted]);
+
+  async function copyAllMatches() {
+    await Clipboard.copy(allMatchesText);
+    await recordUse();
+    await showHUD(`Copied ${evalResult.matches.length} match${evalResult.matches.length === 1 ? "" : "es"}`);
+  }
+
+  async function pasteAllMatches() {
+    await Clipboard.paste(allMatchesText);
+    await recordUse();
+    await showHUD(`Pasted ${evalResult.matches.length} match${evalResult.matches.length === 1 ? "" : "es"}`);
+  }
+
+  function openReplacementForm() {
+    push(
+      <Form
+        navigationTitle="Test / Apply Replacement"
+        actions={
+          <ActionPanel>
+            <Action.SubmitForm
+              title="Preview Replacement"
+              icon={Icon.Eye}
+              onSubmit={async (values: { replacement: string }) => {
+                try {
+                  const { output, count } = applyRegexReplacement(inputText, pattern, flags, values.replacement ?? "");
+                  await recordUse();
+                  push(
+                    <ResultView
+                      command={{ ...command, title: `${command.title} — Replace` }}
+                      result={{ output, message: `Replaced ${count} match${count === 1 ? "" : "es"}` }}
+                      input={inputText}
+                      onUseAsInput={
+                        onUseAsInput
+                          ? async (text) => {
+                              pop();
+                              pop();
+                              return await onUseAsInput(text);
+                            }
+                          : undefined
+                      }
+                    />,
+                  );
+                } catch (err) {
+                  await showFailureToast(err, { title: "Replacement failed" });
+                }
+              }}
+            />
+          </ActionPanel>
+        }
+      >
+        <Form.Description title="Pattern" text={`/${pattern}/${flags}`} />
+        <Form.TextField
+          id="replacement"
+          title="Replacement"
+          placeholder="e.g. $1, $<name>, $&, \n, \t"
+          defaultValue=""
+        />
+      </Form>,
+    );
+  }
+
+  function openCustomInputEditor() {
+    push(
+      <Form
+        navigationTitle="Edit Input Text"
+        actions={
+          <ActionPanel>
+            <Action.SubmitForm
+              title="Use This Input"
+              onSubmit={(values: { text: string }) => {
+                setInputText(values.text ?? "");
+                pop();
+              }}
+            />
+          </ActionPanel>
+        }
+      >
+        <Form.TextArea
+          id="text"
+          title="Input Text"
+          defaultValue={inputText}
+          placeholder="Text to test regex against..."
+        />
+      </Form>,
+    );
+  }
+
+  const inputPreview = inputText.length > 800 ? `${inputText.slice(0, 800)}…` : inputText;
+  const inputFence = getSafeFence(inputPreview);
+
+  return (
+    <List
+      navigationTitle={command.title}
+      isLoading={isLoading}
+      isShowingDetail={true}
+      filtering={false}
+      searchText={pattern}
+      onSearchTextChange={setPattern}
+      searchBarPlaceholder="Type regex pattern (e.g. id=(\d+))..."
+      searchBarAccessory={
+        <List.Dropdown tooltip="Regex Flags" value={flags} onChange={setFlags}>
+          <List.Dropdown.Section title="Flags">
+            {FLAG_OPTIONS.map((opt) => (
+              <List.Dropdown.Item key={opt.value} value={opt.value} title={opt.title} />
+            ))}
+          </List.Dropdown.Section>
+        </List.Dropdown>
+      }
+    >
+      {!pattern ? (
+        <List.Section title="Quick Example Patterns">
+          {EXAMPLE_PATTERNS.map((ex) => (
+            <List.Item
+              key={ex.title}
+              title={ex.title}
+              subtitle={ex.pattern}
+              icon={Icon.MagnifyingGlass}
+              detail={
+                <List.Item.Detail
+                  markdown={`### ${ex.title}\n\n${ex.description}\n\n\`/${ex.pattern}/${flags}\`\n\n**Current Input:**\n${inputFence}text\n${inputPreview || "(empty)"}\n${inputFence}`}
+                />
+              }
+              actions={
+                <ActionPanel>
+                  <Action title="Use Example Pattern" icon={Icon.Play} onAction={() => setPattern(ex.pattern)} />
+                  <Action
+                    title="Edit Input Text"
+                    icon={Icon.Pencil}
+                    shortcut={Keyboard.Shortcut.Common.Edit}
+                    onAction={openCustomInputEditor}
+                  />
+                  <Action
+                    title="Refresh Input"
+                    icon={Icon.ArrowClockwise}
+                    shortcut={Keyboard.Shortcut.Common.Refresh}
+                    onAction={() => void loadInput()}
+                  />
+                </ActionPanel>
+              }
+            />
+          ))}
+        </List.Section>
+      ) : evalResult.error ? (
+        <List.Item
+          title="Invalid Regular Expression"
+          subtitle={evalResult.error}
+          icon={Icon.ExclamationMark}
+          detail={
+            <List.Item.Detail markdown={`### Invalid Regex\n\n\`/${pattern}/${flags}\`\n\n> ${evalResult.error}`} />
+          }
+          actions={
+            <ActionPanel>
+              <Action
+                title="Edit Input Text"
+                icon={Icon.Pencil}
+                shortcut={Keyboard.Shortcut.Common.Edit}
+                onAction={openCustomInputEditor}
+              />
+            </ActionPanel>
+          }
+        />
+      ) : evalResult.matches.length === 0 ? (
+        <List.Item
+          title="No matches found"
+          subtitle={`/${pattern}/${flags}`}
+          icon={Icon.XMarkCircle}
+          detail={
+            <List.Item.Detail
+              markdown={`### No Matches\n\n\`/${pattern}/${flags}\` matched 0 times.\n\n**Input:**\n${inputFence}text\n${inputPreview || "(empty)"}\n${inputFence}`}
+            />
+          }
+          actions={
+            <ActionPanel>
+              <Action
+                title="Edit Input Text"
+                icon={Icon.Pencil}
+                shortcut={Keyboard.Shortcut.Common.Edit}
+                onAction={openCustomInputEditor}
+              />
+              <Action
+                title="Refresh Input"
+                icon={Icon.ArrowClockwise}
+                shortcut={Keyboard.Shortcut.Common.Refresh}
+                onAction={() => void loadInput()}
+              />
+            </ActionPanel>
+          }
+        />
+      ) : (
+        <List.Section
+          title={`Matches (${evalResult.matches.length}${evalResult.truncated ? "+" : ""})`}
+          subtitle={`/${pattern}/${flags}`}
+        >
+          {evalResult.matches.map((m) => {
+            const matchFence = getSafeFence(m.match);
+            const lineContext = lines[m.line - 1] ?? "";
+            const ctxFence = getSafeFence(lineContext);
+            const groupLines = m.groups.map((g, idx) => `- \`$${idx + 1}\`: \`${g || "(empty)"}\``);
+            const namedLines = Object.entries(m.namedGroups).map(([k, v]) => `- \`$<${k}>\`: \`${v || "(empty)"}\``);
+            const detailMd = [
+              `### Match #${m.index} (Line ${m.line}, Col ${m.column})`,
+              `${matchFence}text\n${m.match || "(empty match)"}\n${matchFence}`,
+              groupLines.length > 0 ? `**Capture Groups:**\n${groupLines.join("\n")}` : "",
+              namedLines.length > 0 ? `**Named Groups:**\n${namedLines.join("\n")}` : "",
+              `**Line Context:**\n${ctxFence}text\n${lineContext}\n${ctxFence}`,
+            ]
+              .filter(Boolean)
+              .join("\n\n");
+
+            return (
+              <List.Item
+                key={`match-${m.index}-${m.start}`}
+                title={`#${m.index}  ${m.match.replace(/\r?\n/g, "↵") || "(empty)"}`}
+                subtitle={`L${m.line}:C${m.column}`}
+                detail={<List.Item.Detail markdown={detailMd} />}
+                actions={
+                  <ActionPanel>
+                    <Action title="Copy All Matches" icon={Icon.Clipboard} onAction={() => void copyAllMatches()} />
+                    <Action
+                      title="Paste All Matches"
+                      icon={Icon.Document}
+                      shortcut={{
+                        macOS: { modifiers: ["cmd"], key: "return" },
+                        Windows: { modifiers: ["ctrl"], key: "return" },
+                      }}
+                      onAction={() => void pasteAllMatches()}
+                    />
+                    <Action.CopyToClipboard
+                      title="Copy This Match"
+                      content={m.match}
+                      shortcut={Keyboard.Shortcut.Common.Copy}
+                    />
+                    <Action
+                      title="Test / Apply Replacement"
+                      icon={Icon.Replace}
+                      shortcut={{
+                        macOS: { modifiers: ["cmd", "shift"], key: "r" },
+                        Windows: { modifiers: ["ctrl", "shift"], key: "r" },
+                      }}
+                      onAction={openReplacementForm}
+                    />
+                    <Action
+                      title="Edit Input Text"
+                      icon={Icon.Pencil}
+                      shortcut={Keyboard.Shortcut.Common.Edit}
+                      onAction={openCustomInputEditor}
+                    />
+                    <Action
+                      title="Refresh Input"
+                      icon={Icon.ArrowClockwise}
+                      shortcut={Keyboard.Shortcut.Common.Refresh}
+                      onAction={() => void loadInput()}
+                    />
+                  </ActionPanel>
+                }
+              />
+            );
+          })}
+        </List.Section>
+      )}
+    </List>
+  );
+}

@@ -1,6 +1,11 @@
 import { LocalStorage } from "@raycast/api";
+import { PipelineDefinition, PipelineStep } from "../lib/pipelines";
+import { CommandUsageMap } from "../lib/usage";
 
 const MAX_HISTORY_ITEMS = 20;
+const COMMAND_USAGE_KEY = "commandUsage.v1";
+const COMMAND_FAVORITES_KEY = "commandFavorites.v1";
+const PIPELINES_KEY = "pipelines.v1";
 export const MIN_SLOT_ID = 1;
 export const MAX_SLOT_ID = 5;
 
@@ -49,4 +54,161 @@ export async function getTextSlot(slotId: number): Promise<string> {
 
 export async function setTextSlot(slotId: number, content: string): Promise<void> {
   await LocalStorage.setItem(slotKey(slotId), content);
+}
+
+export async function getCommandUsage(): Promise<CommandUsageMap> {
+  const raw = await LocalStorage.getItem<string>(COMMAND_USAGE_KEY);
+  if (!raw) {
+    return {};
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+    const result: CommandUsageMap = {};
+    for (const [id, entry] of Object.entries(parsed)) {
+      if (
+        entry &&
+        typeof entry === "object" &&
+        "count" in entry &&
+        "lastUsedAt" in entry &&
+        typeof (entry as { count: unknown }).count === "number" &&
+        typeof (entry as { lastUsedAt: unknown }).lastUsedAt === "number" &&
+        Number.isFinite((entry as { count: number }).count) &&
+        Number.isFinite((entry as { lastUsedAt: number }).lastUsedAt) &&
+        (entry as { count: number }).count > 0 &&
+        (entry as { lastUsedAt: number }).lastUsedAt > 0
+      ) {
+        result[id] = {
+          count: (entry as { count: number }).count,
+          lastUsedAt: (entry as { lastUsedAt: number }).lastUsedAt,
+        };
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export async function recordCommandUsage(commandId: string, nowMs = Date.now()): Promise<CommandUsageMap> {
+  const usage = await getCommandUsage();
+  const prev = usage[commandId];
+  usage[commandId] = {
+    count: (prev?.count ?? 0) + 1,
+    lastUsedAt: nowMs,
+  };
+  await LocalStorage.setItem(COMMAND_USAGE_KEY, JSON.stringify(usage));
+  return usage;
+}
+
+export async function clearCommandUsage(): Promise<void> {
+  await LocalStorage.removeItem(COMMAND_USAGE_KEY);
+}
+
+export async function getFavoriteCommands(): Promise<string[]> {
+  const raw = await LocalStorage.getItem<string>(COMMAND_FAVORITES_KEY);
+  if (!raw) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const item of parsed) {
+      if (typeof item === "string" && item.length > 0 && !seen.has(item)) {
+        seen.add(item);
+        result.push(item);
+      }
+    }
+    return result;
+  } catch {
+    return [];
+  }
+}
+
+export async function toggleFavoriteCommand(commandId: string): Promise<string[]> {
+  const favorites = await getFavoriteCommands();
+  const next = favorites.includes(commandId) ? favorites.filter((id) => id !== commandId) : [...favorites, commandId];
+  await LocalStorage.setItem(COMMAND_FAVORITES_KEY, JSON.stringify(next));
+  return next;
+}
+
+export async function clearFavoriteCommands(): Promise<void> {
+  await LocalStorage.removeItem(COMMAND_FAVORITES_KEY);
+}
+
+function isValidPipelineStep(value: unknown): value is PipelineStep {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const candidate = value as { commandId?: unknown; params?: unknown };
+  if (typeof candidate.commandId !== "string" || candidate.commandId.length === 0) {
+    return false;
+  }
+  if (!candidate.params || typeof candidate.params !== "object" || Array.isArray(candidate.params)) {
+    return false;
+  }
+  return Object.values(candidate.params).every((v) => typeof v === "string");
+}
+
+function isValidPipelineDefinition(value: unknown): value is PipelineDefinition {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const candidate = value as {
+    id?: unknown;
+    name?: unknown;
+    description?: unknown;
+    builtIn?: unknown;
+    steps?: unknown;
+  };
+  if (typeof candidate.id !== "string" || candidate.id.length === 0) {
+    return false;
+  }
+  if (typeof candidate.name !== "string" || candidate.name.length === 0) {
+    return false;
+  }
+  if (candidate.description !== undefined && typeof candidate.description !== "string") {
+    return false;
+  }
+  if (candidate.builtIn !== undefined && typeof candidate.builtIn !== "boolean") {
+    return false;
+  }
+  return Array.isArray(candidate.steps) && candidate.steps.every(isValidPipelineStep);
+}
+
+export async function getSavedPipelines(): Promise<PipelineDefinition[]> {
+  const raw = await LocalStorage.getItem<string>(PIPELINES_KEY);
+  if (!raw) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter(isValidPipelineDefinition);
+  } catch {
+    return [];
+  }
+}
+
+export async function savePipeline(pipeline: PipelineDefinition): Promise<PipelineDefinition[]> {
+  const existing = await getSavedPipelines();
+  const idx = existing.findIndex((p) => p.id === pipeline.id);
+  const next = idx >= 0 ? existing.map((p, i) => (i === idx ? pipeline : p)) : [...existing, pipeline];
+  await LocalStorage.setItem(PIPELINES_KEY, JSON.stringify(next));
+  return next;
+}
+
+export async function deletePipeline(id: string): Promise<PipelineDefinition[]> {
+  const existing = await getSavedPipelines();
+  const next = existing.filter((p) => p.id !== id);
+  await LocalStorage.setItem(PIPELINES_KEY, JSON.stringify(next));
+  return next;
 }

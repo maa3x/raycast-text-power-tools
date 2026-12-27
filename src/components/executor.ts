@@ -3,7 +3,7 @@ import { showFailureToast } from "@raycast/utils";
 import { runDefinition } from "../lib/execute";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
 import { getTransformSettings } from "./settings";
-import { clearHistory, getTextSlot, parseSlotId, pushHistory, setTextSlot } from "./storage";
+import { clearHistory, getTextSlot, parseSlotId, pushHistory, recordCommandUsage, setTextSlot } from "./storage";
 
 export type DeliveryMode = "paste" | "copy";
 
@@ -93,6 +93,12 @@ export async function executeCommandDefinition(
     if (p.historyKey && params[p.name]) {
       await pushHistory(p.historyKey, params[p.name]);
     }
+  }
+
+  try {
+    await recordCommandUsage(definition.id);
+  } catch {
+    // Non-fatal: usage tracking should never break command execution
   }
 
   return res;
