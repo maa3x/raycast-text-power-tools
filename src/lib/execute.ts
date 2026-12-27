@@ -1,19 +1,15 @@
 import { CommandCategoryId, CommandContext, CommandDefinition, ExecutionResult } from "./types";
 
 const LINE_BASED_CATEGORIES: ReadonlySet<CommandCategoryId> = new Set<CommandCategoryId>([
-  "FilterLines",
-  "ExtractInfo",
-  "Pad",
-  "SeparateWords",
-  "Trim",
-  "FormatContentAsTable",
-  "ChangeLetters",
-  "Join",
+  "Count",
   "Sort",
-  "InsertLineNumbers",
-  "Paste",
-  "Converter",
-  "IncreaseDecrease",
+  "ChangeCase",
+  "Sanitize",
+  "Extract",
+  "Filter",
+  "Convert",
+  "Format",
+  "JoinSplit",
 ]);
 
 export function isLineBased(definition: CommandDefinition): boolean {
