@@ -1,235 +1,41 @@
-import { MAX_RANDOM_STRING_LENGTH, parseCount } from "../params";
+import {
+  MAX_RANDOM_STRING_LENGTH,
+  parseCount,
+  parseIntParam,
+  parseStrictDecimalBigInt,
+  parseStrictFiniteNumber,
+  parseStrictHexBigInt,
+} from "../params";
 import { CommandDefinition } from "../types";
 import {
   CHAR_TABLES,
-  FAKE_LOCALES,
+  IdType,
   STANDARD_SEQUENCES,
-  generateFakeNames,
-  generateGuids,
+  generateIds,
   generateRandomCharWords,
   generateRandomFromList,
-  generateRandomIps,
   getDayNames,
   getHexCharTable,
   getMonthNames,
   insertFact,
   insertLineNumbers,
   repeatSequence,
-  spreadPaste,
 } from "../transforms/generateCore";
-
-function parseLengthRange(raw: string | undefined): { min: number; max: number } {
-  const text = (raw?.trim() || "8").trim();
-  const rangeMatch = /^(\d+)\s*-\s*(\d+)$/.exec(text);
-  let min: number;
-  let max: number;
-  if (rangeMatch) {
-    min = Number(rangeMatch[1]);
-    max = Number(rangeMatch[2]);
-  } else if (/^\d+$/.test(text)) {
-    min = Number(text);
-    max = min;
-  } else {
-    throw new Error("Length must be a positive integer or range like 4-12.");
-  }
-  if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min < 1) {
-    throw new Error("Length must be a positive integer or range like 4-12.");
-  }
-  if (max < min) {
-    throw new Error("Maximum length cannot be lower than minimum length.");
-  }
-  if (max > MAX_RANDOM_STRING_LENGTH) {
-    throw new Error(`Length cannot exceed ${MAX_RANDOM_STRING_LENGTH}.`);
-  }
-  return { min, max };
-}
-
-export const generateFakeDataCommand: CommandDefinition = {
-  id: "textPowerTools.generateFakeData",
-  title: "Generate Fake Names",
-  category: "GenerateFakeData",
-  kind: "generate",
-  keywords: ["faker", "fake", "name", "person"],
-  parameters: [
-    {
-      name: "dataType",
-      label: "Data Type",
-      type: "select",
-      defaultValue: "fullName",
-      requireInlineSelection: true,
-      options: [
-        { title: "Full Names", value: "fullName" },
-        { title: "First Names", value: "firstName" },
-        { title: "Last Names", value: "lastName" },
-      ],
-    },
-    { name: "locale", label: "Locale", type: "select", defaultValue: "en", options: FAKE_LOCALES },
-    { name: "count", label: "Count", type: "number", defaultValue: "5", required: false },
-  ],
-  execute: (ctx) => ({
-    output: generateFakeNames(
-      (ctx.params.dataType as "firstName" | "lastName" | "fullName") || "fullName",
-      ctx.params.locale || "en",
-      parseCount(ctx.params.count),
-    ),
-  }),
-};
-
-export const generateRandomFromListCommand: CommandDefinition = {
-  id: "textPowerTools.generateRandomFromList",
-  title: "Generate Random from List",
-  category: "GenerateFakeData",
-  kind: "generate",
-  keywords: ["random", "choice", "pick", "list"],
-  parameters: [
-    {
-      name: "items",
-      label: "Comma-separated Items",
-      type: "text",
-      placeholder: "foo, bar, baz",
-      required: true,
-      historyKey: "history.generateItems-fromRandomUserInput",
-    },
-    { name: "count", label: "Count", type: "number", defaultValue: "5", required: false },
-  ],
-  execute: (ctx) => ({
-    output: generateRandomFromList(ctx.params.items ?? "", parseCount(ctx.params.count)),
-  }),
-};
-
-export const generateRandomStringCommand: CommandDefinition = {
-  id: "textPowerTools.generateRandomString",
-  title: "Generate Random String",
-  category: "GenerateFakeData",
-  kind: "generate",
-  keywords: ["random", "word", "string", "password", "token", "hex", "ascii"],
-  parameters: [
-    {
-      name: "charset",
-      label: "Character Set",
-      type: "select",
-      defaultValue: "alphanumeric",
-      requireInlineSelection: true,
-      options: [
-        { title: "Alphanumeric (a-z A-Z 0-9)", value: "alphanumeric" },
-        { title: "Lowercase letters", value: "lowercase" },
-        { title: "Uppercase letters", value: "uppercase" },
-        { title: "All letters", value: "letters" },
-        { title: "ASCII printable", value: "ascii" },
-        { title: "Decimal digits", value: "decimal" },
-        { title: "Hex characters", value: "hex" },
-      ],
-    },
-    { name: "length", label: "Length (e.g. 8 or 4-12)", type: "text", defaultValue: "8", required: false },
-    { name: "count", label: "Count", type: "number", defaultValue: "5", required: false },
-  ],
-  execute: (ctx) => {
-    const { min, max } = parseLengthRange(ctx.params.length);
-    const charset = ctx.params.charset || "alphanumeric";
-    const table =
-      charset === "hex"
-        ? getHexCharTable(ctx.settings)
-        : (CHAR_TABLES[charset as keyof typeof CHAR_TABLES] ?? CHAR_TABLES.alphanumeric);
-    return { output: generateRandomCharWords(table, min, max, parseCount(ctx.params.count)) };
-  },
-};
-
-export const generateGuidsCommand: CommandDefinition = {
-  id: "textPowerTools.generateGuids",
-  title: "Generate GUIDs / UUIDs",
-  category: "GenerateFakeData",
-  kind: "generate",
-  keywords: ["uuid", "guid", "id", "v4"],
-  parameters: [
-    {
-      name: "format",
-      label: "Format",
-      type: "select",
-      defaultValue: "withDash",
-      options: [
-        { title: "With dash", value: "withDash" },
-        { title: "No dash", value: "noDash" },
-      ],
-    },
-    { name: "count", label: "Count", type: "number", defaultValue: "1", required: false },
-  ],
-  execute: (ctx) => ({
-    output: generateGuids(ctx.params.format === "noDash" ? "noDash" : "withDash", parseCount(ctx.params.count, 1)),
-  }),
-};
-
-export const generateRandomIpsCommand: CommandDefinition = {
-  id: "textPowerTools.generateRandomIps",
-  title: "Generate Random IP Addresses",
-  category: "GenerateFakeData",
-  kind: "generate",
-  keywords: ["ip", "ipv4", "ipv6", "network"],
-  parameters: [
-    {
-      name: "type",
-      label: "IP Version",
-      type: "select",
-      defaultValue: "ipv4",
-      requireInlineSelection: true,
-      options: [
-        { title: "IPv4", value: "ipv4" },
-        { title: "IPv6", value: "ipv6" },
-      ],
-    },
-    { name: "count", label: "Count", type: "number", defaultValue: "5", required: false },
-  ],
-  execute: (ctx) => ({
-    output: generateRandomIps(ctx.params.type === "ipv6" ? "ipv6" : "ipv4", parseCount(ctx.params.count)),
-  }),
-};
-
-export const insertDateTimeCommand: CommandDefinition = {
-  id: "textPowerTools.insertDateTime",
-  title: "Insert Date / Time",
-  category: "InsertFacts",
-  kind: "generate",
-  keywords: ["date", "time", "timestamp", "utc", "unix", "iso"],
-  parameters: [
-    {
-      name: "kind",
-      label: "Format",
-      type: "select",
-      defaultValue: "utcTimestamp",
-      requireInlineSelection: true,
-      options: [
-        { title: "UTC ISO timestamp", value: "utcTimestamp" },
-        { title: "Unix timestamp (seconds)", value: "unixTimestamp" },
-        { title: "Date (en-US)", value: "date" },
-        { title: "Local date", value: "localDate" },
-        { title: "Time (en-US)", value: "time" },
-        { title: "Local time", value: "localTime" },
-        { title: "Timestamp (en-US)", value: "timestamp" },
-        { title: "Local timestamp", value: "localTimestamp" },
-      ],
-    },
-  ],
-  execute: (ctx) => ({
-    output: insertFact(
-      (ctx.params.kind as
-        | "date"
-        | "localDate"
-        | "time"
-        | "localTime"
-        | "timestamp"
-        | "localTimestamp"
-        | "utcTimestamp"
-        | "unixTimestamp") || "utcTimestamp",
-      ctx.settings,
-    ),
-  }),
-};
+import {
+  generateNumberSequence,
+  generateRandomIntegerFromRange,
+  generateRandomRealFromRange,
+} from "../transforms/generateNumbers";
+import { NumeralSystem } from "../transforms/numbers";
 
 export const insertLineNumbersCommand: CommandDefinition = {
   id: "textPowerTools.insertLineNumbers",
+  cliName: "cmd-insert-line-numbers",
   title: "Insert Line Numbers",
-  category: "InsertLineNumbers",
+  category: "Generate",
   kind: "transform",
-  keywords: ["line", "numbers", "pad", "prefix"],
+  lineBased: true,
+  keywords: ["line", "numbers", "pad", "prefix", "start", "step"],
   parameters: [
     {
       name: "style",
@@ -241,15 +47,65 @@ export const insertLineNumbersCommand: CommandDefinition = {
         { title: "Zero-padded (01, 02, ...)", value: "padded" },
       ],
     },
+    { name: "start", label: "Start", type: "number", defaultValue: "1", required: false },
+    { name: "step", label: "Step", type: "number", defaultValue: "1", required: false },
   ],
-  execute: (ctx) => ({ output: insertLineNumbers(ctx.input, ctx.params.style === "padded") }),
+  execute: (ctx) => ({
+    output: insertLineNumbers(
+      ctx.input,
+      ctx.params.style === "padded",
+      parseIntParam(ctx.params.start, 1, "Start"),
+      parseIntParam(ctx.params.step, 1, "Step"),
+    ),
+  }),
+};
+
+export const insertNumberSequenceCommand: CommandDefinition = {
+  id: "textPowerTools.insertNumberSequence",
+  cliName: "cmd-insert-number-sequence",
+  title: "Insert Number Sequence",
+  category: "Generate",
+  kind: "generate",
+  keywords: ["numbers", "sequence", "decimal", "hex", "hexadecimal", "roman", "counter"],
+  parameters: [
+    {
+      name: "base",
+      label: "Base",
+      type: "select",
+      defaultValue: "decimal",
+      requireInlineSelection: true,
+      options: [
+        { title: "Decimal", value: "decimal" },
+        { title: "Hexadecimal", value: "hex" },
+        { title: "Roman numerals", value: "roman" },
+      ],
+    },
+    { name: "start", label: "Start", type: "number", defaultValue: "1", required: false },
+    { name: "count", label: "Count", type: "number", defaultValue: "10", required: false },
+    { name: "step", label: "Step", type: "number", defaultValue: "1", required: false, inline: false },
+  ],
+  execute: (ctx) => {
+    const base = ctx.params.base || "decimal";
+    const numeralSystem: NumeralSystem = base === "hex" ? "hexadecimal" : base === "roman" ? "roman" : "decimal";
+    const parse = numeralSystem === "hexadecimal" ? parseStrictHexBigInt : parseStrictDecimalBigInt;
+    const start = parse(ctx.params.start, "1", "Start");
+    const step = parse(ctx.params.step, "1", "Step");
+    if (step === 0n) {
+      throw new Error("Increment must be a non-zero number.");
+    }
+    return {
+      output: generateNumberSequence(numeralSystem, start, step, parseCount(ctx.params.count, 10), ctx.settings),
+    };
+  },
 };
 
 export const insertSequenceCommand: CommandDefinition = {
   id: "textPowerTools.insertSequence",
+  cliName: "cmd-insert-sequence",
   title: "Insert Predefined Sequence",
-  category: "InsertSeries",
+  category: "Generate",
   kind: "generate",
+  customView: "optionList",
   keywords: ["sequence", "letters", "greek", "nato", "months", "days"],
   parameters: [
     {
@@ -294,50 +150,227 @@ export const insertSequenceCommand: CommandDefinition = {
   },
 };
 
-export const spreadPasteCommand: CommandDefinition = {
-  id: "textPowerTools.spreadPaste",
-  title: "Spread Paste from Clipboard",
-  category: "Paste",
-  kind: "transform",
-  keywords: ["spread", "paste", "clipboard", "lines"],
+export const insertDateTimeCommand: CommandDefinition = {
+  id: "textPowerTools.insertDateTime",
+  cliName: "cmd-insert-date-time",
+  title: "Insert Date / Time",
+  category: "Generate",
+  kind: "generate",
+  customView: "optionList",
+  keywords: ["date", "time", "timestamp", "utc", "unix", "iso"],
   parameters: [
     {
-      name: "mode",
-      label: "Mode",
+      name: "kind",
+      label: "Format",
       type: "select",
-      defaultValue: "once",
+      defaultValue: "utcTimestamp",
+      requireInlineSelection: true,
       options: [
-        { title: "Once", value: "once" },
-        { title: "Repeat", value: "repeat" },
-      ],
-    },
-    {
-      name: "emptyLines",
-      label: "Empty Lines",
-      type: "select",
-      defaultValue: "include",
-      options: [
-        { title: "Include empty lines", value: "include" },
-        { title: "Skip empty lines", value: "skip" },
+        { title: "UTC ISO timestamp", value: "utcTimestamp" },
+        { title: "Unix timestamp (seconds)", value: "unixTimestamp" },
+        { title: "Date (en-US)", value: "date" },
+        { title: "Local date", value: "localDate" },
+        { title: "Time (en-US)", value: "time" },
+        { title: "Local time", value: "localTime" },
+        { title: "Timestamp (en-US)", value: "timestamp" },
+        { title: "Local timestamp", value: "localTimestamp" },
       ],
     },
   ],
   execute: (ctx) => ({
-    output: spreadPaste(ctx.input, ctx.clipboard, {
-      repeat: ctx.params.mode === "repeat",
-      skipEmpty: ctx.params.emptyLines === "skip",
-    }),
+    output: insertFact(
+      (ctx.params.kind as
+        | "date"
+        | "localDate"
+        | "time"
+        | "localTime"
+        | "timestamp"
+        | "localTimestamp"
+        | "utcTimestamp"
+        | "unixTimestamp") || "utcTimestamp",
+      ctx.settings,
+    ),
+  }),
+};
+
+export const generateIdsCommand: CommandDefinition = {
+  id: "textPowerTools.generateIds",
+  cliName: "cmd-generate-ids",
+  title: "Generate IDs",
+  category: "Generate",
+  kind: "generate",
+  customView: "optionList",
+  keywords: ["uuid", "guid", "v4", "v7", "ulid", "cuid2", "nanoid", "id"],
+  parameters: [
+    {
+      name: "type",
+      label: "ID Type",
+      type: "select",
+      defaultValue: "uuidV4",
+      requireInlineSelection: true,
+      options: [
+        { title: "UUID v4", value: "uuidV4" },
+        { title: "UUID v4 (no dashes)", value: "uuidV4NoDash" },
+        { title: "UUID v7", value: "uuidV7" },
+        { title: "ULID", value: "ulid" },
+        { title: "CUID2", value: "cuid2" },
+        { title: "NanoID", value: "nanoid" },
+      ],
+    },
+    { name: "count", label: "Count", type: "number", defaultValue: "5", required: false },
+  ],
+  execute: (ctx) => ({
+    output: generateIds((ctx.params.type as IdType) || "uuidV4", parseCount(ctx.params.count, 5)),
+  }),
+};
+
+export const generateRandomNumberCommand: CommandDefinition = {
+  id: "textPowerTools.generateRandomNumber",
+  cliName: "cmd-generate-random-number",
+  title: "Generate Random Number",
+  category: "Generate",
+  kind: "generate",
+  keywords: ["random", "number", "int", "integer", "float", "real", "hex", "range"],
+  parameters: [
+    {
+      name: "type",
+      label: "Type",
+      type: "select",
+      defaultValue: "int",
+      requireInlineSelection: true,
+      options: [
+        { title: "Integer", value: "int" },
+        { title: "Float", value: "float" },
+        { title: "Hexadecimal", value: "hex" },
+      ],
+    },
+    { name: "min", label: "Min", type: "text", defaultValue: "1", required: false },
+    { name: "max", label: "Max", type: "text", defaultValue: "100", required: false },
+    { name: "count", label: "Count", type: "number", defaultValue: "5", required: false, inline: false },
+  ],
+  execute: (ctx) => {
+    const type = ctx.params.type || "int";
+    const count = parseCount(ctx.params.count, 5);
+    if (type === "hex") {
+      return {
+        output: generateRandomIntegerFromRange(
+          "hexadecimal",
+          parseStrictHexBigInt(ctx.params.min, "1", "Min"),
+          parseStrictHexBigInt(ctx.params.max, "ff", "Max"),
+          count,
+          ctx.settings,
+        ),
+      };
+    }
+    if (type === "float") {
+      return {
+        output: generateRandomRealFromRange(
+          parseStrictFiniteNumber(ctx.params.min, 0, "Min"),
+          parseStrictFiniteNumber(ctx.params.max, 1, "Max"),
+          count,
+        ),
+      };
+    }
+    return {
+      output: generateRandomIntegerFromRange(
+        "decimal",
+        parseStrictDecimalBigInt(ctx.params.min, "1", "Min"),
+        parseStrictDecimalBigInt(ctx.params.max, "100", "Max"),
+        count,
+        ctx.settings,
+      ),
+    };
+  },
+};
+
+export const generateRandomStringCommand: CommandDefinition = {
+  id: "textPowerTools.generateRandomString",
+  cliName: "cmd-generate-random-string",
+  title: "Generate Random String",
+  category: "Generate",
+  kind: "generate",
+  customView: "optionList",
+  keywords: ["random", "word", "string", "password", "token", "hex", "ascii"],
+  parameters: [
+    {
+      name: "charset",
+      label: "Character Set",
+      type: "select",
+      defaultValue: "alphanumeric",
+      requireInlineSelection: true,
+      options: [
+        { title: "Alphanumeric (a-z A-Z 0-9)", value: "alphanumeric" },
+        { title: "Lowercase letters", value: "lowercase" },
+        { title: "Uppercase letters", value: "uppercase" },
+        { title: "All letters", value: "letters" },
+        { title: "ASCII printable", value: "ascii" },
+        { title: "Decimal digits", value: "decimal" },
+        { title: "Hex characters", value: "hex" },
+      ],
+    },
+    { name: "minLength", label: "Min Length", type: "number", defaultValue: "16", required: false },
+    { name: "count", label: "Count", type: "number", defaultValue: "5", required: false },
+    {
+      name: "maxLength",
+      label: "Max Length (optional)",
+      type: "number",
+      defaultValue: "",
+      required: false,
+      inline: false,
+    },
+  ],
+  execute: (ctx) => {
+    const minLength = parseIntParam(ctx.params.minLength, 16, "Min length");
+    const rawMax = ctx.params.maxLength?.trim() ?? "";
+    const maxLength = rawMax === "" ? minLength : parseIntParam(rawMax, minLength, "Max length");
+    if (minLength < 1 || maxLength < 1) {
+      throw new Error("Minimum and maximum length must be positive integers.");
+    }
+    if (maxLength < minLength) {
+      throw new Error("Maximum length cannot be lower than minimum length.");
+    }
+    if (maxLength > MAX_RANDOM_STRING_LENGTH) {
+      throw new Error(`Length cannot exceed ${MAX_RANDOM_STRING_LENGTH}.`);
+    }
+    const charset = ctx.params.charset || "alphanumeric";
+    const table =
+      charset === "hex"
+        ? getHexCharTable(ctx.settings)
+        : (CHAR_TABLES[charset as keyof typeof CHAR_TABLES] ?? CHAR_TABLES.alphanumeric);
+    return { output: generateRandomCharWords(table, minLength, maxLength, parseCount(ctx.params.count, 5)) };
+  },
+};
+
+export const generateRandomFromListCommand: CommandDefinition = {
+  id: "textPowerTools.generateRandomFromList",
+  cliName: "cmd-generate-random-from-list",
+  title: "Generate Random from List",
+  category: "Generate",
+  kind: "generate",
+  keywords: ["random", "choice", "pick", "list"],
+  parameters: [
+    {
+      name: "items",
+      label: "Comma-separated Items",
+      type: "text",
+      placeholder: "foo, bar, baz",
+      required: true,
+      historyKey: "history.generateItems-fromRandomUserInput",
+    },
+    { name: "count", label: "Count", type: "number", defaultValue: "5", required: false },
+  ],
+  execute: (ctx) => ({
+    output: generateRandomFromList(ctx.params.items ?? "", parseCount(ctx.params.count)),
   }),
 };
 
 export const GENERATE_COMMANDS: CommandDefinition[] = [
-  generateFakeDataCommand,
-  generateRandomFromListCommand,
-  generateRandomStringCommand,
-  generateGuidsCommand,
-  generateRandomIpsCommand,
-  insertDateTimeCommand,
   insertLineNumbersCommand,
+  insertNumberSequenceCommand,
   insertSequenceCommand,
-  spreadPasteCommand,
+  insertDateTimeCommand,
+  generateIdsCommand,
+  generateRandomNumberCommand,
+  generateRandomStringCommand,
+  generateRandomFromListCommand,
 ];
