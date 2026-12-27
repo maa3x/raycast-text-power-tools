@@ -1,16 +1,11 @@
 import { CommandDefinition } from "../types";
-import {
-  FilterSourceType,
-  FilterTarget,
-  countOccurrences,
-  extractInformation,
-  filterLines,
-} from "../transforms/filter";
+import { FilterSourceType, FilterTarget, filterLines } from "../transforms/filter";
 
 export const filterLinesIncludeCommand: CommandDefinition = {
   id: "textPowerTools.filterLinesInclude",
+  cliName: "cmd-filter-lines-include",
   title: "Filter Lines (Include)",
-  category: "FilterLines",
+  category: "Filter",
   kind: "transform",
   keywords: ["grep", "include", "contains", "match", "regex", "copy", "cut"],
   parameters: [
@@ -55,8 +50,9 @@ export const filterLinesIncludeCommand: CommandDefinition = {
 
 export const filterLinesExcludeCommand: CommandDefinition = {
   id: "textPowerTools.filterLinesExclude",
+  cliName: "cmd-filter-lines-exclude",
   title: "Filter Lines (Exclude)",
-  category: "FilterLines",
+  category: "Filter",
   kind: "transform",
   keywords: ["grep", "exclude", "remove", "invert", "regex", "copy", "cut"],
   parameters: [
@@ -101,65 +97,16 @@ export const filterLinesExcludeCommand: CommandDefinition = {
 
 export const clearFilterHistoryCommand: CommandDefinition = {
   id: "textPowerTools.clearFilterHistory",
+  cliName: "cmd-clear-filter-history",
   title: "Clear Filter & Extract History",
-  category: "FilterLines",
+  category: "Filter",
   kind: "clearHistory",
   keywords: ["clear", "history", "reset"],
   historyKeys: ["history.filterText-string", "history.extractInfo-filter", "history.extractInfo-replacement"],
-};
-
-export const extractInformationCommand: CommandDefinition = {
-  id: "textPowerTools.extractInformation",
-  title: "Extract Info (Regex)",
-  category: "ExtractInfo",
-  kind: "transform",
-  keywords: ["regex", "extract", "capture", "replace"],
-  parameters: [
-    {
-      name: "filter",
-      label: "Filter Regex",
-      type: "text",
-      placeholder: "e.g. id=(\\d+)",
-      required: true,
-      historyKey: "history.extractInfo-filter",
-    },
-    {
-      name: "replacement",
-      label: "Replacement Rule",
-      type: "text",
-      placeholder: "e.g. $1",
-      required: true,
-      historyKey: "history.extractInfo-replacement",
-    },
-  ],
-  execute: (ctx) => extractInformation(ctx.input, ctx.params.filter ?? "", ctx.params.replacement ?? "", ctx.settings),
-};
-
-export const countOccurrencesCommand: CommandDefinition = {
-  id: "textPowerTools.countOccurrences",
-  title: "Count Occurrences",
-  category: "ExtractInfo",
-  kind: "transform",
-  keywords: ["uniq", "count", "frequency", "occurrences", "adjacent"],
-  parameters: [
-    {
-      name: "mode",
-      label: "Mode",
-      type: "select",
-      defaultValue: "all",
-      options: [
-        { title: "All lines", value: "all" },
-        { title: "Adjacent duplicates only", value: "adjacent" },
-      ],
-    },
-  ],
-  execute: (ctx) => countOccurrences(ctx.input, { onlyAdjacent: ctx.params.mode === "adjacent" }),
 };
 
 export const FILTER_COMMANDS: CommandDefinition[] = [
   filterLinesIncludeCommand,
   filterLinesExcludeCommand,
   clearFilterHistoryCommand,
-  extractInformationCommand,
-  countOccurrencesCommand,
 ];
