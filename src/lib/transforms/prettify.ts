@@ -207,7 +207,7 @@ function minifySql(input: string): string {
   return out.trim();
 }
 
-const REGEX_PRECEDING_KEYWORDS = new Set([
+const REGEX_PRECEDING_KEYWORDS = /* @__PURE__ */ new Set([
   "return",
   "throw",
   "case",
@@ -224,7 +224,7 @@ const REGEX_PRECEDING_KEYWORDS = new Set([
   "do",
 ]);
 
-const REGEX_PRECEDING_PUNCT = new Set([
+const REGEX_PRECEDING_PUNCT = /* @__PURE__ */ new Set([
   "(",
   "[",
   "{",
@@ -746,7 +746,7 @@ function minifyHtml(input: string): string {
     .join("");
 }
 
-const CSS_TRIM_AROUND = new Set(["{", "}", ":", ";", ","]);
+const CSS_TRIM_AROUND = /* @__PURE__ */ new Set(["{", "}", ":", ";", ","]);
 
 function minifyCss(input: string): string {
   let out = "";

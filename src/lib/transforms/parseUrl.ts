@@ -2,7 +2,7 @@ import { ExecutionResult, joinLines, splitLinesPreserveEmpty } from "../types";
 
 export type ParseUrlMode = "toJson" | "queryToJson" | "jsonToUrl" | "stripTracking";
 
-const TRACKING_PARAM_EXACT = new Set([
+const TRACKING_PARAM_EXACT = /* @__PURE__ */ new Set([
   "fbclid",
   "gclid",
   "gclsrc",

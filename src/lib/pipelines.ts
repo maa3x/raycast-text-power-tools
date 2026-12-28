@@ -6,6 +6,18 @@ export interface PipelineStep {
   params: Record<string, string>;
 }
 
+// Do not import the full registry into direct commands through storage.
+export function savedStep(step: PipelineStep): PipelineStep {
+  const params = { ...step.params };
+  if (step.commandId === "textPowerTools.jwt") delete params.secret;
+  if (step.commandId === "textPowerTools.setTextSlot") delete params.content;
+  return { ...step, params };
+}
+
+export function needsSigningKey(step: PipelineStep) {
+  return step.commandId === "textPowerTools.jwt" && step.params.direction === "encodeHS256";
+}
+
 export interface PipelineDefinition {
   id: string;
   name: string;
@@ -90,6 +102,7 @@ export function runPipeline(
   input: string,
   clipboard: string,
   settings: TransformSettings,
+  retainStepOutputs = true,
 ): PipelineRunResult {
   let current = input;
   const traces: PipelineStepTrace[] = [];
@@ -121,7 +134,7 @@ export function runPipeline(
       stepIndex,
       commandId: definition.id,
       title: definition.title,
-      output: result.output,
+      output: retainStepOutputs ? result.output : "",
       lines: result.output.length === 0 ? 0 : result.output.split(/\r?\n/).length,
       chars: result.output.length,
     });

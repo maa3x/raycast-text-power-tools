@@ -1,8 +1,9 @@
+import { parseCsvRows } from "./csv";
 import { ExecutionResult } from "../types";
 
 export type JsonTransformMode = "flatten" | "unflatten" | "jsonToCsv" | "csvToJson" | "jsonToTypeScript";
 
-const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const UNSAFE_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
 const ARRAY_INDEX_RE = /^(0|[1-9]\d*)$/;
 const MAX_ARRAY_INDEX = 100_000;
 const CANONICAL_NUMBER_RE = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
@@ -270,77 +271,8 @@ function jsonToCsv(input: string): ExecutionResult {
   };
 }
 
-function parseCsvRecords(input: string): string[][] {
-  const records: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let inQuotes = false;
-  let fieldStarted = false;
-  let i = 0;
-  const len = input.length;
-
-  while (i < len) {
-    const ch = input[i];
-
-    if (inQuotes) {
-      if (ch === '"') {
-        if (i + 1 < len && input[i + 1] === '"') {
-          field += '"';
-          i += 2;
-          continue;
-        }
-        inQuotes = false;
-        i += 1;
-        continue;
-      }
-      field += ch;
-      i += 1;
-      continue;
-    }
-
-    if (ch === '"' && !fieldStarted) {
-      inQuotes = true;
-      fieldStarted = true;
-      i += 1;
-      continue;
-    }
-
-    if (ch === ",") {
-      row.push(field);
-      field = "";
-      fieldStarted = false;
-      i += 1;
-      continue;
-    }
-
-    if (ch === "\r" || ch === "\n") {
-      row.push(field);
-      records.push(row);
-      row = [];
-      field = "";
-      fieldStarted = false;
-      if (ch === "\r" && i + 1 < len && input[i + 1] === "\n") {
-        i += 2;
-      } else {
-        i += 1;
-      }
-      continue;
-    }
-
-    field += ch;
-    fieldStarted = true;
-    i += 1;
-  }
-
-  if (inQuotes) {
-    throw new Error("Invalid CSV: unclosed quoted field.");
-  }
-
-  if (fieldStarted || row.length > 0) {
-    row.push(field);
-    records.push(row);
-  }
-
+function parseCsvRecords(input: string) {
+  const records = parseCsvRows(input).map((row) => row.fields);
   // Drop trailing completely empty line if present
   while (records.length > 0) {
     const last = records[records.length - 1];

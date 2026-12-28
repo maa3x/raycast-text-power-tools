@@ -193,6 +193,8 @@ export interface CommandParameterDef {
   inline?: boolean;
   options?: ParameterOption[];
   historyKey?: string;
+  /** Whether this parameter is persisted as a sticky last-used value (defaults to true). */
+  persist?: boolean;
 }
 
 export interface ExecutionResult {
@@ -202,6 +204,13 @@ export interface ExecutionResult {
   message?: string;
   warning?: string;
   sideEffectOnly?: boolean;
+  /** In-memory provenance. Only a successful explicit delivery can commit it. */
+  history?: {
+    input?: string;
+    params?: Record<string, string>;
+    stepIds?: string[];
+    isPipeline?: boolean;
+  };
 }
 
 export interface CommandContext {
@@ -212,6 +221,8 @@ export interface CommandContext {
 }
 
 interface BaseCommandDefinition {
+  /** Direct invocation uses defaults without opening a form. */
+  instant?: boolean;
   id: string;
   cliName?: string;
   title: string;

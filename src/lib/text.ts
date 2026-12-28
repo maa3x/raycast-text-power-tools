@@ -1,27 +1,30 @@
-export const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+let _graphemeSegmenter: Intl.Segmenter | undefined;
+
+export function getGraphemeSegmenter(): Intl.Segmenter {
+  return (_graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" }));
+}
 
 export function segmentGraphemes(text: string): string[] {
-  return Array.from(graphemeSegmenter.segment(text), (s) => s.segment);
+  return Array.from(getGraphemeSegmenter().segment(text), (s) => s.segment);
 }
 
 export function countGraphemes(text: string): number {
   let count = 0;
-  for (const _ of graphemeSegmenter.segment(text)) {
+  for (const _ of getGraphemeSegmenter().segment(text)) {
     void _;
     count++;
   }
   return count;
 }
 
-const WORD_BOUNDARY_PATTERNS: Array<[RegExp, string]> = [
-  [/(\p{Ll}|\p{Lo}|\p{N})(\p{Lu}|\p{Lt})/gu, "$1\0$2"],
-  [/(\p{Lu}|\p{Lt})((?:\p{Lu}|\p{Lt})(?:\p{Ll}|\p{Lo}))/gu, "$1\0$2"],
-];
-
 /** Splits text into words on camel-case boundaries and on every run matching `separator`. */
 export function splitIntoWords(input: string, separator: RegExp): string[] {
+  const wordBoundaryPatterns: Array<[RegExp, string]> = [
+    [/(\p{Ll}|\p{Lo}|\p{N})(\p{Lu}|\p{Lt})/gu, "$1\0$2"],
+    [/(\p{Lu}|\p{Lt})((?:\p{Lu}|\p{Lt})(?:\p{Ll}|\p{Lo}))/gu, "$1\0$2"],
+  ];
   let text = input;
-  for (const [pattern, replacement] of WORD_BOUNDARY_PATTERNS) {
+  for (const [pattern, replacement] of wordBoundaryPatterns) {
     text = text.replace(pattern, replacement);
   }
   return text.replace(separator, "\0").split("\0").filter(Boolean);

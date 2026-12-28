@@ -1,0 +1,56 @@
+import { NumberBase, SourceNumberBase, convertNumberBase } from "../../transforms/convert/numberBase";
+import { CommandDefinition } from "../../types";
+import { ARITHMETIC_OPTIONS, parseArithmetic } from "./shared";
+
+const SOURCE_BASE_OPTIONS = [
+  { title: "Auto-detect", value: "auto" },
+  { title: "Decimal (10)", value: "dec" },
+  { title: "Hexadecimal (16)", value: "hex" },
+  { title: "Octal (8)", value: "oct" },
+  { title: "Binary (2)", value: "bin" },
+  { title: "Roman (I–MMMCMXCIX)", value: "roman" },
+];
+
+const TARGET_BASE_OPTIONS = [
+  { title: "Decimal (10)", value: "dec" },
+  { title: "Hexadecimal (16)", value: "hex" },
+  { title: "Octal (8)", value: "oct" },
+  { title: "Binary (2)", value: "bin" },
+  { title: "Roman (I–MMMCMXCIX)", value: "roman" },
+];
+
+function parseSourceBase(raw: string | undefined): SourceNumberBase {
+  if (raw === "dec" || raw === "hex" || raw === "oct" || raw === "bin" || raw === "roman") {
+    return raw;
+  }
+  return "auto";
+}
+
+function parseTargetBase(raw: string | undefined): NumberBase {
+  if (raw === "dec" || raw === "oct" || raw === "bin" || raw === "roman") {
+    return raw;
+  }
+  return "hex";
+}
+
+export const convertNumberBaseCommand: CommandDefinition = {
+  id: "textPowerTools.convertNumberBase",
+  cliName: "cmd-convert-number-base",
+  title: "Convert Number Base",
+  category: "Convert",
+  kind: "transform",
+  customView: "optionList",
+  keywords: ["number", "base", "decimal", "hex", "hexadecimal", "octal", "binary", "roman", "convert"],
+  parameters: [
+    { name: "fromBase", label: "From Base", type: "select", defaultValue: "auto", options: SOURCE_BASE_OPTIONS },
+    { name: "toBase", label: "To Base", type: "select", defaultValue: "hex", options: TARGET_BASE_OPTIONS },
+    { name: "arithmetic", label: "Bit Width", type: "select", defaultValue: "arbitrary", options: ARITHMETIC_OPTIONS },
+  ],
+  execute: (ctx) =>
+    convertNumberBase(ctx.input, {
+      fromBase: parseSourceBase(ctx.params.fromBase),
+      toBase: parseTargetBase(ctx.params.toBase),
+      arithmetic: parseArithmetic(ctx.params.arithmetic),
+      settings: ctx.settings,
+    }),
+};

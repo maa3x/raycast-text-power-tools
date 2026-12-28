@@ -710,15 +710,20 @@ function parseJsoncDocument(tokens: ScanToken[]): JsoncDocument {
   return { leadingComments, root, trailingComments };
 }
 
-function sortCst(node: JsoncValue, dir: 1 | -1): void {
+function sortCst(node: JsoncValue, dir: 1 | -1, priority: Map<string, number>, depth: number): void {
+  if (depth === 0) return;
   if (node.kind === "object") {
     for (const prop of node.properties) {
-      sortCst(prop.value, dir);
+      sortCst(prop.value, dir, priority, depth - 1);
     }
-    node.properties.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) * dir);
+    node.properties.sort(
+      (a, b) =>
+        (priority.get(a.key) ?? Infinity) - (priority.get(b.key) ?? Infinity) ||
+        (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) * dir,
+    );
   } else if (node.kind === "array") {
     for (const el of node.elements) {
-      sortCst(el.value, dir);
+      sortCst(el.value, dir, priority, depth);
     }
   }
 }
@@ -901,6 +906,8 @@ export function sortJsoncKeys(
   input: string,
   direction: "ascending" | "descending",
   indent: JsonSortIndent = "2",
+  priority: string[] = [],
+  depth = Infinity,
 ): string {
   if (input.trim() === "") {
     throw new Error("Invalid JSON: input is empty.");
@@ -909,6 +916,7 @@ export function sortJsoncKeys(
   const tokens = tokenizeJsonc(input);
   const doc = parseJsoncDocument(tokens);
   const dir = direction === "descending" ? -1 : 1;
-  sortCst(doc.root, dir);
+  if (depth < 1) throw new Error("Depth must be at least one.");
+  sortCst(doc.root, dir, new Map(priority.map((key, i) => [key, i])), depth);
   return formatDocument(doc, indent);
 }

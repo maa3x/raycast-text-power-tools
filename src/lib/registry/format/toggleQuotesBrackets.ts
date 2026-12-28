@@ -1,0 +1,33 @@
+import { ToggleQuotesBracketsMode, toggleQuotesBrackets } from "../../transforms/format/quotesBrackets";
+import { CommandDefinition } from "../../types";
+
+export const toggleQuotesBracketsCommand: CommandDefinition = {
+  id: "textPowerTools.toggleQuotesBrackets",
+  cliName: "cmd-toggle-quotes-brackets",
+  title: "Toggle Quotes / Brackets",
+  category: "Format",
+  kind: "transform",
+  customView: "optionList",
+  keywords: ["quotes", "single", "double", "backtick", "brackets", "parentheses", "curly", "square", "angle", "toggle"],
+  parameters: [
+    {
+      name: "mode",
+      label: "Mode",
+      type: "select",
+      defaultValue: "quotesSingleDouble",
+      requireInlineSelection: true,
+      options: [
+        { title: "Quotes: ' ↔ \"", value: "quotesSingleDouble" },
+        { title: "Quotes cycle: ' → \" → ` → '", value: "quotesCycle" },
+        { title: "Brackets: () ↔ []", value: "bracketsRoundSquare" },
+        { title: "Brackets: [] ↔ {}", value: "bracketsSquareCurly" },
+        { title: "Brackets: () ↔ {}", value: "bracketsRoundCurly" },
+        { title: "Brackets: <> ↔ []", value: "bracketsAngle" },
+      ],
+    },
+  ],
+  execute: (ctx) => {
+    const mode = (ctx.params.mode || "quotesSingleDouble") as ToggleQuotesBracketsMode;
+    return { output: toggleQuotesBrackets(ctx.input, mode) };
+  },
+};
