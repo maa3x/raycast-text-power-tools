@@ -19,6 +19,7 @@ export const joinLinesCommand: CommandDefinition = {
         { title: "All lines with separator", value: "withSeparator" },
         { title: "Every N lines", value: "everyNthLine" },
         { title: "Until minimum length", value: "forMinLength" },
+        { title: "Within paragraphs (preserve blank lines)", value: "withinParagraphs" },
       ],
     },
     {

@@ -1,10 +1,16 @@
 import { joinLines, splitLinesPreserveEmpty } from "../types";
 
-export { affixLines } from "./format/affix";
+export { affixLines, type AffixVariablesMode } from "./format/affix";
 export { alignToSeparator } from "./format/align";
-export { padEqualizeLines, padLines, type PadEqualizeMode } from "./format/padEqualize";
+export {
+  measureDisplayWidth,
+  padEqualizeLines,
+  padLines,
+  type PadEqualizeMode,
+  type WidthMetric,
+} from "./format/padEqualize";
 export { toggleQuotesBrackets, type ToggleQuotesBracketsMode } from "./format/quotesBrackets";
-export { formatContentAsTable, type TablePaddingMode } from "./format/table";
+export { formatContentAsTable, type TableColumnAlignment, type TablePaddingMode } from "./format/table";
 export { trimLines } from "./sanitize/trim";
 
 export function joinEveryNLines(input: string, lineCount: number | null, joinString: string): string {

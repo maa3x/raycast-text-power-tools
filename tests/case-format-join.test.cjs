@@ -230,9 +230,39 @@ describe("FORMAT_COMMANDS", () => {
     assert.equal(run(commaizeNumbersCommand, "1234567 and -9876.54").output, "1,234,567 and -9,876.54");
     assert.equal(run(commaizeNumbersCommand, "1000000", { mode: "add", separator: "_" }).output, "1_000_000");
     assert.equal(run(commaizeNumbersCommand, "1 234 567", { mode: "remove", separator: " " }).output, "1234567");
+
+    // Phase 5: digits (persian/arabic) & decimalSeparator
+    assert.equal(
+      run(commaizeNumbersCommand, "1234.5", { mode: "add", digits: "persian" }).output,
+      "۱٬۲۳۴٫۵",
+    );
+    assert.equal(
+      run(commaizeNumbersCommand, "1234.5", { mode: "add", digits: "arabic" }).output,
+      "١٬٢٣٤٫٥",
+    );
+    assert.equal(
+      run(commaizeNumbersCommand, "1234.5", { mode: "add", digits: "persian", decimalSeparator: "," }).output,
+      "۱٬۲۳۴,۵",
+    );
+    assert.equal(
+      run(commaizeNumbersCommand, "-1000000.25 and 42", { mode: "add", digits: "persian" }).output,
+      "-۱٬۰۰۰٬۰۰۰٫۲۵ and ۴۲",
+    );
+    assert.equal(
+      run(commaizeNumbersCommand, "۱٬۲۳۴٬۵۶۷", { mode: "remove", digits: "persian" }).output,
+      "۱۲۳۴۵۶۷",
+    );
+    assert.equal(
+      run(commaizeNumbersCommand, "1234.5", { mode: "add", separator: " ", decimalSeparator: "," }).output,
+      "1 234,5",
+    );
+    const digitsParam = commaizeNumbersCommand.parameters.find((p) => p.name === "digits");
+    const decParam = commaizeNumbersCommand.parameters.find((p) => p.name === "decimalSeparator");
+    assert.equal(digitsParam.inline, false);
+    assert.equal(decParam.inline, false);
   });
 
-  it("formatContentAsTable handles padded, compact, TSV, RFC-4180 CSV, and markdown tables", () => {
+  it("formatContentAsTable handles padded, compact, TSV, RFC-4180 CSV, markdown tables, and alignments", () => {
     assert.equal(
       run(formatContentAsTableCommand, "a|long\r\nbb|c", { delimiter: "|", padding: "padded" }).output,
       "a  | long\nbb | c",
@@ -274,6 +304,33 @@ describe("FORMAT_COMMANDS", () => {
       () => run(formatContentAsTableCommand, 'a,"unclosed', { delimiter: ",", padding: "padded" }),
       /Unclosed quoted field/,
     );
+
+    // Phase 5: Markdown column alignments
+    assert.equal(
+      run(formatContentAsTableCommand, "name,qty,tag\napple,12,ok", {
+        delimiter: ",",
+        padding: "markdown",
+        alignments: "left,right,center",
+      }).output,
+      [
+        "| name  |  qty |  tag  |",
+        "| :---- | ---: | :---: |",
+        "| apple |   12 |  ok   |",
+      ].join("\n"),
+    );
+    assert.equal(
+      run(formatContentAsTableCommand, "a,b,c\n1,2,3", {
+        delimiter: ",",
+        padding: "markdown",
+        alignments: "l,r,c",
+      }).output,
+      [
+        "| a    |    b |   c   |",
+        "| :--- | ---: | :---: |",
+        "| 1    |    2 |   3   |",
+      ].join("\n"),
+    );
+    assert.equal(formatContentAsTableCommand.parameters.find((p) => p.name === "alignments").inline, false);
   });
 
   it("toggleQuotesBrackets handles escaped quotes, cycling, contractions, and all bracket modes", () => {
@@ -313,6 +370,40 @@ describe("FORMAT_COMMANDS", () => {
     assert.equal(run(toggleQuotesBracketsCommand, "[a]{b}", { mode: "bracketsSquareCurly" }).output, "{a}[b]");
     assert.equal(run(toggleQuotesBracketsCommand, "(a){b}", { mode: "bracketsRoundCurly" }).output, "{a}(b)");
     assert.equal(run(toggleQuotesBracketsCommand, "<a>[b]", { mode: "bracketsAngle" }).output, "[a]<b>");
+
+    // Phase 5: Guillemets («...») with nested quote preservation
+    assert.equal(
+      run(toggleQuotesBracketsCommand, `He said "hello"`, { mode: "quotesGuillemets" }).output,
+      "He said «hello»",
+    );
+    assert.equal(
+      run(toggleQuotesBracketsCommand, `«hello»`, { mode: "quotesGuillemets" }).output,
+      `"hello"`,
+    );
+    assert.equal(
+      run(toggleQuotesBracketsCommand, `"outer 'inner' end"`, { mode: "quotesGuillemets" }).output,
+      `«outer 'inner' end»`,
+    );
+    assert.equal(
+      run(toggleQuotesBracketsCommand, `'outer "inner" end'`, { mode: "quotesGuillemets" }).output,
+      `«outer "inner" end»`,
+    );
+    assert.equal(
+      run(toggleQuotesBracketsCommand, `"say \\"hi\\""`, { mode: "quotesGuillemets" }).output,
+      `«say "hi"»`,
+    );
+    assert.equal(
+      run(toggleQuotesBracketsCommand, `«say "hi"»`, { mode: "quotesGuillemets" }).output,
+      `"say \\"hi\\""`,
+    );
+    assert.equal(
+      run(toggleQuotesBracketsCommand, `«outer «inner» end»`, { mode: "quotesGuillemets" }).output,
+      `"outer «inner» end"`,
+    );
+    assert.equal(
+      run(toggleQuotesBracketsCommand, `don't say 'hi'`, { mode: "quotesGuillemets" }).output,
+      `don't say «hi»`,
+    );
   });
 
   it("padEqualizeLines handles padStart/padEnd validation, equalize modes, graphemes, and defaultPadString", () => {
@@ -344,16 +435,52 @@ describe("FORMAT_COMMANDS", () => {
     assert.throws(() => run(padEqualizeLinesCommand, "a", { mode: "padStart", length: "" }), /required/);
     assert.throws(() => run(padEqualizeLinesCommand, "a", { mode: "padEnd", length: "-2" }), /negative/);
     assert.throws(() => run(padEqualizeLinesCommand, "a", { mode: "padStart", length: "3.5" }), /valid integer/);
+
+    // Phase 5: Display width metric (East Asian wide/fullwidth, wide emoji, combining marks)
+    assert.equal(
+      run(padEqualizeLinesCommand, "A\n界", { mode: "equalizeLeft", widthMetric: "display" }).output,
+      "A \n界",
+    );
+    assert.equal(
+      run(padEqualizeLinesCommand, "A\n界", { mode: "padEnd", length: "4", padString: ".", widthMetric: "display" })
+        .output,
+      "A...\n界..",
+    );
+    assert.equal(
+      run(padEqualizeLinesCommand, "A\n😀\ne\u0301", { mode: "equalizeRight", widthMetric: "display" }).output,
+      " A\n😀\n e\u0301",
+    );
+    assert.equal(
+      run(padEqualizeLinesCommand, "A\n界", { mode: "equalizeLeft", widthMetric: "grapheme" }).output,
+      "A\n界",
+    );
+    assert.equal(padEqualizeLinesCommand.parameters.find((p) => p.name === "widthMetric").inline, false);
   });
 
-  it("affixLines supports prefix, suffix, both, and wrap modes", () => {
+  it("affixLines supports prefix, suffix, both, wrap modes, and template variables", () => {
     assert.equal(run(affixLinesCommand, "a\r\nb", { mode: "prefix", prefix: "- " }).output, "- a\n- b");
     assert.equal(run(affixLinesCommand, "a\nb", { mode: "suffix", prefix: ";" }).output, "a;\nb;");
     assert.equal(run(affixLinesCommand, "a\nb", { mode: "both", prefix: "*" }).output, "*a*\n*b*");
     assert.equal(run(affixLinesCommand, "a\nb", { mode: "wrap", prefix: "<", suffix: ">" }).output, "<a>\n<b>");
+
+    // Phase 5: Template variables
+    assert.equal(run(affixLinesCommand, "a\nb", { mode: "prefix", prefix: "{{n}}-" }).output, "1-a\n2-b");
+    assert.equal(
+      run(affixLinesCommand, "a\nb", { mode: "wrap", prefix: "[{{line}}] ", suffix: " ({{text}})" }).output,
+      "[1] a (a)\n[2] b (b)",
+    );
+    assert.equal(
+      run(affixLinesCommand, "a\nb", { mode: "prefix", prefix: "{{n}}-", useVariables: "literal" }).output,
+      "{{n}}-a\n{{n}}-b",
+    );
+    assert.equal(
+      run(affixLinesCommand, "{{n}}\nb", { mode: "prefix", prefix: "{{text}}: " }).output,
+      "{{n}}: {{n}}\nb: b",
+    );
+    assert.equal(affixLinesCommand.parameters.find((p) => p.name === "useVariables").inline, false);
   });
 
-  it("alignToSeparator preserves leading indentation, handles first/all and padded/compact, and skips non-matching lines", () => {
+  it("alignToSeparator preserves leading indentation, handles first/all, padded/compact, ignoreQuoted, and skips non-matching lines", () => {
     const input = ["  a = 1", "  longKey = 2", "// comment line", "    deep = 3", "empty = "].join("\r\n");
     assert.equal(
       run(alignToSeparatorCommand, input, { separator: "=", occurrence: "first", padding: "padded" }).output,
@@ -371,6 +498,39 @@ describe("FORMAT_COMMANDS", () => {
 
     assert.equal(run(alignToSeparatorCommand, "", { separator: "=" }).output, "");
     assert.throws(() => run(alignToSeparatorCommand, "a=b", { separator: "" }), /empty/);
+
+    // Phase 5: ignoreQuoted
+    assert.equal(
+      run(alignToSeparatorCommand, '"a=b"=1\nx=2', { separator: "=", ignoreQuoted: "yes" }).output,
+      '"a=b" = 1\nx     = 2',
+    );
+    assert.equal(
+      run(alignToSeparatorCommand, `'a=b'=1\n"only=quoted"\nx=2`, { separator: "=", ignoreQuoted: "yes" }).output,
+      `'a=b' = 1\n"only=quoted"\nx     = 2`,
+    );
+    assert.equal(alignToSeparatorCommand.parameters.find((p) => p.name === "ignoreQuoted").inline, false);
+  });
+
+  it("linesToList supports chunkSize splitting with blank line separator", () => {
+    const { linesToListCommand } = formatRegistry;
+    assert.equal(
+      run(linesToListCommand, "a\nb\nc\nd\ne", { mode: "jsonArray", chunkSize: "2" }).output,
+      '["a","b"]\n\n["c","d"]\n\n["e"]',
+    );
+    assert.equal(
+      run(linesToListCommand, "a\nb\nc\nd\ne", { mode: "sqlSingle", chunkSize: "2" }).output,
+      "('a', 'b')\n\n('c', 'd')\n\n('e')",
+    );
+    assert.equal(
+      run(linesToListCommand, "a\nb\nc\nd\ne", { mode: "markdownNumbered", chunkSize: "2" }).output,
+      "1. a\n2. b\n\n1. c\n2. d\n\n1. e",
+    );
+    assert.equal(
+      run(linesToListCommand, "a\nb\nc", { mode: "jsonArray", chunkSize: "0" }).output,
+      '["a","b","c"]',
+    );
+    assert.throws(() => run(linesToListCommand, "a\nb", { mode: "jsonArray", chunkSize: "-1" }), /non-negative/);
+    assert.equal(linesToListCommand.parameters.find((p) => p.name === "chunkSize").inline, false);
   });
 });
 
@@ -404,9 +564,28 @@ describe("JOIN_SPLIT_COMMANDS", () => {
       "a👩‍💻\ne\u0301b\nc\n",
     );
     assert.throws(() => run(splitLinesCommand, "abc", { mode: "atMaxLengthHard", value: "abc" }), /valid integer/);
+
+    // Phase 5: respectQuotes
+    assert.equal(
+      run(splitLinesCommand, 'a,"b,c",d', { mode: "bySeparator", value: ",", respectQuotes: "yes" }).output,
+      "a\nb,c\nd",
+    );
+    assert.equal(
+      run(splitLinesCommand, `a,"b""c,d",'e,f'`, { mode: "bySeparator", value: ",", respectQuotes: "yes" }).output,
+      'a\nb"c,d\ne,f',
+    );
+    assert.equal(
+      run(splitLinesCommand, 'a,"b,c",d', { mode: "bySeparator", value: ",", respectQuotes: "no" }).output,
+      'a\n"b\nc"\nd',
+    );
+    assert.throws(
+      () => run(splitLinesCommand, 'a,"unclosed', { mode: "bySeparator", value: ",", respectQuotes: "yes" }),
+      /Unclosed quoted field/,
+    );
+    assert.equal(splitLinesCommand.parameters.find((p) => p.name === "respectQuotes").inline, false);
   });
 
-  it("joinLines handles withSeparator, everyNthLine, and forMinLength", () => {
+  it("joinLines handles withSeparator, everyNthLine, forMinLength, and withinParagraphs", () => {
     assert.equal(run(joinLinesCommand, "a\r\nb\r\nc", { mode: "withSeparator" }).output, "a b c");
     assert.equal(run(joinLinesCommand, "a\nb\nc", { mode: "withSeparator", separator: "" }).output, "abc");
     assert.equal(
@@ -440,5 +619,16 @@ describe("JOIN_SPLIT_COMMANDS", () => {
       () => run(joinLinesCommand, "a\nb", { mode: "forMinLength", countOrLength: "0" }),
       /positive integer/,
     );
+
+    // Phase 5: withinParagraphs
+    assert.equal(
+      run(joinLinesCommand, "a\nb\n\nc\nd", { mode: "withinParagraphs", separator: " " }).output,
+      "a b\n\nc d",
+    );
+    assert.equal(
+      run(joinLinesCommand, "a\nb\n\n\nc\nd\ne", { mode: "withinParagraphs", separator: ", " }).output,
+      "a, b\n\n\nc, d, e",
+    );
+    assert.equal(run(joinLinesCommand, "", { mode: "withinParagraphs", separator: " " }).output, "");
   });
 });

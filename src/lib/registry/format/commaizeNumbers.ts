@@ -1,4 +1,4 @@
-import { commaizeNumbers } from "../../transforms/numbers";
+import { DigitSystem, commaizeNumbers } from "../../transforms/numbers";
 import { CommandDefinition } from "../../types";
 
 export const commaizeNumbersCommand: CommandDefinition = {
@@ -8,7 +8,7 @@ export const commaizeNumbersCommand: CommandDefinition = {
   category: "Format",
   kind: "transform",
   customView: "optionList",
-  keywords: ["comma", "commaize", "thousands", "separator", "format", "number", "numeric"],
+  keywords: ["comma", "commaize", "thousands", "separator", "format", "number", "numeric", "persian", "arabic"],
   parameters: [
     {
       name: "mode",
@@ -31,12 +31,39 @@ export const commaizeNumbersCommand: CommandDefinition = {
         { title: "Space ( )", value: " " },
       ],
     },
+    {
+      name: "digits",
+      label: "Digits",
+      type: "select",
+      defaultValue: "latin",
+      inline: false,
+      options: [
+        { title: "Latin (0-9)", value: "latin" },
+        { title: "Persian (۰-۹)", value: "persian" },
+        { title: "Arabic-Indic (٠-٩)", value: "arabic" },
+      ],
+    },
+    {
+      name: "decimalSeparator",
+      label: "Decimal Separator",
+      type: "text",
+      defaultValue: ".",
+      placeholder: ". (or ٫ for Persian/Arabic)",
+      required: false,
+      inline: false,
+    },
   ],
-  execute: (ctx) => ({
-    output: commaizeNumbers(
-      ctx.input,
-      ctx.params.mode === "remove" ? "remove" : "add",
-      ctx.params.separator === "_" || ctx.params.separator === " " ? ctx.params.separator : ",",
-    ),
-  }),
+  execute: (ctx) => {
+    const digits: DigitSystem =
+      ctx.params.digits === "persian" || ctx.params.digits === "arabic" ? ctx.params.digits : "latin";
+    return {
+      output: commaizeNumbers(
+        ctx.input,
+        ctx.params.mode === "remove" ? "remove" : "add",
+        ctx.params.separator === "_" || ctx.params.separator === " " ? ctx.params.separator : ",",
+        digits,
+        ctx.params.decimalSeparator || ".",
+      ),
+    };
+  },
 };

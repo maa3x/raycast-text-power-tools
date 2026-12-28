@@ -30,6 +30,17 @@ export const alignToSeparatorCommand: CommandDefinition = {
         { title: "Compact", value: "compact" },
       ],
     },
+    {
+      name: "ignoreQuoted",
+      label: "Ignore Quoted Separators",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No (match everywhere)", value: "no" },
+        { title: "Yes (skip inside quotes)", value: "yes" },
+      ],
+    },
   ],
   execute: (ctx) => ({
     output: alignToSeparator(
@@ -37,6 +48,7 @@ export const alignToSeparatorCommand: CommandDefinition = {
       ctx.params.separator ?? "",
       ctx.params.occurrence === "all" ? "all" : "first",
       ctx.params.padding === "compact" ? "compact" : "padded",
+      ctx.params.ignoreQuoted === "yes",
     ),
   }),
 };

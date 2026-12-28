@@ -1,11 +1,68 @@
 import { countGraphemes } from "../../text";
 import { joinLines, splitLinesPreserveEmpty } from "../../types";
 
+function splitOutsideQuotes(text: string, separator: string, occurrence: "first" | "all"): string[] | null {
+  const parts: string[] = [];
+  let quote: '"' | "'" | null = null;
+  let segStart = 0;
+  let i = 0;
+
+  while (i < text.length) {
+    const ch = text[i];
+    if (quote !== null) {
+      if (ch === "\\" && i + 1 < text.length) {
+        i += 2;
+        continue;
+      }
+      if (ch === quote) {
+        quote = null;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (ch === '"') {
+      quote = ch;
+      i += 1;
+      continue;
+    }
+    if (ch === "'") {
+      const prev = i > 0 ? text[i - 1] : "";
+      const next = i + 1 < text.length ? text[i + 1] : "";
+      if (!(/\w/.test(prev) && /\w/.test(next))) {
+        quote = ch;
+        i += 1;
+        continue;
+      }
+    }
+
+    if (text.startsWith(separator, i)) {
+      parts.push(text.slice(segStart, i));
+      i += separator.length;
+      segStart = i;
+      if (occurrence === "first") {
+        parts.push(text.slice(segStart));
+        return parts;
+      }
+      continue;
+    }
+
+    i += 1;
+  }
+
+  if (parts.length === 0) {
+    return null;
+  }
+  parts.push(text.slice(segStart));
+  return parts;
+}
+
 export function alignToSeparator(
   input: string,
   separator: string,
   occurrence: "first" | "all" = "first",
   padding: "padded" | "compact" = "padded",
+  ignoreQuoted = false,
 ): string {
   if (!separator) {
     throw new Error("Separator cannot be empty.");
@@ -36,22 +93,28 @@ export function alignToSeparator(
       return { raw: line, indent: "", parts: [], widths: [], effectiveFirstWidth: 0 };
     }
 
-    let parts: string[];
-    if (occurrence === "first") {
+    let rawParts: string[] | null;
+    if (ignoreQuoted) {
+      rawParts = splitOutsideQuotes(body, separator, occurrence);
+      if (rawParts === null) {
+        return { raw: line, indent: "", parts: [], widths: [], effectiveFirstWidth: 0 };
+      }
+    } else if (occurrence === "first") {
       const idx = body.indexOf(separator);
-      parts = [body.slice(0, idx).trimEnd(), body.slice(idx + separator.length).trimStart()];
+      rawParts = [body.slice(0, idx), body.slice(idx + separator.length)];
     } else {
-      const rawParts = body.split(separator);
-      parts = rawParts.map((part, i) => {
-        if (i === 0) {
-          return part.trimEnd();
-        }
-        if (i === rawParts.length - 1) {
-          return part.trimStart();
-        }
-        return part.trim();
-      });
+      rawParts = body.split(separator);
     }
+
+    const parts = rawParts.map((part, i) => {
+      if (i === 0) {
+        return part.trimEnd();
+      }
+      if (i === rawParts.length - 1) {
+        return part.trimStart();
+      }
+      return part.trim();
+    });
 
     const widths = parts.map((p) => countGraphemes(p));
     const effectiveFirstWidth = countGraphemes(indent) + widths[0];

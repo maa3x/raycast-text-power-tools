@@ -1,3 +1,4 @@
+import { parseIntParam } from "../../params";
 import { LinesToListMode, convertLinesToList } from "../../transforms/linesToList";
 import { CommandDefinition } from "../../types";
 
@@ -9,7 +10,20 @@ export const linesToListCommand: CommandDefinition = {
   kind: "transform",
   lineBased: true,
   customView: "optionList",
-  keywords: ["sql", "in", "list", "array", "json", "python", "javascript", "markdown", "checklist", "comma", "lines"],
+  keywords: [
+    "sql",
+    "in",
+    "list",
+    "array",
+    "json",
+    "python",
+    "javascript",
+    "markdown",
+    "checklist",
+    "comma",
+    "lines",
+    "chunk",
+  ],
   parameters: [
     {
       name: "mode",
@@ -29,6 +43,15 @@ export const linesToListCommand: CommandDefinition = {
         { title: "Markdown numbered: 1. a", value: "markdownNumbered" },
       ],
     },
+    {
+      name: "chunkSize",
+      label: "Chunk Size (0 = single list)",
+      type: "number",
+      defaultValue: "0",
+      placeholder: "0",
+      required: false,
+      inline: false,
+    },
   ],
   execute: (ctx) => {
     const allowed: LinesToListMode[] = [
@@ -46,6 +69,7 @@ export const linesToListCommand: CommandDefinition = {
     const mode: LinesToListMode = allowed.includes(ctx.params.mode as LinesToListMode)
       ? (ctx.params.mode as LinesToListMode)
       : "sqlSingle";
-    return convertLinesToList(ctx.input, mode);
+    const chunkSize = parseIntParam(ctx.params.chunkSize, 0, "Chunk size");
+    return convertLinesToList(ctx.input, mode, true, true, chunkSize);
   },
 };

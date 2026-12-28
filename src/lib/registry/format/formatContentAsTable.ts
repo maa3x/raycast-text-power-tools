@@ -28,12 +28,21 @@ export const formatContentAsTableCommand: CommandDefinition = {
         { title: "Markdown table (GFM)", value: "markdown" },
       ],
     },
+    {
+      name: "alignments",
+      label: "Markdown Column Alignments",
+      type: "text",
+      defaultValue: "",
+      placeholder: "e.g. left,right,center or l,r,c",
+      required: false,
+      inline: false,
+    },
   ],
   execute: (ctx) => {
     const raw = ctx.params.delimiter || "|";
     const delimiter = raw === "\\t" ? "\t" : raw;
     const mode: TablePaddingMode =
       ctx.params.padding === "compact" ? "compact" : ctx.params.padding === "markdown" ? "markdown" : "padded";
-    return { output: formatContentAsTable(ctx.input, delimiter, mode) };
+    return { output: formatContentAsTable(ctx.input, delimiter, mode, ctx.params.alignments) };
   },
 };

@@ -59,7 +59,57 @@ function wrapLineHard(line: string, maxLength: number): string[] {
   return chunks;
 }
 
-export function splitLines(input: string, mode: SplitLinesMode, value: string): string {
+function splitLineRespectingQuotes(line: string, separator: string): string[] {
+  const parts: string[] = [];
+  let current = "";
+  let inQuote: '"' | "'" | null = null;
+  let i = 0;
+
+  while (i < line.length) {
+    const ch = line[i];
+
+    if (inQuote !== null) {
+      if (ch === inQuote) {
+        if (i + 1 < line.length && line[i + 1] === inQuote) {
+          current += inQuote;
+          i += 2;
+          continue;
+        }
+        inQuote = null;
+        i += 1;
+        continue;
+      }
+      current += ch;
+      i += 1;
+      continue;
+    }
+
+    if ((ch === '"' || ch === "'") && current === "") {
+      inQuote = ch;
+      i += 1;
+      continue;
+    }
+
+    if (line.startsWith(separator, i)) {
+      parts.push(current);
+      current = "";
+      i += separator.length;
+      continue;
+    }
+
+    current += ch;
+    i += 1;
+  }
+
+  if (inQuote !== null) {
+    throw new Error("Unclosed quoted field.");
+  }
+
+  parts.push(current);
+  return parts;
+}
+
+export function splitLines(input: string, mode: SplitLinesMode, value: string, respectQuotes = false): string {
   switch (mode) {
     case "bySeparator": {
       if (!value) {
@@ -67,7 +117,7 @@ export function splitLines(input: string, mode: SplitLinesMode, value: string): 
       }
       const result: string[] = [];
       for (const line of splitLinesPreserveEmpty(input)) {
-        result.push(...line.split(value));
+        result.push(...(respectQuotes ? splitLineRespectingQuotes(line, value) : line.split(value)));
       }
       return joinLines(result);
     }
