@@ -1,3 +1,4 @@
+import { parseIntParam } from "../../params";
 import { MarkdownToolMode, transformMarkdown } from "../../transforms/markdownTools";
 import { CommandDefinition } from "../../types";
 
@@ -7,6 +8,7 @@ const MARKDOWN_TOOL_MODES: readonly MarkdownToolMode[] = [
   "stripMarkdown",
   "extractLinks",
   "extractCodeBlocks",
+  "generateToc",
 ];
 
 function parseMarkdownToolMode(raw: string | undefined): MarkdownToolMode {
@@ -24,7 +26,7 @@ export const markdownToolsCommand: CommandDefinition = {
   kind: "transform",
   lineBased: false,
   customView: "optionList",
-  keywords: ["markdown", "md", "html", "strip", "links", "code", "blocks", "extract", "convert"],
+  keywords: ["markdown", "md", "html", "strip", "links", "code", "blocks", "toc", "headings", "extract", "convert"],
   parameters: [
     {
       name: "mode",
@@ -37,8 +39,20 @@ export const markdownToolsCommand: CommandDefinition = {
         { title: "Strip Markdown (Plain Text)", value: "stripMarkdown" },
         { title: "Extract Links", value: "extractLinks" },
         { title: "Extract Code Blocks", value: "extractCodeBlocks" },
+        { title: "Generate Table of Contents", value: "generateToc" },
       ],
     },
+    {
+      name: "maxDepth",
+      label: "Max Heading Depth (for TOC)",
+      type: "number",
+      defaultValue: "3",
+      required: false,
+      inline: false,
+    },
   ],
-  execute: (ctx) => transformMarkdown(ctx.input, parseMarkdownToolMode(ctx.params.mode)),
+  execute: (ctx) =>
+    transformMarkdown(ctx.input, parseMarkdownToolMode(ctx.params.mode), {
+      maxDepth: parseIntParam(ctx.params.maxDepth, 3, "Max Depth"),
+    }),
 };

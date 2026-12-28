@@ -18,6 +18,7 @@ export const convertScientificCommand: CommandDefinition = {
       options: [
         { title: "Scientific → Decimal", value: "toDecimal" },
         { title: "Decimal → Scientific", value: "toScientific" },
+        { title: "Decimal → Engineering (exp × 3)", value: "toEngineering" },
       ],
     },
     {
@@ -29,7 +30,12 @@ export const convertScientificCommand: CommandDefinition = {
     },
   ],
   execute: (ctx) => {
-    const direction: ScientificDirection = ctx.params.direction === "toScientific" ? "toScientific" : "toDecimal";
+    const direction: ScientificDirection =
+      ctx.params.direction === "toScientific"
+        ? "toScientific"
+        : ctx.params.direction === "toEngineering"
+          ? "toEngineering"
+          : "toDecimal";
     const rawPrecision = ctx.params.precision?.trim() ?? "";
     const precision = rawPrecision === "" ? undefined : parseIntParam(rawPrecision, 6, "Significant Digits");
     return convertScientific(ctx.input, direction, precision);

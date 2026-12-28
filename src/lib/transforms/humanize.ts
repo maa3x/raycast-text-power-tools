@@ -4,6 +4,7 @@ export type HumanizeMode =
   | "auto"
   | "bytesBinary"
   | "bytesDecimal"
+  | "bytesCompare"
   | "duration"
   | "durationShort"
   | "numberShort"
@@ -698,6 +699,17 @@ export function humanizeText(input: string, mode: HumanizeMode, decimals = 2): E
       case "bytesDecimal": {
         const bytes = parseBytes(line);
         result = bytes === null ? null : formatBytes(bytes, false, d);
+        break;
+      }
+      case "bytesCompare": {
+        const bytes = parseBytes(line);
+        if (bytes === null) {
+          result = null;
+        } else {
+          const bin = formatBytes(bytes, true, d);
+          const dec = formatBytes(bytes, false, Math.max(d, 3)).replace(/\bKB$/, "kB");
+          result = `${bin} (binary) / ${dec} (decimal)`;
+        }
         break;
       }
       case "duration": {

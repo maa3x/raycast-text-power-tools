@@ -72,12 +72,21 @@ export const relativeTimeCommand: CommandDefinition = {
         { title: "Detailed (2 hours 15 minutes ago)", value: "detailed" },
       ],
     },
+    {
+      name: "referenceDate",
+      label: "Reference Date (optional ISO date/timestamp)",
+      type: "text",
+      placeholder: "e.g. 2025-01-10",
+      required: false,
+      inline: false,
+    },
   ],
   execute: (ctx) =>
     convertRelativeTime(ctx.input, {
       direction: parseRelativeTimeDirection(ctx.params.direction),
       format: parseAbsoluteOutputFormat(ctx.params.format),
       style: parseRelativeOutputStyle(ctx.params.style),
+      referenceDate: ctx.params.referenceDate,
       settings: ctx.settings,
     }),
 };

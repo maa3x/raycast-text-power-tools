@@ -1,4 +1,4 @@
-import { LineEndingTarget, convertLineEndings } from "../../transforms/convert/lineEndings";
+import { LineEndingTarget, TrailingNewlineMode, convertLineEndings } from "../../transforms/convert/lineEndings";
 import { CommandDefinition } from "../../types";
 
 function parseLineEndingTarget(raw: string | undefined): LineEndingTarget {
@@ -6,6 +6,13 @@ function parseLineEndingTarget(raw: string | undefined): LineEndingTarget {
     return raw;
   }
   return "lf";
+}
+
+function parseTrailingNewline(raw: string | undefined): TrailingNewlineMode {
+  if (raw === "ensure" || raw === "strip") {
+    return raw;
+  }
+  return "preserve";
 }
 
 export const convertLineEndingsCommand: CommandDefinition = {
@@ -16,7 +23,7 @@ export const convertLineEndingsCommand: CommandDefinition = {
   kind: "transform",
   customView: "optionList",
   lineBased: false,
-  keywords: ["line", "endings", "eol", "lf", "crlf", "cr", "windows", "unix", "mac"],
+  keywords: ["line", "endings", "eol", "lf", "crlf", "cr", "windows", "unix", "mac", "trailing", "newline"],
   parameters: [
     {
       name: "target",
@@ -29,6 +36,23 @@ export const convertLineEndingsCommand: CommandDefinition = {
         { title: "CR (\\r — Classic Mac)", value: "cr" },
       ],
     },
+    {
+      name: "trailingNewline",
+      label: "Trailing Newline",
+      type: "select",
+      defaultValue: "preserve",
+      inline: false,
+      options: [
+        { title: "Preserve", value: "preserve" },
+        { title: "Ensure trailing newline", value: "ensure" },
+        { title: "Strip trailing newline(s)", value: "strip" },
+      ],
+    },
   ],
-  execute: (ctx) => convertLineEndings(ctx.input, parseLineEndingTarget(ctx.params.target)),
+  execute: (ctx) =>
+    convertLineEndings(
+      ctx.input,
+      parseLineEndingTarget(ctx.params.target),
+      parseTrailingNewline(ctx.params.trailingNewline),
+    ),
 };

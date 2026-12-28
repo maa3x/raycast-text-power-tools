@@ -4,6 +4,26 @@ import { DECIMAL_REGEX, NumberArithmetic, NumberBase, formatRadixBigInt, parseRa
 
 export type { NumberBase };
 export type SourceNumberBase = "auto" | NumberBase;
+export type NumberPrefixMode = "none" | "auto";
+export type NumberGroupDigits = "none" | "4" | "8";
+
+const BASE_PREFIXES: Partial<Record<NumberBase, string>> = {
+  bin: "0b",
+  oct: "0o",
+  hex: "0x",
+};
+
+function groupDigitsFromRight(digits: string, groupSize: number): string {
+  if (groupSize <= 0 || digits.length <= groupSize) {
+    return digits;
+  }
+  const chunks: string[] = [];
+  for (let end = digits.length; end > 0; end -= groupSize) {
+    const start = Math.max(0, end - groupSize);
+    chunks.push(digits.slice(start, end));
+  }
+  return chunks.reverse().join("_");
+}
 
 const STRICT_ROMAN_REGEX = /^(?=[IVXLCDM])M{0,3}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$/i;
 
@@ -54,6 +74,8 @@ function formatBaseBigInt(
   target: NumberBase,
   arithmetic: NumberArithmetic | undefined,
   settings: TransformSettings,
+  prefixMode: NumberPrefixMode = "none",
+  groupDigits: NumberGroupDigits = "none",
 ): string | null {
   if (target === "roman") {
     const effective = arithmetic === undefined ? num : BigInt.asIntN(arithmetic, num);
@@ -67,7 +89,30 @@ function formatBaseBigInt(
     return new RomanNumeral(Number(effective)).toString();
   }
 
-  return formatRadixBigInt(num, target, arithmetic, settings);
+  const raw = formatRadixBigInt(num, target, arithmetic, settings);
+  if (prefixMode === "none" && groupDigits === "none") {
+    return raw;
+  }
+
+  const isNegative = raw.startsWith("-");
+  let body = isNegative ? raw.slice(1) : raw;
+
+  // Pad to fixed bit width when prefix or digit grouping is requested for binary/hex/octal
+  if (arithmetic !== undefined && target === "bin" && body.length < arithmetic) {
+    body = body.padStart(arithmetic, "0");
+  } else if (arithmetic !== undefined && target === "hex" && groupDigits !== "none") {
+    const hexWidth = arithmetic / 4;
+    if (body.length < hexWidth) {
+      body = body.padStart(hexWidth, "0");
+    }
+  }
+
+  if (groupDigits === "4" || groupDigits === "8") {
+    body = groupDigitsFromRight(body, Number(groupDigits));
+  }
+
+  const prefix = prefixMode === "auto" ? (BASE_PREFIXES[target] ?? "") : "";
+  return `${isNegative ? "-" : ""}${prefix}${body}`;
 }
 
 export function convertNumberBase(
@@ -76,10 +121,12 @@ export function convertNumberBase(
     fromBase: SourceNumberBase;
     toBase: NumberBase;
     arithmetic?: NumberArithmetic;
+    prefix?: NumberPrefixMode;
+    groupDigits?: NumberGroupDigits;
     settings: TransformSettings;
   },
 ): ExecutionResult {
-  const { fromBase, toBase, arithmetic, settings } = options;
+  const { fromBase, toBase, arithmetic, prefix = "none", groupDigits = "none", settings } = options;
   const lines = splitLinesPreserveEmpty(input);
   const outputLines: string[] = [];
   let hasValid = false;
@@ -108,7 +155,7 @@ export function convertNumberBase(
       continue;
     }
 
-    const formatted = formatBaseBigInt(parsed, toBase, arithmetic, settings);
+    const formatted = formatBaseBigInt(parsed, toBase, arithmetic, settings, prefix, groupDigits);
     if (formatted === null) {
       hasInvalid = true;
       outputLines.push(originalLine);

@@ -418,3 +418,39 @@ test("markdownTools extractCodeBlocks: handles multiple blocks and 4-backtick fe
   assert.equal(none.output, "");
   assert.match(none.message, /No code blocks found/);
 });
+
+test("Phase 5: markdownTools generateToc skips fenced code blocks and respects maxDepth", () => {
+  const md = [
+    "# Intro",
+    "",
+    "## Setup",
+    "",
+    "```bash",
+    "# This is a bash comment, not a heading",
+    "echo hi",
+    "```",
+    "",
+    "~~~md",
+    "## Not a heading either",
+    "~~~",
+    "",
+    "### Details",
+    "",
+    "#### Too Deep",
+    "",
+    "## Setup",
+  ].join("\n");
+
+  const res = run(markdownToolsCommand, md, { mode: "generateToc", maxDepth: "3" });
+  assert.equal(
+    res.output,
+    [
+      "- [Intro](#intro)",
+      "  - [Setup](#setup)",
+      "    - [Details](#details)",
+      "  - [Setup](#setup-1)",
+    ].join("\n"),
+  );
+  assert.equal(markdownToolsCommand.parameters.find((p) => p.name === "maxDepth").inline, false);
+  assert.throws(() => run(markdownToolsCommand, "# H1", { mode: "generateToc", maxDepth: "7" }));
+});

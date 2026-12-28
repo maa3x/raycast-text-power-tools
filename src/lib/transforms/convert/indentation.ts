@@ -1,6 +1,6 @@
 import { ExecutionResult, joinLines, splitLinesPreserveEmpty } from "../../types";
 
-export type IndentationMode = "tabsToSpaces" | "spacesToTabs" | "reindent";
+export type IndentationMode = "tabsToSpaces" | "spacesToTabs" | "reindent" | "dedentCommon";
 
 function measureVisualColumns(leading: string, tabWidth: number): number {
   let col = 0;
@@ -12,6 +12,29 @@ function measureVisualColumns(leading: string, tabWidth: number): number {
     }
   }
   return col;
+}
+
+function stripLeadingColumns(line: string, colsToStrip: number, tabWidth: number): string {
+  let col = 0;
+  let i = 0;
+  while (i < line.length && col < colsToStrip) {
+    const ch = line[i];
+    if (ch === " ") {
+      col += 1;
+      i += 1;
+    } else if (ch === "\t") {
+      const nextCol = col + (tabWidth - (col % tabWidth));
+      if (nextCol > colsToStrip) {
+        const leftoverSpaces = nextCol - colsToStrip;
+        return `${" ".repeat(leftoverSpaces)}${line.slice(i + 1)}`;
+      }
+      col = nextCol;
+      i += 1;
+    } else {
+      break;
+    }
+  }
+  return line.slice(i);
 }
 
 export function convertIndentation(
@@ -28,6 +51,31 @@ export function convertIndentation(
   }
 
   const lines = splitLinesPreserveEmpty(input);
+
+  if (mode === "dedentCommon") {
+    let minCols = Infinity;
+    for (const line of lines) {
+      if (line.trim().length === 0) {
+        continue;
+      }
+      const match = /^([ \t]*)/.exec(line);
+      const cols = measureVisualColumns(match ? match[1] : "", fromSize);
+      if (cols < minCols) {
+        minCols = cols;
+      }
+    }
+    if (!Number.isFinite(minCols) || minCols === 0) {
+      return { output: joinLines(lines) };
+    }
+    const dedented = lines.map((line) => {
+      if (line.trim().length === 0) {
+        return "";
+      }
+      return stripLeadingColumns(line, minCols, fromSize);
+    });
+    return { output: joinLines(dedented) };
+  }
+
   const outputLines = lines.map((line) => {
     const match = /^([ \t]*)(.*)$/.exec(line);
     if (!match || match[1].length === 0) {

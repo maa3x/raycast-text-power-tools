@@ -1,7 +1,17 @@
 import { decode as decodeHtmlEntities } from "html-entities";
 import { ExecutionResult } from "../types";
 
-export type MarkdownToolMode = "mdToHtml" | "htmlToMd" | "stripMarkdown" | "extractLinks" | "extractCodeBlocks";
+export type MarkdownToolMode =
+  | "mdToHtml"
+  | "htmlToMd"
+  | "stripMarkdown"
+  | "extractLinks"
+  | "extractCodeBlocks"
+  | "generateToc";
+
+export interface MarkdownToolOptions {
+  maxDepth?: number;
+}
 
 function escapeHtml(value: string): string {
   return value
@@ -1118,7 +1128,84 @@ function extractCodeBlocks(input: string): ExecutionResult {
   };
 }
 
-export function transformMarkdown(input: string, mode: MarkdownToolMode): ExecutionResult {
+function slugifyHeading(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, "")
+    .trim()
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-");
+}
+
+function generateToc(input: string, maxDepth = 3): ExecutionResult {
+  if (!Number.isInteger(maxDepth) || maxDepth < 1 || maxDepth > 6) {
+    throw new Error("Max Depth must be an integer between 1 and 6.");
+  }
+
+  const lines = normalizeEol(input).split("\n");
+  const headings: Array<{ level: number; text: string }> = [];
+  let activeFenceChar: string | null = null;
+  let activeFenceLen = 0;
+
+  for (const line of lines) {
+    if (activeFenceChar !== null) {
+      const closeRe = new RegExp(`^ {0,3}${activeFenceChar}{${activeFenceLen},}[ \\t]*$`);
+      if (closeRe.test(line)) {
+        activeFenceChar = null;
+        activeFenceLen = 0;
+      }
+      continue;
+    }
+
+    const fenceMatch = FENCE_OPEN_RE.exec(line);
+    if (fenceMatch) {
+      activeFenceChar = fenceMatch[1][0];
+      activeFenceLen = fenceMatch[1].length;
+      continue;
+    }
+
+    const headingMatch = ATX_HEADING_RE.exec(line);
+    if (!headingMatch) {
+      continue;
+    }
+    const level = headingMatch[1].length;
+    if (level > maxDepth) {
+      continue;
+    }
+    const rawText = (headingMatch[2] ?? "").trim();
+    const text = stripInlineMarkdown(rawText).trim();
+    if (text) {
+      headings.push({ level, text });
+    }
+  }
+
+  if (headings.length === 0) {
+    return { output: "", message: "No headings found" };
+  }
+
+  const minLevel = Math.min(...headings.map((h) => h.level));
+  const slugCounts = new Map<string, number>();
+
+  const tocLines = headings.map(({ level, text }) => {
+    const baseSlug = slugifyHeading(text) || "section";
+    const count = slugCounts.get(baseSlug) ?? 0;
+    slugCounts.set(baseSlug, count + 1);
+    const slug = count === 0 ? baseSlug : `${baseSlug}-${count}`;
+    const indent = "  ".repeat(level - minLevel);
+    return `${indent}- [${text}](#${slug})`;
+  });
+
+  return {
+    output: tocLines.join("\n"),
+    message: `Generated TOC with ${headings.length} heading${headings.length === 1 ? "" : "s"}`,
+  };
+}
+
+export function transformMarkdown(
+  input: string,
+  mode: MarkdownToolMode,
+  options: MarkdownToolOptions = {},
+): ExecutionResult {
   if (input.trim() === "") {
     return { output: "", message: "Empty input" };
   }
@@ -1134,5 +1221,7 @@ export function transformMarkdown(input: string, mode: MarkdownToolMode): Execut
       return extractLinks(input);
     case "extractCodeBlocks":
       return extractCodeBlocks(input);
+    case "generateToc":
+      return generateToc(input, options.maxDepth ?? 3);
   }
 }

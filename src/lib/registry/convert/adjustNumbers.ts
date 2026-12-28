@@ -23,6 +23,15 @@ export const adjustNumbersCommand: CommandDefinition = {
     },
     { name: "increment", label: "Increment", type: "number", defaultValue: "1", required: false },
     { name: "arithmetic", label: "Bit Width", type: "select", defaultValue: "arbitrary", options: ARITHMETIC_OPTIONS },
+    {
+      name: "occurrence",
+      label: "Occurrence (all or 1, 2, ...)",
+      type: "text",
+      defaultValue: "all",
+      placeholder: "all",
+      required: false,
+      inline: false,
+    },
   ],
   execute: (ctx) => {
     const base: AdjustBase = ctx.params.base === "hex" ? "hex" : "decimal";
@@ -31,6 +40,7 @@ export const adjustNumbersCommand: CommandDefinition = {
       base,
       increment,
       arithmetic: parseArithmetic(ctx.params.arithmetic),
+      occurrence: ctx.params.occurrence,
       settings: ctx.settings,
     });
   },

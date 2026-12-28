@@ -572,6 +572,23 @@ function formatRelativeDelta(date: Date, dateOnly: boolean, style: RelativeOutpu
   return future ? `${phrase} later` : `${phrase} ago`;
 }
 
+function parseReferenceDate(raw: string): Date {
+  const trimmed = raw.trim();
+  const isoDateMatch = ISO_DATE_ONLY_REGEX.exec(trimmed);
+  if (isoDateMatch) {
+    const date = buildValidLocalDate(Number(isoDateMatch[1]), Number(isoDateMatch[2]) - 1, Number(isoDateMatch[3]));
+    if (date) {
+      return date;
+    }
+    throw new Error(`Invalid reference date: "${trimmed}". Use a valid ISO date or timestamp (e.g. 2025-01-10).`);
+  }
+  const parsed = parseAbsoluteExpression(trimmed, new Date());
+  if (parsed) {
+    return parsed.date;
+  }
+  throw new Error(`Invalid reference date: "${trimmed}". Use a valid ISO date or timestamp (e.g. 2025-01-10).`);
+}
+
 export function convertRelativeTime(
   input: string,
   options: {
@@ -580,13 +597,15 @@ export function convertRelativeTime(
     style: RelativeOutputStyle;
     settings: TransformSettings;
     now?: Date;
+    referenceDate?: string;
   },
 ): ExecutionResult {
   if (input === "") {
     return { output: "", message: "Empty input" };
   }
 
-  const now = options.now ?? new Date();
+  const refRaw = options.referenceDate?.trim() ?? "";
+  const now = options.now ?? (refRaw !== "" ? parseReferenceDate(refRaw) : new Date());
   const locale = normalizeLocale(options.settings.customLocale);
   let converted = 0;
   let unparsed = 0;

@@ -1,4 +1,4 @@
-import { DateTimeTarget, convertDateTime } from "../../transforms/convert/dateTime";
+import { DateTimeCalendar, DateTimeTarget, convertDateTime } from "../../transforms/convert/dateTime";
 import { CommandDefinition } from "../../types";
 
 function parseDateTimeTarget(raw: string | undefined): DateTimeTarget {
@@ -8,6 +8,10 @@ function parseDateTimeTarget(raw: string | undefined): DateTimeTarget {
   return "iso";
 }
 
+function parseCalendar(raw: string | undefined): DateTimeCalendar {
+  return raw === "persian" ? "persian" : "gregorian";
+}
+
 export const convertDateTimeCommand: CommandDefinition = {
   id: "textPowerTools.convertDateTime",
   cliName: "cmd-convert-date-time",
@@ -15,7 +19,7 @@ export const convertDateTimeCommand: CommandDefinition = {
   category: "Convert",
   kind: "transform",
   customView: "optionList",
-  keywords: ["date", "time", "datetime", "timestamp", "unix", "epoch", "iso", "utc", "local", "convert"],
+  keywords: ["date", "time", "datetime", "timestamp", "unix", "epoch", "iso", "utc", "local", "timezone", "persian", "jalali", "convert"],
   parameters: [
     {
       name: "target",
@@ -31,6 +35,38 @@ export const convertDateTimeCommand: CommandDefinition = {
         { title: "Local Date/Time", value: "local" },
       ],
     },
+    {
+      name: "sourceTimezone",
+      label: "Source Timezone",
+      type: "text",
+      placeholder: "e.g. UTC, Asia/Tehran",
+      required: false,
+      inline: false,
+    },
+    {
+      name: "targetTimezone",
+      label: "Target Timezone",
+      type: "text",
+      placeholder: "e.g. UTC, Asia/Tehran",
+      required: false,
+      inline: false,
+    },
+    {
+      name: "calendar",
+      label: "Calendar",
+      type: "select",
+      defaultValue: "gregorian",
+      inline: false,
+      options: [
+        { title: "Gregorian", value: "gregorian" },
+        { title: "Persian (Jalali)", value: "persian" },
+      ],
+    },
   ],
-  execute: (ctx) => convertDateTime(ctx.input, parseDateTimeTarget(ctx.params.target), ctx.settings),
+  execute: (ctx) =>
+    convertDateTime(ctx.input, parseDateTimeTarget(ctx.params.target), ctx.settings, {
+      sourceTimezone: ctx.params.sourceTimezone,
+      targetTimezone: ctx.params.targetTimezone,
+      calendar: parseCalendar(ctx.params.calendar),
+    }),
 };

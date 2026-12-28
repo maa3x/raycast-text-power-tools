@@ -56,13 +56,17 @@ function decodeTextStrict(buffer: Buffer, encoding: "utf-8" | "utf-16le" | "utf-
 }
 
 function ensureLatin1String(input: string): void {
-  for (let i = 0; i < input.length; i++) {
-    const code = input.charCodeAt(i);
-    if (code > 0xff) {
+  let position = 1;
+  for (let i = 0; i < input.length; ) {
+    const codePoint = input.codePointAt(i)!;
+    const ch = String.fromCodePoint(codePoint);
+    if (codePoint > 0xff) {
       throw new Error(
-        `Character "${input[i]}" (U+${code.toString(16).toUpperCase().padStart(4, "0")}) is outside Latin-1 range (0x00–0xFF).`,
+        `Character "${ch}" (U+${codePoint.toString(16).toUpperCase().padStart(4, "0")}) at position ${position} is outside Latin-1 range (0x00–0xFF).`,
       );
     }
+    i += codePoint > 0xffff ? 2 : 1;
+    position += 1;
   }
 }
 
