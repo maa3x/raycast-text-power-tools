@@ -1,6 +1,6 @@
 import { ExecutionResult, joinLines, splitLinesPreserveEmpty } from "../types";
 
-export type ParseUrlMode = "toJson" | "queryToJson" | "jsonToUrl" | "stripTracking";
+export type ParseUrlMode = "toJson" | "queryToJson" | "jsonToUrl" | "stripTracking" | "keepParams";
 
 const TRACKING_PARAM_EXACT = /* @__PURE__ */ new Set([
   "fbclid",
@@ -252,7 +252,74 @@ function stripTrackingFromText(input: string): ExecutionResult {
   };
 }
 
-export function parseAndTransformUrl(input: string, mode: ParseUrlMode): ExecutionResult {
+function parseAllowedParams(raw?: string): Set<string> {
+  const allowSet = new Set<string>();
+  if (!raw) {
+    return allowSet;
+  }
+  for (const part of raw.split(",")) {
+    const trimmed = part.trim();
+    if (trimmed) {
+      allowSet.add(trimmed);
+    }
+  }
+  return allowSet;
+}
+
+function keepParamsFromText(input: string, allowedParams?: string): ExecutionResult {
+  if (!input.trim()) {
+    return { output: input, message: "Empty input" };
+  }
+
+  const allowSet = parseAllowedParams(allowedParams);
+  let keptTotal = 0;
+  let removedTotal = 0;
+  let unparsed = 0;
+
+  const lines = splitLinesPreserveEmpty(input).map((line) => {
+    if (!line.trim()) {
+      return line;
+    }
+    const leading = line.match(/^\s*/)?.[0] ?? "";
+    const trailing = line.match(/\s*$/)?.[0] ?? "";
+    const trimmed = line.trim();
+
+    let url: URL;
+    let inferredScheme = false;
+    try {
+      const parsed = parseUrlFlexible(trimmed);
+      url = parsed.url;
+      inferredScheme = parsed.inferredScheme;
+    } catch {
+      unparsed += 1;
+      return line;
+    }
+
+    const filtered = new URLSearchParams();
+    for (const [key, value] of url.searchParams.entries()) {
+      if (allowSet.has(key)) {
+        filtered.append(key, value);
+        keptTotal += 1;
+      } else {
+        removedTotal += 1;
+      }
+    }
+    url.search = filtered.toString();
+
+    const rebuilt = inferredScheme ? url.toString().replace(/^https:\/\//i, "") : url.toString();
+    return `${leading}${rebuilt}${trailing}`;
+  });
+
+  const warning =
+    unparsed > 0 ? `${unparsed} line${unparsed === 1 ? "" : "s"} could not be parsed as a URL` : undefined;
+  return {
+    output: joinLines(lines),
+    message: `Kept ${keptTotal} parameter${keptTotal === 1 ? "" : "s"} (removed ${removedTotal})`,
+    warning,
+  };
+}
+
+export function parseAndTransformUrl(input: string, mode: ParseUrlMode, allowedParams?: string): ExecutionResult {
   switch (mode) {
     case "queryToJson":
       return queryToJson(input);
@@ -260,6 +327,8 @@ export function parseAndTransformUrl(input: string, mode: ParseUrlMode): Executi
       return jsonToUrl(input);
     case "stripTracking":
       return stripTrackingFromText(input);
+    case "keepParams":
+      return keepParamsFromText(input, allowedParams);
     case "toJson":
     default:
       return urlToJson(input);

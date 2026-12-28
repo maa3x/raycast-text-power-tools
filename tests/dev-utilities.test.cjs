@@ -101,6 +101,26 @@ describe("parseAndTransformUrl", () => {
     assert.equal(res.output, "https://example.com/post?id=42#comments");
     assert.match(res.message ?? "", /removed 4/i);
   });
+
+  it("keeps only allowedParams preserving order and duplicate keys", () => {
+    const res = parseAndTransformUrl(
+      "https://example.com/?a=1&b=2&a=3#top",
+      "keepParams",
+      "a",
+    );
+    assert.equal(res.output, "https://example.com/?a=1&a=3#top");
+    assert.match(res.message ?? "", /kept 2/i);
+
+    const multi = parseAndTransformUrl(
+      "https://example.com/?z=1&b=2&a=3&z=4",
+      "keepParams",
+      "a, z",
+    );
+    assert.equal(multi.output, "https://example.com/?z=1&a=3&z=4");
+
+    const none = parseAndTransformUrl("https://example.com/?a=1&b=2", "keepParams", "");
+    assert.equal(none.output, "https://example.com/");
+  });
 });
 
 describe("convertLinesToList", () => {

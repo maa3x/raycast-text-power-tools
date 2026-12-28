@@ -21,12 +21,17 @@ export const jsonEscapeCommand: CommandDefinition = {
         { title: "Escape", value: "escape" },
         { title: "Unescape", value: "unescape" },
         { title: "Lines to JSON strings", value: "linesToJsonStrings" },
+        { title: "JSON strings to lines", value: "jsonStringsToLines" },
       ],
     },
   ],
   execute: (ctx) => {
     const mode: JsonEscapeMode =
-      ctx.params.mode === "unescape" || ctx.params.mode === "linesToJsonStrings" ? ctx.params.mode : "escape";
+      ctx.params.mode === "unescape" ||
+      ctx.params.mode === "linesToJsonStrings" ||
+      ctx.params.mode === "jsonStringsToLines"
+        ? ctx.params.mode
+        : "escape";
     return {
       output: transformJsonEscape(ctx.input, mode),
     };

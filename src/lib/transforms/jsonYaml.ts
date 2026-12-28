@@ -1,4 +1,4 @@
-import { dump as yamlDump, load as yamlLoad } from "js-yaml";
+import { dump as yamlDump, loadAll as yamlLoadAll } from "js-yaml";
 
 export type JsonYamlDirection = "jsonToYaml" | "yamlToJson";
 
@@ -18,12 +18,13 @@ export function convertJsonYaml(input: string, direction: JsonYamlDirection, ind
     return yamlDump(parsed, { indent: safeIndent, noRefs: true, lineWidth: -1 });
   }
 
-  let parsed: unknown;
+  let docs: unknown[];
   try {
-    parsed = yamlLoad(input);
+    docs = yamlLoadAll(input);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     throw new Error(`Invalid YAML input: ${message}`);
   }
+  const parsed = docs.length === 0 ? undefined : docs.length === 1 ? docs[0] : docs;
   return JSON.stringify(parsed, null, safeIndent);
 }

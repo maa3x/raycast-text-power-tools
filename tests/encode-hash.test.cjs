@@ -18,13 +18,17 @@ const {
 } = require("../src/lib/registry/encode.ts");
 const { JSON_YAML_COMMANDS, jsonYamlCommand } = require("../src/lib/registry/jsonYaml.ts");
 
-function run(def, input, params = {}) {
+function runResult(def, input, params = {}) {
   return runDefinition(def, {
     input,
     clipboard: "",
     params,
     settings: DEFAULT_SETTINGS,
-  }).output;
+  });
+}
+
+function run(def, input, params = {}) {
+  return runResult(def, input, params).output;
 }
 
 describe("ENCODE_COMMANDS and JSON_YAML_COMMANDS registry contract", () => {
@@ -66,6 +70,20 @@ describe("base64Command", () => {
   it("rejects invalid base64 input", () => {
     assert.throws(() => run(base64Command, "not!valid@base64", { direction: "decode" }), /Invalid Base64/i);
     assert.throws(() => run(base64Command, "YWJj=", { direction: "decode" }), /Invalid Base64/i);
+  });
+
+  it("wraps encoded output with lineWidth and ignores whitespace/newlines on decode", () => {
+    const wrapped = run(base64Command, "abcdef", { direction: "encode", scope: "whole", lineWidth: "4" });
+    assert.equal(wrapped, "YWJj\nZGVm");
+    assert.equal(run(base64Command, wrapped, { direction: "decode", scope: "whole" }), "abcdef");
+    assert.equal(run(base64Command, "YWJj \r\n ZGVm\n", { direction: "decode", scope: "whole" }), "abcdef");
+    assert.equal(run(base64Command, "abcdef", { direction: "encode", scope: "whole", lineWidth: "0" }), "YWJjZGVm");
+    assert.throws(
+      () => run(base64Command, "abcdef", { direction: "encode", scope: "whole", lineWidth: "-1" }),
+      /Line width/i,
+    );
+    const param = base64Command.parameters.find((p) => p.name === "lineWidth");
+    assert.equal(param?.inline, false);
   });
 });
 
@@ -152,6 +170,38 @@ describe("urlEncodeDecodeCommand", () => {
       /Invalid URL/i,
     );
   });
+
+  it("handles urlPathAndQuery preserving structural delimiters", () => {
+    assert.equal(
+      run(urlEncodeDecodeCommand, "https://example.com/my path/file name?a=1&b=2", {
+        direction: "encode",
+        mode: "urlPathAndQuery",
+      }),
+      "https://example.com/my%20path/file%20name?a=1&b=2",
+    );
+    assert.equal(
+      run(urlEncodeDecodeCommand, "https://example.com/my%20path/a%2Fb?k=v%26w&b=2#sec%201", {
+        direction: "decode",
+        mode: "urlPathAndQuery",
+      }),
+      "https://example.com/my path/a/b?k=v&w&b=2#sec 1",
+    );
+    assert.equal(
+      run(urlEncodeDecodeCommand, "/a b?hello world=1 2&b=2#top part", {
+        direction: "encode",
+        mode: "urlPathAndQuery",
+      }),
+      "/a%20b?hello%20world=1%202&b=2#top%20part",
+    );
+    assert.equal(
+      run(urlEncodeDecodeCommand, "", { direction: "encode", mode: "urlPathAndQuery" }),
+      "",
+    );
+    assert.throws(
+      () => run(urlEncodeDecodeCommand, "https://example.com/%E0%A4%A", { direction: "decode", mode: "urlPathAndQuery" }),
+      /Invalid URL/i,
+    );
+  });
 });
 
 describe("htmlXmlEntitiesCommand", () => {
@@ -190,6 +240,24 @@ describe("htmlXmlEntitiesCommand", () => {
       }),
       "<tag attr='x'>a & b</tag>",
     );
+  });
+
+  it("preserves existing valid named/numeric entities when preserveEntities is yes", () => {
+    const sample = "AT&amp;T & <b>&#39;hi&#x20;</b> &copy; &notreal;";
+    assert.equal(
+      run(htmlXmlEntitiesCommand, sample, { direction: "encode", format: "html", preserveEntities: "yes" }),
+      "AT&amp;T &amp; &lt;b&gt;&#39;hi&#x20;&lt;/b&gt; &copy; &amp;notreal;",
+    );
+    assert.equal(
+      run(htmlXmlEntitiesCommand, sample, { direction: "encode", format: "xml", preserveEntities: "yes" }),
+      "AT&amp;T &amp; &lt;b&gt;&#39;hi&#x20;&lt;/b&gt; &amp;copy; &amp;notreal;",
+    );
+    assert.equal(
+      run(htmlXmlEntitiesCommand, "&amp;", { direction: "encode", format: "html", preserveEntities: "no" }),
+      "&amp;amp;",
+    );
+    const param = htmlXmlEntitiesCommand.parameters.find((p) => p.name === "preserveEntities");
+    assert.equal(param?.inline, false);
   });
 });
 
@@ -251,6 +319,38 @@ describe("jwtCommand", () => {
     assert.throws(() => run(jwtCommand, "[1,2,3]", { direction: "encodeUnsigned" }), /JSON object/i);
     assert.throws(() => run(jwtCommand, "{bad", { direction: "encodeUnsigned" }), /Invalid JSON/i);
   });
+
+  it("reports signature verification status on decode while keeping secret non-persistent", () => {
+    const secretParam = jwtCommand.parameters.find((p) => p.name === "secret");
+    assert.equal(secretParam?.persist, false);
+    assert.equal(secretParam?.inline, false);
+
+    const token = run(jwtCommand, JSON.stringify({ sub: "alice", exp: 1700003600 }), {
+      direction: "encodeHS256",
+      secret: "top-secret",
+    });
+
+    const noSecret = runResult(jwtCommand, token, { direction: "decode" });
+    assert.equal(noSecret.message, "Signature: Not verified");
+    assert.equal(JSON.parse(noSecret.output).signatureStatus, "Signature: Not verified");
+    assert.equal(JSON.parse(noSecret.output).claimsInfo.exp, new Date(1700003600 * 1000).toISOString());
+
+    const valid = runResult(jwtCommand, token, { direction: "decode", secret: "top-secret" });
+    assert.equal(valid.message, "Signature: Valid (HS256)");
+    assert.equal(JSON.parse(valid.output).signatureStatus, "Signature: Valid (HS256)");
+
+    const invalid = runResult(jwtCommand, token, { direction: "decode", secret: "wrong-secret" });
+    assert.equal(invalid.message, "Signature: Invalid (HS256)");
+    assert.equal(JSON.parse(invalid.output).signatureStatus, "Signature: Invalid (HS256)");
+
+    // Re-encoding decoded envelope still works with signatureStatus present
+    const reencoded = run(jwtCommand, valid.output, { direction: "encodeHS256", secret: "top-secret" });
+    assert.equal(reencoded, token);
+
+    const unsigned = run(jwtCommand, '{"sub":"anon"}', { direction: "encodeUnsigned" });
+    const unsignedCheck = runResult(jwtCommand, unsigned, { direction: "decode", secret: "top-secret" });
+    assert.match(unsignedCheck.message ?? "", /Signature: Not verified/);
+  });
 });
 
 describe("jsonYamlCommand", () => {
@@ -275,6 +375,22 @@ describe("jsonYamlCommand", () => {
     assert.throws(() => run(jsonYamlCommand, "{bad", { direction: "jsonToYaml" }), /Invalid JSON/i);
     assert.throws(() => run(jsonYamlCommand, "a: [1, 2", { direction: "yamlToJson" }), /Invalid YAML/i);
   });
+
+  it("parses multi-document YAML separated by --- into a JSON array preserving order", () => {
+    const multi = "name: first\n---\nname: second\n---\n- 1\n- 2\n";
+    const out = run(jsonYamlCommand, multi, { direction: "yamlToJson", indent: "2" });
+    assert.deepEqual(JSON.parse(out), [{ name: "first" }, { name: "second" }, [1, 2]]);
+
+    const single = "text: \"foo --- bar\"\n";
+    assert.deepEqual(JSON.parse(run(jsonYamlCommand, single, { direction: "yamlToJson" })), {
+      text: "foo --- bar",
+    });
+
+    const leadingSep = "---\nname: only\n";
+    assert.deepEqual(JSON.parse(run(jsonYamlCommand, leadingSep, { direction: "yamlToJson" })), {
+      name: "only",
+    });
+  });
 });
 
 describe("jsonEscapeCommand", () => {
@@ -292,6 +408,26 @@ describe("jsonEscapeCommand", () => {
       '"hello"\r\n"world"\r\n',
     );
     assert.equal(run(jsonEscapeCommand, 'a "b"\n\nc', { mode: "linesToJsonStrings" }), '"a \\"b\\""\n""\n"c"');
+  });
+
+  it("jsonStringsToLines decodes each JSON string literal and reports 1-based line on error", () => {
+    assert.equal(run(jsonEscapeCommand, "", { mode: "jsonStringsToLines" }), "");
+    assert.equal(
+      run(jsonEscapeCommand, '"hello"\n"a \\"b\\""\n""\n"line\\n2"\n', { mode: "jsonStringsToLines" }),
+      'hello\na "b"\n\nline\n2\n',
+    );
+    assert.equal(
+      run(jsonEscapeCommand, '"hello"\r\n"world"\r\n', { mode: "jsonStringsToLines" }),
+      "hello\r\nworld\r\n",
+    );
+    assert.throws(
+      () => run(jsonEscapeCommand, '"ok"\nnot-a-json-string\n"later"', { mode: "jsonStringsToLines" }),
+      /Line 2:/,
+    );
+    assert.throws(
+      () => run(jsonEscapeCommand, '"ok"\n123\n"later"', { mode: "jsonStringsToLines" }),
+      /Line 2:.*JSON string literal/i,
+    );
   });
 });
 
@@ -335,6 +471,14 @@ describe("escapeQuotesCommand", () => {
       'foo\\\\"bar"',
     );
   });
+
+  it("escapes and unescapes SQL single quotes", () => {
+    assert.equal(run(escapeQuotesCommand, "O'Brien", { direction: "escape", quoteType: "sql" }), "O''Brien");
+    assert.equal(run(escapeQuotesCommand, "O''Brien", { direction: "unescape", quoteType: "sql" }), "O'Brien");
+    assert.equal(run(escapeQuotesCommand, "a''b", { direction: "escape", quoteType: "sql" }), "a''''b");
+    assert.equal(run(escapeQuotesCommand, "a''''b", { direction: "unescape", quoteType: "sql" }), "a''b");
+    assert.equal(run(escapeQuotesCommand, 'say "hi"', { direction: "escape", quoteType: "sql" }), 'say "hi"');
+  });
 });
 
 describe("unicodeEscapesCommand", () => {
@@ -343,6 +487,29 @@ describe("unicodeEscapesCommand", () => {
     assert.equal(run(unicodeEscapesCommand, "\\u0048\\u0069\n\\u0041", { direction: "decode", scope: "eachLine" }), "Hi\nA");
     assert.equal(run(unicodeEscapesCommand, "A\nB", { direction: "encode", scope: "whole" }), "\\u0041\\u000a\\u0042");
     assert.equal(run(unicodeEscapesCommand, "\\u0041\\u000a\\u0042", { direction: "decode", scope: "whole" }), "A\nB");
+  });
+
+  it("supports surrogate and codePoint astralFormat and decodes both forms", () => {
+    assert.equal(
+      run(unicodeEscapesCommand, "😀", { direction: "encode", scope: "whole", astralFormat: "surrogate" }),
+      "\\ud83d\\ude00",
+    );
+    assert.equal(
+      run(unicodeEscapesCommand, "A😀", { direction: "encode", scope: "whole", astralFormat: "codePoint" }),
+      "\\u0041\\u{1F600}",
+    );
+    assert.equal(run(unicodeEscapesCommand, "\\uD83D\\uDE00", { direction: "decode", scope: "whole" }), "😀");
+    assert.equal(run(unicodeEscapesCommand, "\\u{1F600}", { direction: "decode", scope: "whole" }), "😀");
+    assert.equal(
+      run(unicodeEscapesCommand, "\\uD83D\\uDE00 and \\u{1f600}", { direction: "decode", scope: "whole" }),
+      "😀 and 😀",
+    );
+    assert.throws(
+      () => run(unicodeEscapesCommand, "\\u{110000}", { direction: "decode", scope: "whole" }),
+      /Invalid Unicode code point/i,
+    );
+    const param = unicodeEscapesCommand.parameters.find((p) => p.name === "astralFormat");
+    assert.equal(param?.inline, false);
   });
 });
 
@@ -385,5 +552,41 @@ describe("hashTextCommand", () => {
 
     assert.throws(() => run(hashTextCommand, "", { algorithm: "sha256", mode: "random", count: "0" }), /positive integer/i);
     assert.throws(() => run(hashTextCommand, "", { algorithm: "sha256", mode: "random", count: "abc" }), /valid integer/i);
+  });
+
+  it("formats digests as hexLower, hexUpper, and base64 with identical decoded bytes", () => {
+    const lower = run(hashTextCommand, "hello", { algorithm: "sha256", mode: "whole", outputFormat: "hexLower" });
+    const upper = run(hashTextCommand, "hello", { algorithm: "sha256", mode: "whole", outputFormat: "hexUpper" });
+    const b64 = run(hashTextCommand, "hello", { algorithm: "sha256", mode: "whole", outputFormat: "base64" });
+
+    assert.equal(upper, lower.toUpperCase());
+    assert.deepEqual(Buffer.from(lower, "hex"), Buffer.from(upper, "hex"));
+    assert.deepEqual(Buffer.from(lower, "hex"), Buffer.from(b64, "base64"));
+
+    const randB64 = run(hashTextCommand, "", {
+      algorithm: "sha256",
+      mode: "random",
+      count: "3",
+      outputFormat: "base64",
+    });
+    const lines = randB64.split("\n");
+    assert.equal(lines.length, 3);
+    for (const line of lines) {
+      assert.equal(Buffer.from(line, "base64").length, 32);
+    }
+
+    const param = hashTextCommand.parameters.find((p) => p.name === "outputFormat");
+    assert.equal(param?.inline, false);
+  });
+});
+
+describe("parseUrlCommand", () => {
+  it("exposes keepParams mode and allowedParams with inline: false", () => {
+    const param = parseUrlCommand.parameters.find((p) => p.name === "allowedParams");
+    assert.equal(param?.inline, false);
+    assert.equal(
+      run(parseUrlCommand, "https://example.com/?a=1&b=2&a=3", { mode: "keepParams", allowedParams: "a" }),
+      "https://example.com/?a=1&a=3",
+    );
   });
 });

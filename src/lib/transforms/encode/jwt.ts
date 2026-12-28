@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { decodeBase64Strict, isPlainObject } from "./shared";
 
 export type JwtDirection = "decode" | "encodeHS256" | "encodeUnsigned";
@@ -25,7 +25,26 @@ function decodeJwtSegment(segment: string, label: string): Record<string, unknow
   return parsed;
 }
 
-export function decodeJwt(input: string): string {
+function getSignatureStatus(
+  header: Record<string, unknown>,
+  signingInput: string,
+  signatureSegment: string,
+  secret?: string,
+): string {
+  if (!secret || secret.length === 0) {
+    return "Signature: Not verified";
+  }
+  const alg = typeof header.alg === "string" ? header.alg : "";
+  if (alg !== "HS256") {
+    return `Signature: Not verified (unsupported alg: ${alg || "unknown"})`;
+  }
+  const expectedB64 = Buffer.from(createHmac("sha256", secret).update(signingInput).digest("base64url"), "utf8");
+  const actualB64 = Buffer.from(signatureSegment, "utf8");
+  const isValid = expectedB64.length === actualB64.length && timingSafeEqual(expectedB64, actualB64);
+  return isValid ? "Signature: Valid (HS256)" : "Signature: Invalid (HS256)";
+}
+
+export function decodeJwtWithStatus(input: string, secret?: string): { output: string; signatureStatus: string } {
   const stripped = input
     .trim()
     .replace(/^Bearer\s+/i, "")
@@ -51,14 +70,23 @@ export function decodeJwt(input: string): string {
     claimsInfo.expired = payload.exp * 1000 <= Date.now();
   }
 
-  return JSON.stringify({ header, payload, claimsInfo }, null, 2);
+  const signatureStatus = getSignatureStatus(header, `${parts[0]}.${parts[1]}`, parts[2], secret);
+
+  return {
+    output: JSON.stringify({ header, payload, claimsInfo, signatureStatus }, null, 2),
+    signatureStatus,
+  };
+}
+
+export function decodeJwt(input: string, secret?: string): string {
+  return decodeJwtWithStatus(input, secret).output;
 }
 
 function isJwtEnvelope(
   obj: Record<string, unknown>,
 ): obj is { header: Record<string, unknown>; payload: Record<string, unknown> } {
   const keys = Object.keys(obj);
-  const allowedKeys = new Set(["header", "payload", "claimsInfo"]);
+  const allowedKeys = new Set(["header", "payload", "claimsInfo", "signatureStatus"]);
   return (
     keys.length >= 2 && keys.every((k) => allowedKeys.has(k)) && isPlainObject(obj.header) && isPlainObject(obj.payload)
   );
@@ -113,7 +141,7 @@ export function encodeJwt(input: string, direction: "encodeHS256" | "encodeUnsig
 
 export function transformJwt(input: string, direction: JwtDirection, secret?: string): string {
   if (direction === "decode") {
-    return decodeJwt(input);
+    return decodeJwt(input, secret);
   }
   return encodeJwt(input, direction, secret);
 }
