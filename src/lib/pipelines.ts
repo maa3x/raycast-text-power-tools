@@ -1,9 +1,11 @@
 import { runDefinition } from "./execute";
+import { isSensitiveRun } from "./outputHistory";
 import { CommandDefinition, TransformSettings } from "./types";
 
 export interface PipelineStep {
   commandId: string;
   params: Record<string, string>;
+  enabled?: boolean;
 }
 
 // Do not import the full registry into direct commands through storage.
@@ -16,6 +18,33 @@ export function savedStep(step: PipelineStep): PipelineStep {
 
 export function needsSigningKey(step: PipelineStep) {
   return step.commandId === "textPowerTools.jwt" && step.params.direction === "encodeHS256";
+}
+
+export function getActivePipelineSteps(steps: readonly PipelineStep[], upToStepIndex?: number): PipelineStep[] {
+  let candidates: readonly PipelineStep[];
+  if (upToStepIndex === undefined) {
+    candidates = steps;
+  } else if (upToStepIndex < 0) {
+    return [];
+  } else {
+    candidates = steps.slice(0, Math.floor(upToStepIndex) + 1);
+  }
+  return candidates.filter((step) => step.enabled !== false);
+}
+
+export function pipelineHasSensitiveStep(
+  steps: readonly PipelineStep[],
+  extraPrivateIds: readonly string[] = [],
+): boolean {
+  return isSensitiveRun(
+    "",
+    steps.map((step) => step.commandId),
+    extraPrivateIds,
+  );
+}
+
+export function pipelineNeedsSigningKey(steps: readonly PipelineStep[], upToStepIndex?: number): boolean {
+  return getActivePipelineSteps(steps, upToStepIndex).some(needsSigningKey);
 }
 
 export interface PipelineDefinition {
@@ -103,13 +132,19 @@ export function runPipeline(
   clipboard: string,
   settings: TransformSettings,
   retainStepOutputs = true,
+  upToStepIndex?: number,
 ): PipelineRunResult {
   let current = input;
   const traces: PipelineStepTrace[] = [];
   const warnings: string[] = [];
+  const lastIndex =
+    upToStepIndex === undefined ? steps.length - 1 : Math.min(steps.length - 1, Math.floor(upToStepIndex));
 
-  for (let stepIndex = 0; stepIndex < steps.length; stepIndex++) {
+  for (let stepIndex = 0; stepIndex <= lastIndex; stepIndex++) {
     const step = steps[stepIndex];
+    if (step.enabled === false) {
+      continue;
+    }
     const definition = commandsById.get(step.commandId);
     if (!definition) {
       throw new Error(`Pipeline step ${stepIndex + 1}: unknown command "${step.commandId}".`);

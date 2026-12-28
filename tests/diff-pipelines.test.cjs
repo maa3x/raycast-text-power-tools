@@ -3,7 +3,14 @@ const assert = require("node:assert/strict");
 
 const { ALL_COMMANDS } = require("../src/lib/commands.ts");
 const { formatUnifiedDiff } = require("../src/lib/diff.ts");
-const { STARTER_PIPELINES, runPipeline } = require("../src/lib/pipelines.ts");
+const {
+  STARTER_PIPELINES,
+  getActivePipelineSteps,
+  pipelineHasSensitiveStep,
+  pipelineNeedsSigningKey,
+  runPipeline,
+  savedStep,
+} = require("../src/lib/pipelines.ts");
 const { DEFAULT_SETTINGS } = require("../src/lib/types.ts");
 
 function makeCommandsById() {
@@ -209,5 +216,78 @@ describe("pipelines", () => {
       assert.equal(STARTER_PIPELINES[4].steps[0].commandId, "textPowerTools.jsonTransform");
       assert.equal(STARTER_PIPELINES[4].steps[1].commandId, "textPowerTools.sortJsonKeys");
     }
+  });
+
+  it("skips disabled steps while preserving trace stepIndex and treating missing enabled as active", () => {
+    const commandsById = makeCommandsById();
+    const steps = [
+      { commandId: "textPowerTools.trimLines", params: { direction: "both" } },
+      { commandId: "textPowerTools.doesNotExist", params: {}, enabled: false },
+      { commandId: "textPowerTools.sortLines", params: { method: "natural", direction: "ascending" }, enabled: true },
+      { commandId: "textPowerTools.deduplicateLines", params: { mode: "removeAll", sensitivity: "sensitive" }, enabled: false },
+    ];
+
+    const res = runPipeline(steps, commandsById, "  b \n a \n b  ", "", DEFAULT_SETTINGS);
+    assert.equal(res.output, "a\nb\nb");
+    assert.deepEqual(
+      res.steps.map((s) => s.stepIndex),
+      [0, 2],
+    );
+    assert.equal(getActivePipelineSteps(steps).length, 2);
+  });
+
+  it("supports partial execution with upToStepIndex", () => {
+    const commandsById = makeCommandsById();
+    const steps = [
+      { commandId: "textPowerTools.trimLines", params: { direction: "both" } },
+      { commandId: "textPowerTools.sortLines", params: { method: "natural", direction: "ascending" }, enabled: false },
+      { commandId: "textPowerTools.deduplicateLines", params: { mode: "removeAll", sensitivity: "sensitive" } },
+    ];
+
+    const neg = runPipeline(steps, commandsById, "  b \n a \n b  ", "", DEFAULT_SETTINGS, true, -1);
+    assert.equal(neg.output, "  b \n a \n b  ");
+    assert.deepEqual(neg.steps, []);
+
+    const firstOnly = runPipeline(steps, commandsById, "  b \n a \n b  ", "", DEFAULT_SETTINGS, true, 0);
+    assert.equal(firstOnly.output, "b\na\nb");
+    assert.deepEqual(firstOnly.steps.map((s) => s.stepIndex), [0]);
+
+    const throughDisabled = runPipeline(steps, commandsById, "  b \n a \n b  ", "", DEFAULT_SETTINGS, true, 1);
+    assert.equal(throughDisabled.output, "b\na\nb");
+    assert.deepEqual(throughDisabled.steps.map((s) => s.stepIndex), [0]);
+
+    const all = runPipeline(steps, commandsById, "  b \n a \n b  ", "", DEFAULT_SETTINGS, false, 99);
+    assert.equal(all.output, "b\na");
+    assert.deepEqual(all.steps.map((s) => s.stepIndex), [0, 2]);
+    assert.equal(all.steps[0].output, "");
+  });
+
+  it("checks sensitivity across all steps including disabled ones, and signing key only on active steps", () => {
+    const steps = [
+      { commandId: "textPowerTools.trimLines", params: { direction: "both" } },
+      { commandId: "textPowerTools.jwt", params: { direction: "encodeHS256", secret: "shh" }, enabled: false },
+      { commandId: "textPowerTools.sortLines", params: { method: "natural", direction: "ascending" } },
+    ];
+
+    assert.equal(pipelineHasSensitiveStep(steps), true);
+    assert.equal(pipelineNeedsSigningKey(steps), false);
+    assert.equal(
+      pipelineHasSensitiveStep([{ commandId: "textPowerTools.trimLines", params: {}, enabled: false }], [
+        "textPowerTools.trimLines",
+      ]),
+      true,
+    );
+
+    const activeJwtSteps = [
+      { commandId: "textPowerTools.trimLines", params: { direction: "both" } },
+      { commandId: "textPowerTools.jwt", params: { direction: "encodeHS256" }, enabled: true },
+    ];
+    assert.equal(pipelineNeedsSigningKey(activeJwtSteps, 0), false);
+    assert.equal(pipelineNeedsSigningKey(activeJwtSteps, 1), true);
+    assert.equal(pipelineNeedsSigningKey(activeJwtSteps), true);
+
+    const saved = savedStep(steps[1]);
+    assert.equal(saved.enabled, false);
+    assert.deepEqual(saved.params, { direction: "encodeHS256" });
   });
 });
