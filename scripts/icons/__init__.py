@@ -27,8 +27,8 @@ for _mod in _MODULES:
             raise ValueError(f"Duplicate icon definition: {_name}")
         ICONS[_name] = _spec
 
-if len(ICONS) != 73:
-    raise AssertionError(f"Expected 73 icons, got {len(ICONS)}")
+if len(ICONS) != 74:
+    raise AssertionError(f"Expected 74 icons, got {len(ICONS)}")
 
 
 def render_svg(name: str, theme: str) -> str:

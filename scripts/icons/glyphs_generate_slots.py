@@ -90,32 +90,31 @@ def fake_names(p: dict[str, str], theme: str) -> str:
 
 def dec_sequence(p: dict[str, str], theme: str) -> str:
     return f'''
-    <circle cx="144" cy="144" r="56" fill="url(#glyphVertTile)"/>
-    <text x="144" y="168" text-anchor="middle" font-family="{FONT_SANS}" font-size="72" font-weight="800" fill="{p['glyph_cutout']}">1</text>
-    <circle cx="256" cy="256" r="56" fill="url(#glyphVertTile)"/>
-    <text x="256" y="280" text-anchor="middle" font-family="{FONT_SANS}" font-size="72" font-weight="800" fill="{p['glyph_cutout']}">2</text>
-    <circle cx="368" cy="368" r="56" fill="url(#glyphVertTile)"/>
-    <text x="368" y="392" text-anchor="middle" font-family="{FONT_SANS}" font-size="72" font-weight="800" fill="{p['glyph_cutout']}">3</text>
+    <rect x="94" y="95" width="109" height="322" rx="28" fill="url(#glyphVertTile)"/>
+    <g text-anchor="middle" font-family="{FONT_SANS}" font-size="71" font-weight="800" fill="{p['glyph_cutout']}">
+      <text x="148" y="182">1</text>
+      <text x="148" y="281">2</text>
+      <text x="148" y="380">3</text>
+    </g>
+    <path d="M 245 156 H 410 M 245 255 H 361 M 245 354 H 391"
+          fill="none" stroke="url(#glyphVertTile)" stroke-width="25" stroke-linecap="round"/>
 '''
-
-
-def _hexagon(cx: float, cy: float, r: float) -> str:
-    import math
-    pts = []
-    for k in range(6):
-        ang = math.radians(60 * k - 30)
-        pts.append(f"{cx + r * math.cos(ang):.1f},{cy + r * math.sin(ang):.1f}")
-    return " ".join(pts)
 
 
 def hex_sequence(p: dict[str, str], theme: str) -> str:
     return f'''
-    <polygon points="{_hexagon(144, 144, 62)}" fill="url(#glyphVertTile)"/>
-    <text x="144" y="164" text-anchor="middle" font-family="{FONT_MONO}" font-size="54" font-weight="800" fill="{p['glyph_cutout']}">01</text>
-    <polygon points="{_hexagon(256, 256, 62)}" fill="url(#glyphVertTile)"/>
-    <text x="256" y="276" text-anchor="middle" font-family="{FONT_MONO}" font-size="54" font-weight="800" fill="{p['glyph_cutout']}">02</text>
-    <polygon points="{_hexagon(368, 368, 62)}" fill="url(#glyphVertTile)"/>
-    <text x="368" y="388" text-anchor="middle" font-family="{FONT_MONO}" font-size="54" font-weight="800" fill="{p['glyph_cutout']}">03</text>
+    <g fill="none" stroke="url(#glyphVertTile)" stroke-width="13">
+      <rect x="84" y="147" width="104" height="123" rx="23"/>
+      <rect x="204" y="147" width="104" height="123" rx="23"/>
+    </g>
+    <rect x="324" y="140" width="117" height="137" rx="28" fill="url(#glyphVertTile)"/>
+    <g text-anchor="middle" font-family="{FONT_MONO}" font-size="63" font-weight="800">
+      <text x="136" y="230" fill="url(#glyphVertTile)">0E</text>
+      <text x="256" y="230" fill="url(#glyphVertTile)">0F</text>
+      <text x="382" y="230" fill="{p['glyph_cutout']}">10</text>
+    </g>
+    <path d="M 95 343 H 414 M 379 310 L 414 343 L 379 376"
+          fill="none" stroke="url(#glyphVertTile)" stroke-width="21" stroke-linecap="round" stroke-linejoin="round"/>
 '''
 
 
@@ -151,77 +150,73 @@ def uuid_guid(p: dict[str, str], theme: str) -> str:
 
 
 def change_hex(p: dict[str, str], theme: str) -> str:
-    # Used by generateRandomNumber — crisp staggered random numbers + # badge
+    # Generate Random Number
     return f'''
-    <text x="342" y="172" text-anchor="middle" font-family="{FONT_SANS}" font-size="80" font-weight="800" fill="url(#glyphVertTile)">42</text>
-    <text x="168" y="256" text-anchor="middle" font-family="{FONT_SANS}" font-size="108" font-weight="800" fill="url(#glyphVertTile)">7</text>
-    <text x="168" y="382" text-anchor="middle" font-family="{FONT_SANS}" font-size="84" font-weight="800" fill="url(#glyphVertTile)">95</text>
-    <!-- Solid # badge bottom-right -->
-    <circle cx="348" cy="342" r="70" fill="url(#glyphVertTile)"/>
-    <text x="348" y="370" text-anchor="middle" font-family="{FONT_SANS}" font-size="86" font-weight="800" fill="{p['glyph_cutout']}">#</text>
+    <rect x="88" y="112" width="336" height="200" rx="43" fill="url(#glyphVertTile)"/>
+    <text x="256" y="263" text-anchor="middle" font-family="{FONT_MONO}" font-size="142" font-weight="800" fill="{p['glyph_cutout']}">0xA</text>
+    <rect x="285" y="299" width="135" height="101" rx="28" fill="url(#glyphVertTile)"
+          stroke="{p['bg_mid']}" stroke-width="15" paint-order="stroke fill"/>
+    <text x="352" y="373" text-anchor="middle" font-family="{FONT_MONO}" font-size="66" font-weight="800" fill="{p['glyph_cutout']}">+1</text>
 '''
 
 
 def random_string(p: dict[str, str], theme: str) -> str:
-    # Pair of crisp isometric dice + clean "a9X" pill (fixes AI garbled 8X7)
     return f'''
-    <!-- Left die -->
-    <polygon points="168,108 242,148 168,188 94,148" fill="{p['glyph_top']}"/>
-    <polygon points="94,148 168,188 168,268 94,228" fill="{p['glyph_mid']}"/>
-    <polygon points="168,188 242,148 242,228 168,268" fill="{p['glyph_bot']}"/>
-    <circle cx="168" cy="148" r="10" fill="{p['glyph_cutout']}"/>
-    <circle cx="122" cy="192" r="8" fill="{p['glyph_cutout']}"/>
-    <circle cx="144" cy="222" r="8" fill="{p['glyph_cutout']}"/>
-    <circle cx="204" cy="208" r="9" fill="{p['glyph_cutout']}"/>
-    <!-- Right die -->
-    <polygon points="340,136 414,176 340,216 266,176" fill="{p['glyph_top']}"/>
-    <polygon points="266,176 340,216 340,296 266,256" fill="{p['glyph_mid']}"/>
-    <polygon points="340,216 414,176 414,256 340,296" fill="{p['glyph_bot']}"/>
-    <circle cx="318" cy="176" r="8" fill="{p['glyph_cutout']}"/>
-    <circle cx="362" cy="176" r="8" fill="{p['glyph_cutout']}"/>
-    <circle cx="304" cy="234" r="9" fill="{p['glyph_cutout']}"/>
-    <circle cx="362" cy="248" r="8" fill="{p['glyph_cutout']}"/>
-    <circle cx="390" cy="218" r="8" fill="{p['glyph_cutout']}"/>
-    <!-- Clean a9X label pill -->
-    <rect x="134" y="316" width="244" height="92" rx="28" fill="url(#glyphVertTile)"/>
-    <text x="256" y="388" text-anchor="middle" font-family="{FONT_MONO}" font-size="74" font-weight="800" fill="{p['glyph_cutout']}">a9X</text>
+    <polygon points="256,94 340,140 256,186 172,140" fill="{p['glyph_top']}"/>
+    <polygon points="172,140 256,186 256,278 172,232" fill="{p['glyph_mid']}"/>
+    <polygon points="256,186 340,140 340,232 256,278" fill="{p['glyph_bot']}"/>
+    <g fill="{p['glyph_cutout']}">
+      <circle cx="256" cy="140" r="11"/>
+      <circle cx="197" cy="189" r="9"/>
+      <circle cx="229" cy="230" r="9"/>
+      <circle cx="279" cy="230" r="9"/>
+      <circle cx="299" cy="207" r="9"/>
+      <circle cx="318" cy="184" r="9"/>
+    </g>
+    <rect x="85" y="310" width="342" height="99" rx="28" fill="url(#glyphVertTile)"/>
+    <text x="256" y="381" text-anchor="middle" font-family="{FONT_MONO}" font-size="66" font-weight="800" fill="{p['glyph_cutout']}">a9Xk4Q7</text>
 '''
 
 
 def text_slots(p: dict[str, str], theme: str) -> str:
-    # 4 crisp numbered slots 1..4 (fixes AI garbled 1:5 / 1:6 / 1:4 / 1:5)
     rows = []
-    ys = [98, 182, 266, 350]
-    widths = [220, 174, 240, 148]
-    for idx, (y, w) in enumerate(zip(ys, widths), start=1):
-        rows.append(
-            f'<rect x="88" y="{y}" width="336" height="64" rx="22" fill="url(#glyphVertTile)"/>'
-            f'<circle cx="128" cy="{y + 32}" r="22" fill="{p["glyph_cutout"]}"/>'
-            f'<text x="128" y="{y + 44}" text-anchor="middle" font-family="{FONT_SANS}" font-size="34" font-weight="800" fill="{p["glyph_bot"]}">{idx}</text>'
-            f'<rect x="166" y="{y + 22}" width="{w - 4}" height="20" rx="10" fill="{p["glyph_cutout"]}" fill-opacity="0.90"/>'
+    for idx, (y, slot_x) in enumerate(((98, 109), (182, 272), (266, 184), (350, 321)), start=1):
+        baseline = y + 32
+        text_runs = " ".join(
+            f"M {start} {baseline} H {end}"
+            for start, end in ((110, slot_x - 17), (slot_x + 92, 402))
+            if end - start >= 18
         )
-    return "\n    ".join(rows)
+        rows.append(f'''
+    <rect x="88" y="{y}" width="336" height="64" rx="22" fill="url(#glyphVertTile)"/>
+    <path d="{text_runs}" stroke="{p['glyph_cutout']}" stroke-opacity="0.85" stroke-width="14" stroke-linecap="round"/>
+    <rect x="{slot_x}" y="{y + 8}" width="75" height="48" rx="14" fill="{p['glyph_cutout']}"/>
+    <text x="{slot_x + 37.5}" y="{y + 45}" text-anchor="middle" font-family="{FONT_MONO}" font-size="41" font-weight="800" fill="{p['glyph_bot']}">${idx}</text>
+''')
+    return "".join(rows)
 
 
 def spread_paste(p: dict[str, str], theme: str) -> str:
     return f'''
-    <!-- Clipboard frame left -->
-    <rect x="92" y="130" width="176" height="222" rx="26" fill="{p['glyph_tint_fill']}" fill-opacity="{p['glyph_tint_opacity']}" stroke="url(#glyphVertTile)" stroke-width="20"/>
-    <!-- Clip top -->
-    <rect x="138" y="96" width="84" height="48" rx="14" fill="url(#glyphVertTile)"/>
-    <circle cx="180" cy="118" r="8" fill="{p['glyph_cutout']}"/>
-    <!-- Clipboard lines -->
-    <rect x="126" y="180" width="108" height="20" rx="10" fill="url(#glyphVertTile)"/>
-    <rect x="126" y="224" width="86" height="20" rx="10" fill="url(#glyphVertTile)"/>
-    <rect x="126" y="268" width="108" height="20" rx="10" fill="url(#glyphVertTile)"/>
-    <!-- Spread arrow down-right -->
-    <path d="M 180 310 C 180 356, 206 376, 254 376" fill="none" stroke="{p['bg_mid']}" stroke-width="40" stroke-linecap="round"/>
-    <path d="M 180 310 C 180 356, 206 376, 254 376" fill="none" stroke="url(#glyphVertTile)" stroke-width="22" stroke-linecap="round"/>
-    <polyline points="232,348 260,376 232,404" fill="none" stroke="url(#glyphVertTile)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
-    <!-- 3 pasted target lines right -->
-    <rect x="298" y="244" width="128" height="24" rx="12" fill="url(#glyphVertTile)"/>
-    <rect x="298" y="298" width="100" height="24" rx="12" fill="url(#glyphVertTile)"/>
-    <rect x="298" y="352" width="128" height="24" rx="12" fill="url(#glyphVertTile)"/>
+    <!-- One clipboard holds the text to spread. -->
+    <rect x="153" y="111" width="206" height="138" rx="26"
+          fill="{p['glyph_tint_fill']}" fill-opacity="{p['glyph_tint_opacity']}" stroke="url(#glyphVertTile)" stroke-width="18"/>
+    <rect x="207" y="88" width="98" height="47" rx="15" fill="url(#glyphVertTile)"/>
+    <circle cx="256" cy="109" r="8" fill="{p['glyph_cutout']}"/>
+    <path d="M 187 170 H 325 M 187 207 H 294"
+          fill="none" stroke="url(#glyphVertTile)" stroke-width="15" stroke-linecap="round"/>
+    <!-- Three separate paste targets below the clipboard. -->
+    <path d="M 199 250 C 199 290 129 278 129 329 M 110 312 L 129 331 L 148 312
+             M 256 250 V 331 M 237 312 L 256 331 L 275 312
+             M 313 250 C 313 290 383 278 383 329 M 364 312 L 383 331 L 402 312"
+          fill="none" stroke="url(#glyphVertTile)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+    <g fill="url(#glyphVertTile)">
+      <rect x="82" y="352" width="94" height="68" rx="17"/>
+      <rect x="209" y="352" width="94" height="68" rx="17"/>
+      <rect x="336" y="352" width="94" height="68" rx="17"/>
+    </g>
+    <path d="M 106 386 H 152 M 233 386 H 271 M 360 386 H 407"
+          fill="none" stroke="{p['glyph_cutout']}" stroke-width="12" stroke-linecap="round"/>
 '''
 
 

@@ -1,4 +1,4 @@
-"""Dark and Light double-bezel palette definitions for the 8 icon categories."""
+"""Dark and light double-bezel palettes for the command and extension icons."""
 
 DARK_DEFAULTS = {
     "ridge_color": "#ffffff",
@@ -29,6 +29,21 @@ LIGHT_DEFAULTS = {
 }
 
 DARK_PALETTES = {
+    "graphite": {
+        **DARK_DEFAULTS,
+        "rim_top": "#636d80",
+        "rim_mid": "#454f61",
+        "rim_low": "#394353",
+        "rim_bot": "#4e596c",
+        "bg_top": "#353d4a",
+        "bg_mid": "#2c333f",
+        "bg_bot": "#222834",
+        "sheen": "#535e70",
+        "glyph_top": "#f0f3f8",
+        "glyph_mid": "#d3dbe7",
+        "glyph_bot": "#b4c0d1",
+        "glyph_cutout": "#282f3b",
+    },
     "amber": {
         **DARK_DEFAULTS,
         "rim_top": "#7c5e46",
@@ -176,6 +191,21 @@ DARK_PALETTES = {
 }
 
 LIGHT_PALETTES = {
+    "graphite": {
+        **LIGHT_DEFAULTS,
+        "rim_top": "#b7bec9",
+        "rim_mid": "#99a2af",
+        "rim_low": "#818a99",
+        "rim_bot": "#a1abb9",
+        "bg_top": "#f6f7f9",
+        "bg_mid": "#e7eaee",
+        "bg_bot": "#d6dbe2",
+        "sheen": "#ffffff",
+        "glyph_top": "#454f61",
+        "glyph_mid": "#343e50",
+        "glyph_bot": "#222b3a",
+        "glyph_cutout": "#f6f7f9",
+    },
     "amber": {
         **LIGHT_DEFAULTS,
         "rim_top": "#e5bd88",

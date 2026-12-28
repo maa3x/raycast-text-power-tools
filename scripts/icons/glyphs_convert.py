@@ -1,6 +1,6 @@
 """Glyphs for Convert (emerald, 13)."""
 
-from .template import FONT_MONO, FONT_SANS, sparkle_path
+from .template import FONT_MONO, FONT_SANS
 
 
 def convert_color(p: dict[str, str], theme: str) -> str:
@@ -103,23 +103,12 @@ def convert_indent(p: dict[str, str], theme: str) -> str:
 
 
 def humanize(p: dict[str, str], theme: str) -> str:
-    s = sparkle_path(114, 240, 34, 9)
     return f'''
-    <!-- Top-left compact pill representing raw data -->
-    <rect x="86" y="114" width="186" height="68" rx="22" fill="url(#glyphVertTile)"/>
-    <circle cx="122" cy="148" r="10" fill="{p['glyph_cutout']}"/>
-    <circle cx="156" cy="148" r="10" fill="{p['glyph_cutout']}"/>
-    <rect x="182" y="138" width="66" height="20" rx="10" fill="{p['glyph_cutout']}"/>
-    <!-- Curved conversion arrow -->
-    <path d="M 304 148 C 362 148, 392 182, 392 238"
-          fill="none" stroke="url(#glyphVertTile)" stroke-width="24" stroke-linecap="round"/>
-    <polyline points="356,210 392,248 428,210"
-              fill="none" stroke="url(#glyphVertTile)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
-    <!-- Sparkle -->
-    <path d="{s}" fill="url(#glyphVertTile)"/>
-    <!-- Bottom wide pill: 1.5M -->
-    <rect x="92" y="294" width="328" height="114" rx="34" fill="url(#glyphVertTile)"/>
-    <text x="256" y="382" text-anchor="middle" font-family="{FONT_SANS}" font-size="88" font-weight="800" fill="{p['glyph_cutout']}">1.5M</text>
+    <text x="256" y="189" text-anchor="middle" font-family="{FONT_MONO}" font-size="89" font-weight="800" fill="url(#glyphVertTile)">3600s</text>
+    <path d="M 256 216 V 283 M 222 253 L 256 286 L 290 253"
+          fill="none" stroke="url(#glyphVertTile)" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="91" y="314" width="330" height="102" rx="30" fill="url(#glyphVertTile)"/>
+    <text x="256" y="389" text-anchor="middle" font-family="{FONT_SANS}" font-size="78" font-weight="800" fill="{p['glyph_cutout']}">1 hour</text>
 '''
 
 
@@ -243,12 +232,14 @@ def hex_to_dec(p: dict[str, str], theme: str) -> str:
 
 def change_decimal(p: dict[str, str], theme: str) -> str:
     return f'''
-    <text x="346" y="168" text-anchor="middle" font-family="{FONT_SANS}" font-size="76" font-weight="800" fill="url(#glyphVertTile)">03</text>
-    <text x="200" y="268" text-anchor="middle" font-family="{FONT_SANS}" font-size="94" font-weight="800" fill="url(#glyphVertTile)">104</text>
-    <text x="150" y="382" text-anchor="middle" font-family="{FONT_SANS}" font-size="82" font-weight="800" fill="url(#glyphVertTile)">00</text>
-    <!-- +1 solid badge -->
-    <circle cx="348" cy="348" r="68" fill="url(#glyphVertTile)"/>
-    <text x="346" y="374" text-anchor="middle" font-family="{FONT_SANS}" font-size="72" font-weight="800" fill="{p['glyph_cutout']}">+1</text>
+    <rect x="96" y="107" width="320" height="144" rx="33"
+          fill="{p['glyph_tint_fill']}" fill-opacity="{p['glyph_tint_opacity']}"
+          stroke="url(#glyphVertTile)" stroke-width="19"/>
+    <text x="256" y="218" text-anchor="middle" font-family="{FONT_MONO}" font-size="113" font-weight="800" fill="url(#glyphVertTile)">42</text>
+    <rect x="96" y="283" width="145" height="119" rx="27" fill="url(#glyphVertTile)"/>
+    <rect x="271" y="283" width="145" height="119" rx="27" fill="url(#glyphVertTile)"/>
+    <path d="M 141 343 H 196 M 316 343 H 371 M 344 315 V 371"
+          fill="none" stroke="{p['glyph_cutout']}" stroke-width="16" stroke-linecap="round"/>
 '''
 
 

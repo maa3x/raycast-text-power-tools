@@ -21,65 +21,48 @@ def sort_json(p: dict[str, str], theme: str) -> str:
 '''
 
 
-def _az_sort_bars(p: dict[str, str], upward: bool) -> str:
-    if upward:
-        arrow = '''
-    <line x1="388" y1="388" x2="388" y2="132" stroke="url(#glyphVertTile)" stroke-width="24" stroke-linecap="round"/>
-    <polyline points="348,176 388,124 428,176" fill="none" stroke="url(#glyphVertTile)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>'''
-        bars = '''
-    <rect x="172" y="128" width="144" height="24" rx="12" fill="url(#glyphVertTile)"/>
-    <rect x="172" y="204" width="100" height="24" rx="12" fill="url(#glyphVertTile)"/>
-    <rect x="172" y="280" width="150" height="24" rx="12" fill="url(#glyphVertTile)"/>
-    <rect x="172" y="356" width="118" height="24" rx="12" fill="url(#glyphVertTile)"/>'''
-    else:
-        arrow = '''
-    <line x1="388" y1="124" x2="388" y2="380" stroke="url(#glyphVertTile)" stroke-width="24" stroke-linecap="round"/>
-    <polyline points="348,336 388,388 428,336" fill="none" stroke="url(#glyphVertTile)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>'''
-        bars = '''
-    <rect x="172" y="128" width="144" height="24" rx="12" fill="url(#glyphVertTile)"/>
-    <rect x="172" y="204" width="114" height="24" rx="12" fill="url(#glyphVertTile)"/>
-    <rect x="172" y="280" width="150" height="24" rx="12" fill="url(#glyphVertTile)"/>
-    <rect x="172" y="356" width="96" height="24" rx="12" fill="url(#glyphVertTile)"/>'''
+def sort_lines(p: dict[str, str], theme: str) -> str:
     return f'''
-    <text x="114" y="172" text-anchor="middle" font-family="{FONT_SANS}" font-size="78" font-weight="800" fill="url(#glyphVertTile)">A</text>
-    <line x1="114" y1="204" x2="114" y2="306" stroke="url(#glyphVertTile)" stroke-width="14" stroke-linecap="round"/>
-    <polyline points="92,226 114,200 136,226" fill="none" stroke="url(#glyphVertTile)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
-    <polyline points="92,284 114,310 136,284" fill="none" stroke="url(#glyphVertTile)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
-    <text x="114" y="392" text-anchor="middle" font-family="{FONT_SANS}" font-size="78" font-weight="800" fill="url(#glyphVertTile)">Z</text>
-    {bars}
-    {arrow}
+    <g text-anchor="middle" font-family="{FONT_SANS}" font-size="91" font-weight="800" fill="url(#glyphVertTile)">
+      <text x="125" y="176">A</text>
+      <text x="125" y="403">Z</text>
+    </g>
+    <path d="M 125 205 V 308 M 100 282 L 125 308 L 150 282"
+          fill="none" stroke="url(#glyphVertTile)" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 205 138 H 417 M 205 217 H 352 M 205 296 H 393 M 205 375 H 367"
+          fill="none" stroke="url(#glyphVertTile)" stroke-width="26" stroke-linecap="round"/>
 '''
 
 
-def sort_lines(p: dict[str, str], theme: str) -> str:
-    return _az_sort_bars(p, upward=True)
-
-
 def reverse_lines(p: dict[str, str], theme: str) -> str:
-    return _az_sort_bars(p, upward=False)
+    return f'''
+    <path d="M 190 218 H 322 M 190 294 H 293"
+          fill="none" stroke="{p['glyph_soft']}" stroke-opacity="0.7" stroke-width="19" stroke-linecap="round"/>
+    <!-- The top row extends right, then points down to the bottom row. -->
+    <path d="M 199 134 H 365 Q 388 134 388 157 V 378
+             M 360 350 L 388 378 L 416 350"
+          fill="none" stroke="url(#glyphVertTile)" stroke-width="23" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- The bottom row extends left, then points up to the top row. -->
+    <path d="M 313 378 H 147 Q 124 378 124 355 V 134
+             M 96 162 L 124 134 L 152 162"
+          fill="none" stroke="{p['glyph_soft']}" stroke-width="23" stroke-linecap="round" stroke-linejoin="round"/>
+'''
 
 
 def sort_column(p: dict[str, str], theme: str) -> str:
-    cells = []
-    xs = [92, 174, 256]
-    ys = [120, 186, 252, 318]
-    for r, y in enumerate(ys):
-        for c, x in enumerate(xs):
-            if c == 1:
-                fill = "url(#glyphVertTile)"
-                op = "1.0" if r == 0 else "0.86"
-            elif r == 0:
-                fill = p["glyph_soft"]
-                op = "0.78"
-            else:
-                fill = p["glyph_soft"]
-                op = "0.34"
-            cells.append(f'<rect x="{x}" y="{y}" width="68" height="48" rx="10" fill="{fill}" fill-opacity="{op}"/>')
-    cells_svg = "\n    ".join(cells)
+    cells = "\n      ".join(
+        f'<rect x="{x}" y="{y}" width="81" height="55" rx="12"/>'
+        for x in (92, 339)
+        for y in (105, 187, 269, 351)
+    )
     return f'''
-    {cells_svg}
-    <line x1="388" y1="126" x2="388" y2="376" stroke="url(#glyphVertTile)" stroke-width="24" stroke-linecap="round"/>
-    <polyline points="350,334 388,382 426,334" fill="none" stroke="url(#glyphVertTile)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+    <g fill="{p['glyph_soft']}" fill-opacity="0.62">
+      {cells}
+    </g>
+    <rect x="197" y="105" width="118" height="55" rx="15" fill="url(#glyphVertTile)"/>
+    <rect x="197" y="187" width="118" height="219" rx="20" fill="url(#glyphVertTile)"/>
+    <path d="M 256 224 V 371 M 227 342 L 256 371 L 285 342"
+          fill="none" stroke="{p['glyph_cutout']}" stroke-width="21" stroke-linecap="round" stroke-linejoin="round"/>
 '''
 
 
@@ -225,6 +208,20 @@ def pipelines(p: dict[str, str], theme: str) -> str:
 '''
 
 
+def recent_outputs(p: dict[str, str], theme: str) -> str:
+    return f'''
+    <!-- Counter-clockwise history arc -->
+    <path d="M 118 228 A 142 142 0 1 1 154 358"
+          fill="none" stroke="url(#glyphVertTile)" stroke-width="26" stroke-linecap="round"/>
+    <!-- Arrowhead on left side of arc -->
+    <polyline points="82,196 116,238 164,208"
+              fill="none" stroke="url(#glyphVertTile)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Clock hands inside circle -->
+    <polyline points="260,174 260,256 322,292"
+              fill="none" stroke="url(#glyphVertTile)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+'''
+
+
 GLYPHS = {
     # Sort (amber)
     "sort-json": ("amber", sort_json),
@@ -238,7 +235,8 @@ GLYPHS = {
     "slugify": ("violet", slugify),
     "separate-words": ("violet", separate_words),
     "reverse-text": ("violet", reverse_text),
-    # Prettify & Pipelines (indigo)
+    # Prettify, Pipelines & History (indigo)
     "prettify-minify": ("indigo", prettify_minify),
     "pipelines": ("indigo", pipelines),
+    "recent-outputs": ("indigo", recent_outputs),
 }

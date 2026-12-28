@@ -118,11 +118,9 @@ def url_encode(p: dict[str, str], theme: str) -> str:
 
 def html_entities(p: dict[str, str], theme: str) -> str:
     return f'''
-    <path d="M 152 136 C 122 136, 118 156, 118 184 L 118 220 C 118 242, 106 256, 84 256 C 106 256, 118 270, 118 292 L 118 328 C 118 356, 122 376, 152 376"
-          fill="none" stroke="url(#glyphVertTile)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M 360 136 C 390 136, 394 156, 394 184 L 394 220 C 394 242, 406 256, 428 256 C 406 256, 394 270, 394 292 L 394 328 C 394 356, 390 376, 360 376"
-          fill="none" stroke="url(#glyphVertTile)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
-    <text x="256" y="324" text-anchor="middle" font-family="{FONT_SANS}" font-size="204" font-weight="800" fill="url(#glyphVertTile)">&amp;</text>
+    <path d="M 147 187 L 88 256 L 147 325 M 365 187 L 424 256 L 365 325"
+          fill="none" stroke="url(#glyphVertTile)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="251" y="300" text-anchor="middle" font-family="{FONT_MONO}" font-size="140" font-weight="800" fill="url(#glyphVertTile)">;&amp;</text>
 '''
 
 
@@ -132,7 +130,8 @@ def json_escape(p: dict[str, str], theme: str) -> str:
           fill="none" stroke="url(#glyphVertTile)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M 360 136 C 390 136, 394 156, 394 184 L 394 220 C 394 242, 406 256, 428 256 C 406 256, 394 270, 394 292 L 394 328 C 394 356, 390 376, 360 376"
           fill="none" stroke="url(#glyphVertTile)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
-    <line x1="216" y1="154" x2="296" y2="358" stroke="url(#glyphVertTile)" stroke-width="34" stroke-linecap="round"/>
+    <path d="M 180 154 L 254 358 M 258 154 L 332 358"
+          fill="none" stroke="url(#glyphVertTile)" stroke-width="30" stroke-linecap="round"/>
 '''
 
 

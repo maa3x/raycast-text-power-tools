@@ -4,16 +4,13 @@ from .template import FONT_MONO, FONT_SANS
 
 
 def find_replace(p: dict[str, str], theme: str) -> str:
-    # Exact user snippet geometry, theme-tokenized
     return f'''
-    <circle cx="240" cy="166" r="64" fill="{p['glyph_tint_fill']}" fill-opacity="{p['glyph_tint_opacity']}" stroke="url(#glyphVertTile)" stroke-width="24"/>
-    <path d="M 205 154 A 38 38 0 0 1 240 128" fill="none" stroke="{p['lens_highlight']}" stroke-opacity="{p['lens_highlight_opacity']}" stroke-width="10" stroke-linecap="round"/>
-    <line x1="286" y1="212" x2="322" y2="248" stroke="url(#glyphVertTile)" stroke-width="28" stroke-linecap="round"/>
-
-    <line x1="138" y1="334" x2="366" y2="334" stroke="url(#glyphVertTile)" stroke-width="22" stroke-linecap="round"/>
-    <polyline points="334,304 370,334 334,364" fill="none" stroke="url(#glyphVertTile)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
-    <line x1="146" y1="398" x2="374" y2="398" stroke="url(#glyphVertTile)" stroke-width="22" stroke-linecap="round"/>
-    <polyline points="178,368 142,398 178,428" fill="none" stroke="url(#glyphVertTile)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="206" cy="174" r="80" fill="{p['glyph_tint_fill']}" fill-opacity="{p['glyph_tint_opacity']}" stroke="url(#glyphVertTile)" stroke-width="26"/>
+    <path d="M 158 159 A 50 50 0 0 1 206 124" fill="none" stroke="{p['lens_highlight']}" stroke-opacity="{p['lens_highlight_opacity']}" stroke-width="11" stroke-linecap="round"/>
+    <path d="M 263 231 L 307 275" stroke="url(#glyphVertTile)" stroke-width="30" stroke-linecap="round"/>
+    <text x="206" y="406" text-anchor="middle" font-family="{FONT_SANS}" font-size="132" font-weight="800" fill="url(#glyphVertTile)">R</text>
+    <path d="M 351 244 C 416 259 417 344 321 356 M 344 329 L 317 356 L 348 375"
+          fill="none" stroke="url(#glyphVertTile)" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
 '''
 
 
@@ -200,52 +197,51 @@ def join_lines(p: dict[str, str], theme: str) -> str:
 
 
 def trim_lines(p: dict[str, str], theme: str) -> str:
-    return f'''
-    <!-- Vertical dashed trim line -->
-    <line x1="252" y1="96" x2="252" y2="416" stroke="{p['glyph_soft']}" stroke-width="14" stroke-linecap="round" stroke-dasharray="22 26"/>
-    <!-- Trailing stub bar being trimmed -->
-    <rect x="312" y="242" width="112" height="28" rx="14" fill="{p['glyph_soft']}" fill-opacity="0.72"/>
-    <!-- Open scissors -->
-    <line x1="176" y1="202" x2="348" y2="338" stroke="url(#glyphVertTile)" stroke-width="26" stroke-linecap="round"/>
-    <line x1="176" y1="310" x2="348" y2="174" stroke="{p['bg_mid']}" stroke-width="40" stroke-linecap="round"/>
-    <line x1="176" y1="310" x2="348" y2="174" stroke="url(#glyphVertTile)" stroke-width="26" stroke-linecap="round"/>
-    <circle cx="144" cy="176" r="46" fill="none" stroke="url(#glyphVertTile)" stroke-width="22"/>
-    <circle cx="144" cy="336" r="46" fill="none" stroke="url(#glyphVertTile)" stroke-width="22"/>
-    <circle cx="252" cy="256" r="10" fill="{p['glyph_cutout']}"/>
-'''
+    rows = []
+    for y, scissors_x, kept, trimmed in (
+        (151, 332, (94, 289), (377, 420)),
+        (260, 153, (195, 412), (83, 110)),
+        (369, 261, (94, 220), (303, 336)),
+    ):
+        rows.append(f'''
+    <path d="M {kept[0]} {y} H {kept[1]}" stroke="url(#glyphVertTile)" stroke-width="25" stroke-linecap="round"/>
+    <path d="M {trimmed[0]} {y} H {trimmed[1]}" stroke="{p['glyph_soft']}" stroke-opacity="0.65" stroke-width="18" stroke-linecap="round"/>
+    <g transform="translate({scissors_x} {y})" fill="none" stroke="url(#glyphVertTile)" stroke-width="12" stroke-linecap="round" opacity="0.62">
+      <circle cx="-19" cy="-32" r="13"/>
+      <circle cx="19" cy="-32" r="13"/>
+      <path d="M -14 -20 L 14 33 M 14 -20 L -14 33"/>
+    </g>
+''')
+    return "".join(rows)
 
 
 def grep_cut(p: dict[str, str], theme: str) -> str:
     return f'''
-    <!-- Horizontal ribbon being cut -->
-    <rect x="86" y="222" width="136" height="54" rx="14" fill="{p['glyph_soft']}" fill-opacity="0.58"/>
-    <rect x="290" y="222" width="136" height="54" rx="14" fill="{p['glyph_soft']}" fill-opacity="0.58"/>
-    <!-- Upright scissors cutting down -->
-    <line x1="196" y1="326" x2="322" y2="128" stroke="url(#glyphVertTile)" stroke-width="26" stroke-linecap="round"/>
-    <line x1="316" y1="326" x2="190" y2="128" stroke="{p['bg_mid']}" stroke-width="40" stroke-linecap="round"/>
-    <line x1="316" y1="326" x2="190" y2="128" stroke="url(#glyphVertTile)" stroke-width="26" stroke-linecap="round"/>
-    <circle cx="168" cy="358" r="46" fill="none" stroke="url(#glyphVertTile)" stroke-width="22"/>
-    <circle cx="344" cy="358" r="46" fill="none" stroke="url(#glyphVertTile)" stroke-width="22"/>
-    <circle cx="256" cy="236" r="10" fill="{p['glyph_cutout']}"/>
+    <rect x="86" y="159" width="158" height="194" rx="31" fill="url(#glyphVertTile)"/>
+    <rect x="268" y="159" width="158" height="194" rx="31" fill="url(#glyphVertTile)"/>
+    <!-- ␣ and ↵ drawn as paths so they render consistently without font fallback. -->
+    <path d="M 115 251 V 290 H 215 V 251
+             M 393 215 V 273 H 304 M 332 245 L 304 273 L 332 301"
+          fill="none" stroke="{p['glyph_cutout']}" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
 '''
 
 
 def strip_ansi(p: dict[str, str], theme: str) -> str:
     return f'''
     <!-- Terminal window -->
-    <rect x="84" y="114" width="332" height="270" rx="34" fill="{p['glyph_tint_fill']}" fill-opacity="{p['glyph_tint_opacity']}" stroke="url(#glyphVertTile)" stroke-width="22"/>
-    <!-- Title bar -->
-    <path d="M 84 148 C 84 129, 99 114, 118 114 L 382 114 C 401 114, 416 129, 416 148 L 416 184 L 84 184 Z"
-          fill="url(#glyphVertTile)"/>
-    <circle cx="130" cy="149" r="12" fill="{p['glyph_cutout']}"/>
-    <circle cx="172" cy="149" r="12" fill="{p['glyph_cutout']}"/>
-    <circle cx="214" cy="149" r="12" fill="{p['glyph_cutout']}"/>
-    <!-- Prompt >_ -->
-    <polyline points="136,246 186,282 136,318" fill="none" stroke="url(#glyphVertTile)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
-    <line x1="208" y1="322" x2="262" y2="322" stroke="url(#glyphVertTile)" stroke-width="24" stroke-linecap="round"/>
-    <!-- Eraser/strip bar bottom-right -->
-    <line x1="308" y1="398" x2="418" y2="288" stroke="{p['bg_mid']}" stroke-width="50" stroke-linecap="round"/>
-    <line x1="312" y1="394" x2="414" y2="292" stroke="url(#glyphVertTile)" stroke-width="28" stroke-linecap="round"/>
+    <rect x="86" y="105" width="312" height="263" rx="33" fill="{p['glyph_tint_fill']}" fill-opacity="{p['glyph_tint_opacity']}" stroke="url(#glyphVertTile)" stroke-width="21"/>
+    <path d="M 86 166 H 398" stroke="url(#glyphVertTile)" stroke-width="18"/>
+    <circle cx="126" cy="137" r="9" fill="{p['glyph_soft']}"/>
+    <circle cx="160" cy="137" r="9" fill="{p['glyph_soft']}"/>
+    <path d="M 132 218 L 176 252 L 132 286 M 202 286 H 250"
+          fill="none" stroke="url(#glyphVertTile)" stroke-width="21" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Two-tone eraser with clearance around the terminal frame. -->
+    <g transform="translate(355 341) rotate(-43)">
+      <rect x="-78" y="-40" width="156" height="80" rx="20" fill="url(#glyphVertTile)"
+            stroke="{p['bg_mid']}" stroke-width="18" paint-order="stroke fill"/>
+      <path d="M -15 -40 H -58 Q -78 -40 -78 -20 V 20 Q -78 40 -58 40 H -15 Z" fill="{p['glyph_soft']}"/>
+      <path d="M -15 -32 V 32" stroke="{p['glyph_cutout']}" stroke-width="8" stroke-linecap="round"/>
+    </g>
 '''
 
 
