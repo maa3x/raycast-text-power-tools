@@ -32,6 +32,22 @@
       "icon": "icons/pipelines.png"
     },
     {
+      "name": "recent-outputs",
+      "title": "Recent Outputs",
+      "subtitle": "Text Power Tools",
+      "description": "Browse, copy, paste, diff, restore, and chain your recent transform and pipeline outputs.",
+      "mode": "view",
+      "icon": "icons/recent-outputs.png",
+      "keywords": [
+        "history",
+        "recent",
+        "outputs",
+        "undo",
+        "clipboard",
+        "restore"
+      ]
+    },
+    {
       "name": "count-dedupe",
       "title": "Count & Deduplicate",
       "subtitle": "Text Power Tools",
@@ -152,6 +168,10 @@
             {
               "title": "Summary (lines, words, chars, bytes)",
               "value": "summary"
+            },
+            {
+              "title": "Shortest & Longest Lines",
+              "value": "lineLengths"
             },
             {
               "title": "Word count",
@@ -3123,12 +3143,6 @@
               "value": "encodeUnsigned"
             }
           ]
-        },
-        {
-          "name": "secret",
-          "type": "text",
-          "placeholder": "Signing secret (required for HS256)",
-          "required": false
         }
       ],
       "keywords": [
@@ -4497,6 +4511,15 @@
           "value": "diff"
         }
       ]
+    },
+    {
+      "name": "recordOutputHistory",
+      "title": "Record Recent Outputs",
+      "description": "Save up to 25 recent transform outputs (and original inputs) locally for recovery and diffing. Sensitive commands like JWT and Random String are never recorded.",
+      "type": "checkbox",
+      "label": "Record recent outputs",
+      "default": true,
+      "required": false
     },
     {
       "name": "caseSensitiveFiltering",

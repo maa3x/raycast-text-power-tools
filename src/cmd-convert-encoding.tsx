@@ -1,7 +1,7 @@
 import { LaunchProps } from "@raycast/api";
-import { DirectCommand } from "./components/DirectCommand";
-import { convertEncodingCommand } from "./lib/registry/convert";
+import { DirectOptionListCommand } from "./components/DirectOptionListCommand";
+import { convertEncodingCommand } from "./lib/registry/convert/convertEncoding";
 
 export default function Command(props: LaunchProps<{ arguments: Arguments.CmdConvertEncoding }>) {
-  return <DirectCommand command={convertEncodingCommand} inlineArguments={props.arguments} />;
+  return <DirectOptionListCommand command={convertEncodingCommand} inlineArguments={props.arguments} />;
 }

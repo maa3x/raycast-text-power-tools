@@ -1,7 +1,7 @@
 import { LaunchProps } from "@raycast/api";
-import { DirectCommand } from "./components/DirectCommand";
-import { generateFakeThingsTextCommand } from "./lib/registry/generateFake";
+import { DirectOptionListCommand } from "./components/DirectOptionListCommand";
+import { generateFakeThingsTextCommand } from "./lib/registry/generateFake/thingsText";
 
 export default function Command(props: LaunchProps<{ arguments: Arguments.CmdGenerateFakeThingsText }>) {
-  return <DirectCommand command={generateFakeThingsTextCommand} inlineArguments={props.arguments} />;
+  return <DirectOptionListCommand command={generateFakeThingsTextCommand} inlineArguments={props.arguments} />;
 }

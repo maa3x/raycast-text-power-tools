@@ -1,7 +1,7 @@
 import { LaunchProps } from "@raycast/api";
-import { DirectCommand } from "./components/DirectCommand";
-import { generateFakePersonCommand } from "./lib/registry/generateFake";
+import { DirectOptionListCommand } from "./components/DirectOptionListCommand";
+import { generateFakePersonCommand } from "./lib/registry/generateFake/person";
 
 export default function Command(props: LaunchProps<{ arguments: Arguments.CmdGenerateFakePerson }>) {
-  return <DirectCommand command={generateFakePersonCommand} inlineArguments={props.arguments} />;
+  return <DirectOptionListCommand command={generateFakePersonCommand} inlineArguments={props.arguments} />;
 }

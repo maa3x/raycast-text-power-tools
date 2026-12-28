@@ -35,8 +35,8 @@ describe("Registry metadata & exports", () => {
       assert.equal(cmd.category, "ChangeCase");
       assert.ok(caseRegistry.CASE_COMMANDS.includes(cmd));
     }
-    assert.equal((caseRegistry.slugifyCommand.parameters ?? []).length, 0);
-    assert.equal((caseRegistry.reverseTextCommand.parameters ?? []).length, 0);
+    assert.equal(caseRegistry.slugifyCommand.instant, true);
+    assert.equal(caseRegistry.reverseTextCommand.instant, true);
     assert.equal(caseRegistry.repeatTextCommand.lineBased, false);
   });
 
@@ -96,7 +96,10 @@ describe("CASE_COMMANDS", () => {
     assert.equal(run(changeCaseCommand, "helloWorld", { caseType: "dashCase" }).output, "hello-world");
     assert.equal(run(changeCaseCommand, "helloWorld", { caseType: "constantCase" }).output, "HELLO_WORLD");
     assert.equal(run(changeCaseCommand, "helloWorld", { caseType: "dotCase" }).output, "hello.world");
-    assert.equal(run(changeCaseCommand, "the quick brown fox", { caseType: "titleCase" }).output, "The Quick Brown Fox");
+    assert.equal(
+      run(changeCaseCommand, "the quick brown fox", { caseType: "titleCase" }).output,
+      "The Quick Brown Fox",
+    );
     assert.equal(run(changeCaseCommand, "HELLO WORLD", { caseType: "sentenceCase" }).output, "Hello world");
     assert.equal(run(changeCaseCommand, "Hello WORLD!", { caseType: "lowerCase" }).output, "hello world!");
     assert.equal(run(changeCaseCommand, "Hello world!", { caseType: "upperCase" }).output, "HELLO WORLD!");
@@ -225,14 +228,8 @@ describe("FORMAT_COMMANDS", () => {
 
   it("commaizeNumbers adds and removes separators", () => {
     assert.equal(run(commaizeNumbersCommand, "1234567 and -9876.54").output, "1,234,567 and -9,876.54");
-    assert.equal(
-      run(commaizeNumbersCommand, "1000000", { mode: "add", separator: "_" }).output,
-      "1_000_000",
-    );
-    assert.equal(
-      run(commaizeNumbersCommand, "1 234 567", { mode: "remove", separator: " " }).output,
-      "1234567",
-    );
+    assert.equal(run(commaizeNumbersCommand, "1000000", { mode: "add", separator: "_" }).output, "1_000_000");
+    assert.equal(run(commaizeNumbersCommand, "1 234 567", { mode: "remove", separator: " " }).output, "1234567");
   });
 
   it("formatContentAsTable handles padded, compact, TSV, RFC-4180 CSV, and markdown tables", () => {
@@ -292,10 +289,7 @@ describe("FORMAT_COMMANDS", () => {
     );
 
     // Escaped trailing backslash before closing quote
-    assert.equal(
-      run(toggleQuotesBracketsCommand, `"path\\\\"`, { mode: "quotesSingleDouble" }).output,
-      `'path\\\\'`,
-    );
+    assert.equal(run(toggleQuotesBracketsCommand, `"path\\\\"`, { mode: "quotesSingleDouble" }).output, `'path\\\\'`);
 
     // Contractions across lines must not pair into a string
     assert.equal(
@@ -384,20 +378,14 @@ describe("JOIN_SPLIT_COMMANDS", () => {
   const { splitLinesCommand, joinLinesCommand } = joinSplitRegistry;
 
   it("splitLines handles bySeparator, everyNthLine, atMaxLengthWord, and atMaxLengthHard", () => {
-    assert.equal(
-      run(splitLinesCommand, "a,b\r\nc,d", { mode: "bySeparator", value: "," }).output,
-      "a\nb\nc\nd",
-    );
+    assert.equal(run(splitLinesCommand, "a,b\r\nc,d", { mode: "bySeparator", value: "," }).output, "a\nb\nc\nd");
     assert.throws(() => run(splitLinesCommand, "a,b", { mode: "bySeparator", value: "" }), /empty/);
 
     assert.equal(
       run(splitLinesCommand, "1\n2\n3\n4\n5", { mode: "everyNthLine", value: "2" }).output,
       "1\n2\n\n3\n4\n\n5",
     );
-    assert.equal(
-      run(splitLinesCommand, "1\n2\n3\n4", { mode: "everyNthLine", value: "2" }).output,
-      "1\n2\n\n3\n4",
-    );
+    assert.equal(run(splitLinesCommand, "1\n2\n3\n4", { mode: "everyNthLine", value: "2" }).output, "1\n2\n\n3\n4");
     assert.equal(run(splitLinesCommand, "", { mode: "everyNthLine", value: "2" }).output, "");
     assert.throws(() => run(splitLinesCommand, "1\n2", { mode: "everyNthLine", value: "0" }), /positive integer/);
 
@@ -419,14 +407,8 @@ describe("JOIN_SPLIT_COMMANDS", () => {
   });
 
   it("joinLines handles withSeparator, everyNthLine, and forMinLength", () => {
-    assert.equal(
-      run(joinLinesCommand, "a\r\nb\r\nc", { mode: "withSeparator" }).output,
-      "a b c",
-    );
-    assert.equal(
-      run(joinLinesCommand, "a\nb\nc", { mode: "withSeparator", separator: "" }).output,
-      "abc",
-    );
+    assert.equal(run(joinLinesCommand, "a\r\nb\r\nc", { mode: "withSeparator" }).output, "a b c");
+    assert.equal(run(joinLinesCommand, "a\nb\nc", { mode: "withSeparator", separator: "" }).output, "abc");
     assert.equal(
       run(joinLinesCommand, "a\nb\nc\nd\ne", { mode: "everyNthLine", separator: ", ", countOrLength: "2" }).output,
       "a, b\nc, d\ne",
@@ -435,10 +417,7 @@ describe("JOIN_SPLIT_COMMANDS", () => {
       run(joinLinesCommand, "a\nb\nc", { mode: "everyNthLine", separator: ", ", countOrLength: "1" }).output,
       "a\nb\nc",
     );
-    assert.throws(
-      () => run(joinLinesCommand, "a\nb", { mode: "everyNthLine", countOrLength: "" }),
-      /positive integer/,
-    );
+    assert.throws(() => run(joinLinesCommand, "a\nb", { mode: "everyNthLine", countOrLength: "" }), /positive integer/);
 
     assert.equal(
       run(joinLinesCommand, "hi\nthere\nthis is long enough\nx", {

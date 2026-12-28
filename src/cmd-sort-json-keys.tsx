@@ -1,7 +1,7 @@
 import { LaunchProps } from "@raycast/api";
-import { DirectCommand } from "./components/DirectCommand";
-import { sortJsonKeysCommand } from "./lib/registry/sort";
+import { DirectOptionListCommand } from "./components/DirectOptionListCommand";
+import { sortJsonKeysCommand } from "./lib/registry/sort/sortJsonKeys";
 
 export default function Command(props: LaunchProps<{ arguments: Arguments.CmdSortJsonKeys }>) {
-  return <DirectCommand command={sortJsonKeysCommand} inlineArguments={props.arguments} />;
+  return <DirectOptionListCommand command={sortJsonKeysCommand} inlineArguments={props.arguments} />;
 }

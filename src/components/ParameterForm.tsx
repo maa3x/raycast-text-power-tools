@@ -1,15 +1,17 @@
-import { Action, ActionPanel, Form, useNavigation } from "@raycast/api";
+import { Action, ActionPanel, Form, Icon, Toast, showToast, useNavigation } from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
 import { useEffect, useMemo, useState } from "react";
+import { PipelineStep, savedStep } from "../lib/pipelines";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
 import { ResultView } from "./ResultView";
 import { deliverResult } from "./executor";
-import { getHistory } from "./storage";
+import { getHistory, getSavedCommandParams, resetCommandParams } from "./storage";
 
 interface ParameterFormProps {
   command: CommandDefinition;
   initialInput: string;
   initialParams?: Record<string, string>;
+  chainSteps?: PipelineStep[];
   navigationTitle?: string;
   onExecute: (params: Record<string, string>, inputOverride?: string) => Promise<ExecutionResult>;
   onUseAsInput?: (text: string) => void | boolean | Promise<void | boolean>;
@@ -21,6 +23,7 @@ export function ParameterForm({
   command,
   initialInput,
   initialParams,
+  chainSteps,
   navigationTitle,
   onExecute,
   onUseAsInput,
@@ -28,7 +31,12 @@ export function ParameterForm({
   const { push, pop } = useNavigation();
   const params = useMemo(() => command.parameters ?? [], [command]);
   const [histories, setHistories] = useState<Record<string, string[]>>({});
-  const [historiesLoaded, setHistoriesLoaded] = useState<boolean>(!params.some((p) => p.historyKey));
+  const [savedParams, setSavedParams] = useState<Record<string, string> | undefined>(undefined);
+  const [isReady, setIsReady] = useState<boolean>(params.length === 0);
+  const [direction, setDirection] = useState(initialParams?.direction);
+  const [secretNonce, setSecretNonce] = useState(0);
+  const [resetNonce, setResetNonce] = useState<number>(0);
+  const [ignoreInitialParams, setIgnoreInitialParams] = useState<boolean>(false);
   const [inputText, setInputText] = useState<string>(initialInput);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | undefined>>({});
 
@@ -38,26 +46,49 @@ export function ParameterForm({
 
   useEffect(() => {
     let cancelled = false;
-    if (!params.some((p) => p.historyKey)) {
-      setHistoriesLoaded(true);
+    if (params.length === 0) {
+      setIsReady(true);
       return;
     }
     (async () => {
-      const loaded: Record<string, string[]> = {};
-      for (const p of params) {
-        if (p.historyKey) {
-          loaded[p.name] = await getHistory(p.historyKey);
+      const historyPromise = (async () => {
+        const loaded: Record<string, string[]> = {};
+        for (const p of params) {
+          if (p.historyKey) {
+            loaded[p.name] = await getHistory(p.historyKey);
+          }
         }
-      }
+        return loaded;
+      })();
+      const [loadedHistories, loadedSaved] = await Promise.all([
+        historyPromise,
+        getSavedCommandParams(command.id).catch(() => undefined),
+      ]);
       if (!cancelled) {
-        setHistories(loaded);
-        setHistoriesLoaded(true);
+        setHistories(loadedHistories);
+        setSavedParams(loadedSaved);
+        setDirection((prev) => prev || loadedSaved?.direction);
+        setIsReady(true);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [params]);
+  }, [command.id, params]);
+
+  async function handleResetToDefaults() {
+    try {
+      await resetCommandParams(command.id);
+      setSavedParams(undefined);
+      setIgnoreInitialParams(true);
+      setDirection(undefined);
+      setFieldErrors({});
+      setResetNonce((n) => n + 1);
+      await showToast({ style: Toast.Style.Success, title: "Parameters reset to defaults" });
+    } catch (err) {
+      await showFailureToast(err, { title: "Failed to reset parameters" });
+    }
+  }
 
   async function handleSubmit(formValues: Record<string, string>) {
     try {
@@ -95,6 +126,7 @@ export function ParameterForm({
 
       setFieldErrors({});
       const effectiveInput = command.kind === "generate" ? undefined : inputText;
+      if (values.secret) setSecretNonce((n) => n + 1);
       const res = await onExecute(values, effectiveInput);
       if (res.sideEffectOnly) {
         await deliverResult(command, res, "copy", { useHUD: false });
@@ -106,6 +138,7 @@ export function ParameterForm({
           command={command}
           result={res}
           input={effectiveInput}
+          chainSteps={chainSteps ? [...chainSteps, savedStep({ commandId: command.id, params: values })] : undefined}
           onChangeParameters={() => pop()}
           onUseAsInput={
             onUseAsInput
@@ -124,26 +157,50 @@ export function ParameterForm({
 
   return (
     <Form
-      isLoading={!historiesLoaded}
+      isLoading={!isReady}
       navigationTitle={navigationTitle}
       actions={
         <ActionPanel>
           <Action.SubmitForm title="Run Command" onSubmit={handleSubmit} />
+          {params.length > 0 ? (
+            <Action
+              title="Reset Parameters to Defaults"
+              icon={Icon.RotateAntiClockwise}
+              shortcut={{
+                macOS: { modifiers: ["cmd", "shift"], key: "r" },
+                Windows: { modifiers: ["ctrl", "shift"], key: "r" },
+              }}
+              onAction={() => void handleResetToDefaults()}
+            />
+          ) : null}
         </ActionPanel>
       }
     >
       <Form.Description title="Command" text={command.title} />
-      {historiesLoaded
+      {isReady
         ? params.map((p) => {
-            const initialParam = initialParams?.[p.name];
+            const initialParam = !ignoreInitialParams ? initialParams?.[p.name] : undefined;
             const hasInitialParam = initialParam !== undefined && initialParam !== "";
+            const hasSavedParam =
+              p.persist !== false &&
+              savedParams !== undefined &&
+              Object.prototype.hasOwnProperty.call(savedParams, p.name) &&
+              typeof savedParams[p.name] === "string";
+            const savedParam = hasSavedParam ? savedParams[p.name] : undefined;
+            const fieldKey = `${p.name}-${resetNonce}`;
+
             if (p.type === "select" && p.options) {
+              const validInitial =
+                hasInitialParam && p.options.some((opt) => opt.value === initialParam) ? initialParam : undefined;
+              const validSaved =
+                savedParam !== undefined && p.options.some((opt) => opt.value === savedParam) ? savedParam : undefined;
               return (
                 <Form.Dropdown
-                  key={p.name}
+                  key={fieldKey}
                   id={p.name}
                   title={p.label}
-                  defaultValue={hasInitialParam ? initialParam : (p.defaultValue ?? p.options[0]?.value)}
+                  onChange={p.name === "direction" ? setDirection : undefined}
+                  defaultValue={validInitial ?? validSaved ?? p.defaultValue ?? p.options[0]?.value}
                 >
                   {p.options.map((opt) => (
                     <Form.Dropdown.Item key={opt.value} value={opt.value} title={opt.title} />
@@ -151,11 +208,18 @@ export function ParameterForm({
                 </Form.Dropdown>
               );
             }
+            if (p.persist === false && p.name === "secret") {
+              if (direction !== "encodeHS256") return null;
+              return <Form.PasswordField key={secretNonce} id={p.name} title={p.label} placeholder={p.placeholder} />;
+            }
             const recent = histories[p.name];
-            const initialValue = hasInitialParam ? initialParam : (p.defaultValue ?? (recent?.[0] || ""));
+            const usableSaved = savedParam !== undefined && (!p.required || savedParam !== "") ? savedParam : undefined;
+            const initialValue = hasInitialParam
+              ? initialParam
+              : (usableSaved ?? p.defaultValue ?? (recent?.[0] || ""));
             return (
               <Form.TextField
-                key={p.name}
+                key={fieldKey}
                 id={p.name}
                 title={p.label}
                 placeholder={p.placeholder ?? p.defaultValue}

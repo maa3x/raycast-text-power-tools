@@ -1,30 +1,80 @@
-import { Action, ActionPanel, Detail, Form, Grid, Icon, Keyboard, List, useNavigation } from "@raycast/api";
+import { suggestTools } from "../lib/suggestions";
+import { configureShortcut, pasteShortcut, viewShortcut } from "./shortcuts";
+import {
+  Action,
+  ActionPanel,
+  Detail,
+  Form,
+  Grid,
+  Icon,
+  Keyboard,
+  List,
+  Toast,
+  showToast,
+  useNavigation,
+} from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ALL_COMMANDS, getCommandsByCategories } from "../lib/commands";
-import { runDefinition } from "../lib/execute";
+import { ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { formatUnifiedDiff } from "../lib/diff";
 import { COMMAND_ICONS } from "../lib/icons";
-import { PipelineStep } from "../lib/pipelines";
+import { PipelineStep, savedStep, needsSigningKey } from "../lib/pipelines";
+import { buildCommandPreview, formatLineCharStats } from "../lib/preview";
+import { SavedCommandParamsMap, resolveEffectiveParams } from "../lib/stickyParams";
 import { getSafeFence } from "../lib/text";
-import { CATEGORY_LABELS, CommandCategoryId, CommandDefinition } from "../lib/types";
+import { CATEGORY_LABELS, CommandCategoryId, CommandDefinition, ExecutionResult } from "../lib/types";
 import { CommandUsageMap, rankRecentCommands } from "../lib/usage";
-import { ConvertCaseView } from "./ConvertCaseView";
-import { OptionListView } from "./OptionListView";
+import { SENSITIVE_HISTORY_SKIP_IDS } from "../lib/outputHistory";
 import { ParameterForm } from "./ParameterForm";
-import { RegexTesterView } from "./RegexTesterView";
+import { RecentOutputsView } from "./RecentOutputsView";
 import { ResultView } from "./ResultView";
-import { TextSlotsView } from "./TextSlotsView";
-import { deliverResult, executeCommandDefinition, readInputAndClipboard } from "./executor";
+import { SavePipelineForm } from "./SavePipelineForm";
+import { ResolvedInputSource, deliverResult, executeCommandDefinition, readInputAndClipboard } from "./executor";
 import { getBrowserLayout, getGridColumns, getTransformSettings } from "./settings";
-import { clearCommandUsage, getCommandUsage, getFavoriteCommands, toggleFavoriteCommand } from "./storage";
+import {
+  clearCommandUsage,
+  getPrivateIds,
+  togglePrivateId,
+  getAllSavedCommandParams,
+  getCommandUsage,
+  getFavoriteCommands,
+  toggleFavoriteCommand,
+} from "./storage";
 
 type InputSource = "selection" | "clipboard" | "custom";
 
-const MAX_PREVIEW_INPUT_CHARS = 2000;
+export interface CommandBrowserCustomViews {
+  renderOptionList?: (props: {
+    command: CommandDefinition;
+    initialInput: string;
+    clipboardText: string;
+    chainSteps: PipelineStep[];
+    onExecuted: (params?: Record<string, string>) => void;
+    onUseAsInput: (text: string, params?: Record<string, string>) => void;
+  }) => ReactElement;
+  renderConvertCase?: (props: {
+    command: CommandDefinition;
+    initialInput: string;
+    chainSteps: PipelineStep[];
+    onExecuted: (params?: Record<string, string>) => void;
+    onUseAsInput: (text: string) => void;
+  }) => ReactElement;
+  renderRegexTester?: (props: {
+    chainSteps: PipelineStep[];
+    command: CommandDefinition;
+    initialInput: string;
+    onExecuted: () => void;
+    onUseAsInput: (text: string, params: Record<string, string>) => void;
+  }) => ReactElement;
+  renderTextSlots?: (props: { initialInput: string }) => ReactElement;
+}
 
 interface CommandBrowserProps {
-  categories?: CommandCategoryId[];
+  commands: CommandDefinition[];
+  isAllCommandsView?: boolean;
   initialInput?: string;
+  initialChainSteps?: PipelineStep[];
+  initialChainInput?: string;
+  customViews?: CommandBrowserCustomViews;
 }
 
 function getCategoryIcon(category: CommandCategoryId): Icon {
@@ -70,54 +120,46 @@ function getPrimarySelectOptionCount(cmd: CommandDefinition): number {
   return primary?.options?.length ?? 0;
 }
 
-function buildPreviewMarkdown(cmd: CommandDefinition, effectiveInput: string, clipboardText: string): string {
-  const hasParams = (cmd.parameters?.length ?? 0) > 0;
-  const isInputTruncated = effectiveInput.length > MAX_PREVIEW_INPUT_CHARS;
-  const truncatedInput = isInputTruncated ? effectiveInput.slice(0, MAX_PREVIEW_INPUT_CHARS) : effectiveInput;
-  const inputPreview = effectiveInput.length > 400 ? `${effectiveInput.slice(0, 400)}…` : effectiveInput;
-
-  const lines = [
-    `### ${cmd.title}`,
-    `\`${cmd.id}\``,
-    hasParams
-      ? `**Parameters:** ${cmd.parameters!.map((p) => `\`${p.label}\``).join(", ")}`
-      : "**Parameters:** None (runs immediately)",
-  ];
-
-  if (cmd.kind === "transform" && !hasParams) {
-    try {
-      const res = runDefinition(cmd, {
-        input: truncatedInput,
-        clipboard: clipboardText,
-        params: {},
-        settings: getTransformSettings(),
-      });
-      const outPreview = res.output.length > 600 ? `${res.output.slice(0, 600)}…` : res.output;
-      const truncationNote = isInputTruncated ? ` _(previewed first ${MAX_PREVIEW_INPUT_CHARS} chars)_` : "";
-      const fence = getSafeFence(outPreview);
-      lines.push(`**Preview Output:**${truncationNote}\n${fence}text\n${outPreview || "(empty)"}\n${fence}`);
-    } catch (err) {
-      lines.push(`**Preview Error:** ${err instanceof Error ? err.message : String(err)}`);
-    }
-  } else if (cmd.kind === "transform") {
-    const fence = getSafeFence(inputPreview);
-    lines.push(`**Current Input:**\n${fence}text\n${inputPreview || "(empty)"}\n${fence}`);
+function formatChainTrail(
+  steps: readonly PipelineStep[],
+  commandsById: ReadonlyMap<string, CommandDefinition>,
+): string {
+  const titleOf = (step: PipelineStep) => commandsById.get(step.commandId)?.title ?? step.commandId;
+  if (steps.length <= 2) {
+    return steps.map(titleOf).join(" → ");
   }
-
-  return lines.filter(Boolean).join("\n\n");
+  return `${titleOf(steps[0])} → … → ${titleOf(steps[steps.length - 1])}`;
 }
 
-export function CommandBrowser({ categories, initialInput }: CommandBrowserProps) {
+export function CommandBrowser({
+  commands,
+  isAllCommandsView = false,
+  initialInput,
+  initialChainSteps,
+  initialChainInput,
+  customViews,
+}: CommandBrowserProps) {
   const { push, pop } = useNavigation();
   const hasInitialInput = initialInput !== undefined;
+  const hasInitialChain = Boolean(initialChainSteps && initialChainSteps.length > 0);
   const [source, setSource] = useState<InputSource>(hasInitialInput ? "custom" : "selection");
+  const [resolvedSource, setResolvedSource] = useState<ResolvedInputSource>(hasInitialInput ? "selection" : "empty");
   const [inputText, setInputText] = useState<string>(initialInput ?? "");
   const [clipboardText, setClipboardText] = useState<string>("");
   const [customText, setCustomText] = useState<string>(initialInput ?? "");
   const [isLoading, setIsLoading] = useState<boolean>(!hasInitialInput);
   const [usage, setUsage] = useState<CommandUsageMap>({});
   const [favorites, setFavorites] = useState<string[]>([]);
-  const [chainSteps, setChainSteps] = useState<PipelineStep[]>([]);
+  const [savedParamsMap, setSavedParamsMap] = useState<SavedCommandParamsMap>({});
+  const [chainSteps, setChainSteps] = useState<PipelineStep[]>(() =>
+    hasInitialChain ? (initialChainSteps ?? []).map(savedStep) : [],
+  );
+  const [chainOriginInput, setChainOriginInput] = useState<string | null>(() =>
+    hasInitialChain && initialChainInput !== undefined ? initialChainInput : null,
+  );
+  const [chainUndoStack, setChainUndoStack] = useState<string[]>(() =>
+    hasInitialChain && initialChainInput !== undefined ? [initialChainInput] : [],
+  );
   const [showListPreview, setShowListPreview] = useState<boolean>(false);
   const [selectedListId, setSelectedListId] = useState<string | null>(null);
 
@@ -125,29 +167,29 @@ export function CommandBrowser({ categories, initialInput }: CommandBrowserProps
   const gridColumns = getGridColumns();
 
   const lastExecutedStepRef = useRef<PipelineStep | null>(null);
-  const isAllCommandsView = !categories || categories.length === 0;
+  const commandsById = useMemo(() => new Map(commands.map((cmd) => [cmd.id, cmd])), [commands]);
 
-  const commands = useMemo(
-    () => (categories && categories.length > 0 ? getCommandsByCategories(categories) : ALL_COMMANDS),
-    [categories],
-  );
-
+  const [privateIds, setPrivateIds] = useState<string[]>([]);
+  useEffect(() => {
+    void getPrivateIds()
+      .then(setPrivateIds)
+      .catch((error) => showFailureToast(error, { title: "Cannot load privacy settings" }));
+  }, []);
   const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
 
   const favoriteCommands = useMemo(() => {
     if (!isAllCommandsView || favorites.length === 0) {
       return [];
     }
-    const byId = new Map(commands.map((cmd) => [cmd.id, cmd]));
     const pinned: CommandDefinition[] = [];
     for (const id of favorites) {
-      const cmd = byId.get(id);
+      const cmd = commandsById.get(id);
       if (cmd) {
         pinned.push(cmd);
       }
     }
     return pinned;
-  }, [isAllCommandsView, commands, favorites]);
+  }, [isAllCommandsView, commandsById, favorites]);
 
   const recentCommands = useMemo(
     () => (isAllCommandsView ? rankRecentCommands(commands, usage) : []),
@@ -170,12 +212,21 @@ export function CommandBrowser({ categories, initialInput }: CommandBrowserProps
     }
   }, []);
 
+  const refreshSavedParams = useCallback(async () => {
+    try {
+      setSavedParamsMap(await getAllSavedCommandParams());
+    } catch {
+      // Non-fatal
+    }
+  }, []);
+
   useEffect(() => {
     void refreshFavorites();
+    void refreshSavedParams();
     if (isAllCommandsView) {
       void refreshUsage();
     }
-  }, [isAllCommandsView, refreshFavorites, refreshUsage]);
+  }, [isAllCommandsView, refreshFavorites, refreshSavedParams, refreshUsage]);
 
   const handleToggleFavorite = useCallback(async (commandId: string) => {
     try {
@@ -203,13 +254,18 @@ export function CommandBrowser({ categories, initialInput }: CommandBrowserProps
     const seq = ++refreshSeqRef.current;
     setIsLoading(true);
     try {
-      const { input, clipboard } = await readInputAndClipboard({
+      const {
+        input,
+        clipboard,
+        resolvedSource: nextResolved,
+      } = await readInputAndClipboard({
         readSelection: nextSource === "selection",
       });
       if (seq !== refreshSeqRef.current) {
         return;
       }
       setClipboardText(clipboard);
+      setResolvedSource(nextResolved);
 
       if (nextSource === "custom") {
         setInputText(customTextRef.current);
@@ -234,9 +290,51 @@ export function CommandBrowser({ categories, initialInput }: CommandBrowserProps
 
   const effectiveInput = source === "custom" ? customText : inputText;
 
+  const [query, setQuery] = useState("");
+  const searching = query.trim().length > 0;
+  const suggestions = useMemo(
+    () =>
+      isAllCommandsView && !searching && !isLoading
+        ? suggestTools(effectiveInput, favoriteSet).flatMap((id) => commandsById.get(id) ?? [])
+        : [],
+    [commandsById, isAllCommandsView, searching, isLoading, effectiveInput, favoriteSet],
+  );
+  const inputSourceLabel =
+    source === "custom"
+      ? "Custom"
+      : source === "clipboard"
+        ? "Clipboard"
+        : resolvedSource === "selection"
+          ? "Selection"
+          : resolvedSource === "clipboard"
+            ? "Clipboard"
+            : "Empty";
+
+  const browserTitle = isAllCommandsView
+    ? "Text Power Tools"
+    : commands[0]
+      ? CATEGORY_LABELS[commands[0].category]
+      : "Text Power Tools";
+
+  const navigationTitle =
+    chainSteps.length > 0
+      ? `Chain (${chainSteps.length}): ${formatChainTrail(chainSteps, commandsById)} · ${formatLineCharStats(effectiveInput)}`
+      : `${browserTitle} · ${inputSourceLabel} (${formatLineCharStats(effectiveInput)})`;
+
+  function clearChainState() {
+    setChainSteps([]);
+    setChainUndoStack([]);
+    setChainOriginInput(null);
+    lastExecutedStepRef.current = null;
+  }
+
   function handleUseAsInput(text: string, step?: PipelineStep) {
     if (step) {
-      setChainSteps((prev) => [...prev, step]);
+      if (chainSteps.length === 0) {
+        setChainOriginInput(effectiveInput);
+      }
+      setChainUndoStack((prev) => [...prev, effectiveInput]);
+      setChainSteps((prev) => [...prev, savedStep(step)]);
     }
     setCustomText(text);
     setInputText(text);
@@ -244,21 +342,154 @@ export function CommandBrowser({ categories, initialInput }: CommandBrowserProps
   }
 
   function handleManualInputChange(text: string) {
-    setChainSteps([]);
-    lastExecutedStepRef.current = null;
+    clearChainState();
     setCustomText(text);
     setInputText(text);
     setSource("custom");
   }
 
-  async function runDirect(cmd: CommandDefinition, mode: "detail" | "paste" | "copy") {
+  async function handleUndoChainStep() {
+    if (chainSteps.length === 0) {
+      return;
+    }
+    const undone = chainSteps[chainSteps.length - 1];
+    const remaining = chainSteps.slice(0, -1);
+    const prevInput = chainUndoStack[chainUndoStack.length - 1];
+    setChainSteps(remaining);
+    setChainUndoStack((prev) => prev.slice(0, -1));
+    if (remaining.length === 0) {
+      setChainOriginInput(null);
+    }
+    if (prevInput !== undefined) {
+      setCustomText(prevInput);
+      setInputText(prevInput);
+      setSource("custom");
+    }
+    const stepTitle = commandsById.get(undone.commandId)?.title ?? undone.commandId;
+    await showToast({ style: Toast.Style.Success, title: `Undid: ${stepTitle}` });
+  }
+
+  async function handleResetChain() {
+    const origin = chainOriginInput;
+    clearChainState();
+    if (origin !== null) {
+      setCustomText(origin);
+      setInputText(origin);
+      setSource("custom");
+    } else {
+      await refreshInput(source);
+    }
+    await showToast({ style: Toast.Style.Success, title: "Chain reset" });
+  }
+
+  function openSaveChainForm() {
+    if (chainSteps.length < 2) {
+      return;
+    }
+    push(<SavePipelineForm chainSteps={chainSteps} stepTitleResolver={(id) => commandsById.get(id)?.title ?? id} />);
+  }
+
+  function openChainDiff() {
+    if (chainOriginInput === null) {
+      return;
+    }
+    const diff = formatUnifiedDiff(chainOriginInput, effectiveInput);
+    const fence = getSafeFence(diff.diff);
+    const trace = chainSteps
+      .map((step, idx) => `${idx + 1}. ${commandsById.get(step.commandId)?.title ?? step.commandId}`)
+      .join("\n");
+    const markdown = [
+      `### Chain Diff (${chainSteps.length} ${chainSteps.length === 1 ? "step" : "steps"})`,
+      diff.changed
+        ? `**Diff:** +${diff.added} / -${diff.removed} lines\n\n${fence}diff\n${diff.diff}\n${fence}`
+        : "No changes — current text matches original input.",
+      `**Steps:**\n${trace}`,
+    ].join("\n\n");
+
+    const synthetic: CommandDefinition = {
+      id: "textPowerTools.chain",
+      title: `Chain (${chainSteps.length} steps)`,
+      category: "Format",
+      kind: "transform",
+      execute: () => ({ output: effectiveInput }),
+    };
+
+    push(
+      <Detail
+        navigationTitle="Chain Diff vs Original"
+        markdown={markdown}
+        actions={
+          <ActionPanel>
+            <Action
+              title="Paste Current Output"
+              icon={Icon.Document}
+              onAction={() => void deliverResult(synthetic, { output: effectiveInput }, "paste", { useHUD: true })}
+            />
+            <Action
+              title="Copy Current Output"
+              icon={Icon.Clipboard}
+              shortcut={Keyboard.Shortcut.Common.Copy}
+              onAction={() => void deliverResult(synthetic, { output: effectiveInput }, "copy", { useHUD: true })}
+            />
+            {chainSteps.length >= 2 ? (
+              <Action
+                title="Save Chain as Pipeline"
+                icon={Icon.SaveDocument}
+                shortcut={Keyboard.Shortcut.Common.Save}
+                onAction={openSaveChainForm}
+              />
+            ) : null}
+            {chainUndoStack.length > 0 ? (
+              <Action
+                title="Undo Last Chain Step"
+                icon={Icon.Undo}
+                shortcut={{
+                  macOS: { modifiers: ["cmd", "shift"], key: "z" },
+                  Windows: { modifiers: ["ctrl", "shift"], key: "z" },
+                }}
+                onAction={() => {
+                  void handleUndoChainStep();
+                  pop();
+                }}
+              />
+            ) : null}
+          </ActionPanel>
+        }
+      />,
+    );
+  }
+
+  function openRecentOutputs() {
+    push(
+      <RecentOutputsView
+        onUseAsInput={(text) => {
+          handleManualInputChange(text);
+          pop();
+        }}
+      />,
+    );
+  }
+
+  function afterCommandExecuted() {
+    void refreshSavedParams();
+    if (isAllCommandsView) {
+      void refreshUsage();
+    }
+  }
+
+  async function runWithParams(
+    cmd: CommandDefinition,
+    params: Record<string, string>,
+    mode: "detail" | "paste" | "copy",
+    preview?: ExecutionResult,
+  ) {
     try {
-      const res = await executeCommandDefinition(cmd, {}, effectiveInput, clipboardText);
-      const step: PipelineStep = { commandId: cmd.id, params: {} };
+      if (isLoading) return;
+      if (cmd.kind === "transform" && !effectiveInput) return openCustomInputEditor();
+      const res = await executeCommandDefinition(cmd, params, effectiveInput, clipboardText, { chainSteps, preview });
+      const step = savedStep({ commandId: cmd.id, params });
       lastExecutedStepRef.current = step;
-      if (isAllCommandsView) {
-        void refreshUsage();
-      }
+      afterCommandExecuted();
       if (res.sideEffectOnly) {
         await deliverResult(cmd, res, "copy", { useHUD: false });
         return;
@@ -316,12 +547,13 @@ export function CommandBrowser({ categories, initialInput }: CommandBrowserProps
         command={cmd}
         navigationTitle={cmd.title}
         initialInput={effectiveInput}
+        chainSteps={chainSteps}
         onExecute={async (params, override) => {
-          lastExecutedStepRef.current = { commandId: cmd.id, params: { ...params } };
-          const res = await executeCommandDefinition(cmd, params, override ?? effectiveInput, clipboardText);
-          if (isAllCommandsView) {
-            void refreshUsage();
-          }
+          lastExecutedStepRef.current = savedStep({ commandId: cmd.id, params });
+          const res = await executeCommandDefinition(cmd, params, override ?? effectiveInput, clipboardText, {
+            chainSteps,
+          });
+          afterCommandExecuted();
           return res;
         }}
         onUseAsInput={(text) => {
@@ -338,23 +570,21 @@ export function CommandBrowser({ categories, initialInput }: CommandBrowserProps
   }
 
   function openOptionList(cmd: CommandDefinition) {
-    if (!isOptionListCommand(cmd)) {
+    if (!isOptionListCommand(cmd) || !customViews?.renderOptionList) {
       openParameterForm(cmd);
       return;
     }
     push(
-      <OptionListView
-        command={cmd}
-        initialInput={effectiveInput}
-        clipboardText={clipboardText}
-        chainSteps={chainSteps}
-        onExecuted={(params) => {
-          lastExecutedStepRef.current = { commandId: cmd.id, params: params ? { ...params } : {} };
-          if (isAllCommandsView) {
-            void refreshUsage();
-          }
-        }}
-        onUseAsInput={(text, params) => {
+      customViews.renderOptionList({
+        command: cmd,
+        initialInput: effectiveInput,
+        clipboardText,
+        chainSteps,
+        onExecuted: (params) => {
+          lastExecutedStepRef.current = savedStep({ commandId: cmd.id, params: params ?? {} });
+          afterCommandExecuted();
+        },
+        onUseAsInput: (text, params) => {
           const step: PipelineStep = {
             commandId: cmd.id,
             params: params
@@ -365,58 +595,95 @@ export function CommandBrowser({ categories, initialInput }: CommandBrowserProps
           };
           handleUseAsInput(text, step);
           pop();
-        }}
-      />,
+        },
+      }),
     );
   }
 
   function openConvertCaseView(cmd: CommandDefinition) {
+    if (!customViews?.renderConvertCase) {
+      openParameterForm(cmd);
+      return;
+    }
     push(
-      <ConvertCaseView
-        command={cmd}
-        initialInput={effectiveInput}
-        chainSteps={chainSteps}
-        onExecuted={(params) => {
-          lastExecutedStepRef.current = { commandId: cmd.id, params: params ? { ...params } : {} };
-          if (isAllCommandsView) {
-            void refreshUsage();
-          }
-        }}
-        onUseAsInput={(text) => {
+      customViews.renderConvertCase({
+        command: cmd,
+        initialInput: effectiveInput,
+        chainSteps,
+        onExecuted: (params) => {
+          lastExecutedStepRef.current = savedStep({ commandId: cmd.id, params: params ?? {} });
+          afterCommandExecuted();
+        },
+        onUseAsInput: (text) => {
           const step =
             lastExecutedStepRef.current?.commandId === cmd.id
               ? { ...lastExecutedStepRef.current, params: { ...lastExecutedStepRef.current.params } }
               : { commandId: cmd.id, params: {} };
           handleUseAsInput(text, step);
           pop();
-        }}
-      />,
+        },
+      }),
     );
   }
 
   function openTextSlotsView() {
-    push(<TextSlotsView initialInput={effectiveInput} />);
+    if (!customViews?.renderTextSlots) {
+      return;
+    }
+    push(customViews.renderTextSlots({ initialInput: effectiveInput }));
   }
 
   function openRegexTesterView(cmd: CommandDefinition) {
+    if (!customViews?.renderRegexTester) {
+      openParameterForm(cmd);
+      return;
+    }
     push(
-      <RegexTesterView
-        command={cmd}
-        initialInput={effectiveInput}
-        onExecuted={() => {
-          if (isAllCommandsView) {
-            void refreshUsage();
-          }
-        }}
-        onUseAsInput={(text) => {
-          handleUseAsInput(text);
+      customViews.renderRegexTester({
+        chainSteps,
+        command: cmd,
+        initialInput: effectiveInput,
+        onExecuted: () => {
+          afterCommandExecuted();
+        },
+        onUseAsInput: (text, params) => {
+          handleUseAsInput(text, { commandId: cmd.id, params });
           pop();
-        }}
-      />,
+        },
+      }),
     );
   }
 
-  function renderCommandActions(cmd: CommandDefinition, isListMode: boolean) {
+  function getPreviewForCommand(cmd: CommandDefinition) {
+    return buildCommandPreview({
+      command: cmd,
+      input: effectiveInput,
+      clipboard: clipboardText,
+      inputSourceLabel,
+      savedParams: savedParamsMap[cmd.id],
+      settings: getTransformSettings(),
+    });
+  }
+
+  const selectedCommand = selectedListId ? commandsById.get(selectedListId.split(":").pop() ?? "") : undefined;
+  const currentPreview = useMemo(() => {
+    if (!selectedCommand || !showListPreview || isLoading) return;
+    return buildCommandPreview({
+      command: selectedCommand,
+      input: effectiveInput,
+      clipboard: clipboardText,
+      inputSourceLabel,
+      savedParams: savedParamsMap[selectedCommand.id],
+      settings: getTransformSettings(),
+    });
+  }, [selectedCommand, showListPreview, isLoading, effectiveInput, clipboardText, inputSourceLabel, savedParamsMap]);
+
+  function renderCommandActions(
+    cmd: CommandDefinition,
+    isListMode: boolean,
+    preview?: ReturnType<typeof buildCommandPreview>,
+    insidePreview = false,
+  ) {
     const hasParams = (cmd.parameters?.length ?? 0) > 0;
     const useOptionList = isOptionListCommand(cmd);
     const useConvertCaseView = cmd.customView === "convertCase";
@@ -424,6 +691,15 @@ export function CommandBrowser({ categories, initialInput }: CommandBrowserProps
     const useRegexTesterView = cmd.customView === "regexTester";
     const isFavorite = favoriteSet.has(cmd.id);
     const optionListActionTitle = cmd.id === "textPowerTools.changeCase" ? "Select Target Case" : "Choose Option";
+    const canOfferQuickRun =
+      hasParams && (cmd.kind === "transform" || cmd.kind === "generate") && !useTextSlotsView && !useRegexTesterView;
+    const quickResolved = canOfferQuickRun ? resolveEffectiveParams(cmd, savedParamsMap[cmd.id]) : null;
+    const hasQuickRun =
+      !isLoading &&
+      quickResolved !== null &&
+      quickResolved.missingRequired.length === 0 &&
+      !needsSigningKey({ commandId: cmd.id, params: quickResolved.params }) &&
+      (cmd.kind === "generate" || effectiveInput !== "");
 
     return (
       <ActionPanel>
@@ -434,124 +710,226 @@ export function CommandBrowser({ categories, initialInput }: CommandBrowserProps
         ) : useConvertCaseView ? (
           <>
             <Action title="Open Case Converter" icon={Icon.List} onAction={() => openConvertCaseView(cmd)} />
-            <Action title="Configure in Form" icon={Icon.Gear} onAction={() => openParameterForm(cmd)} />
+            <Action
+              title="Configure in Form"
+              shortcut={configureShortcut}
+              icon={Icon.Gear}
+              onAction={() => openParameterForm(cmd)}
+            />
           </>
         ) : useOptionList ? (
           <>
             <Action title={optionListActionTitle} icon={Icon.List} onAction={() => openOptionList(cmd)} />
-            <Action title="Configure in Form" icon={Icon.Gear} onAction={() => openParameterForm(cmd)} />
+            <Action
+              title="Configure in Form"
+              shortcut={configureShortcut}
+              icon={Icon.Gear}
+              onAction={() => openParameterForm(cmd)}
+            />
           </>
+        ) : cmd.kind === "clearHistory" ? (
+          <Action
+            title="Clear Filter and Extract History"
+            icon={Icon.Trash}
+            style={Action.Style.Destructive}
+            onAction={() => void runWithParams(cmd, {}, "paste")}
+          />
         ) : hasParams ? (
-          <Action title="Configure & Run" icon={Icon.Play} onAction={() => openParameterForm(cmd)} />
+          <Action
+            title="Configure & Run"
+            shortcut={configureShortcut}
+            icon={Icon.Play}
+            onAction={() => openParameterForm(cmd)}
+          />
+        ) : !effectiveInput && cmd.kind === "transform" ? (
+          <Action title="Enter Input" icon={Icon.Pencil} onAction={openCustomInputEditor} />
         ) : (
           <>
-            <Action title="Paste Result" icon={Icon.Document} onAction={() => void runDirect(cmd, "paste")} />
-            <Action title="View Result" icon={Icon.Eye} onAction={() => void runDirect(cmd, "detail")} />
+            <Action
+              title="Paste Result"
+              shortcut={pasteShortcut}
+              icon={Icon.Document}
+              onAction={() => void runWithParams(cmd, {}, "paste", preview?.result)}
+            />
+            <Action
+              title="View Full Result"
+              shortcut={viewShortcut}
+              icon={Icon.Eye}
+              onAction={() => void runWithParams(cmd, {}, "detail", preview?.result)}
+            />
             <Action
               title="Copy Result to Clipboard"
               icon={Icon.Clipboard}
               shortcut={Keyboard.Shortcut.Common.Copy}
-              onAction={() => void runDirect(cmd, "copy")}
+              onAction={() => void runWithParams(cmd, {}, "copy", preview?.result)}
             />
           </>
         )}
-        <Action
-          title={isFavorite ? "Unpin from Favorites" : "Pin to Favorites"}
-          icon={isFavorite ? Icon.StarDisabled : Icon.Star}
-          shortcut={{
-            macOS: { modifiers: ["cmd", "shift"], key: "f" },
-            Windows: { modifiers: ["ctrl", "shift"], key: "f" },
-          }}
-          onAction={() => void handleToggleFavorite(cmd.id)}
-        />
-        <Action
-          title={isListMode ? (showListPreview ? "Hide Preview" : "Show Preview") : "Preview Command"}
-          icon={Icon.Sidebar}
-          shortcut={{
-            macOS: { modifiers: ["cmd", "shift"], key: "p" },
-            Windows: { modifiers: ["ctrl", "shift"], key: "p" },
-          }}
-          onAction={() => (isListMode ? setShowListPreview((prev) => !prev) : openPreview(cmd))}
-        />
-        <Action
-          title="Edit Custom Input"
-          icon={Icon.Pencil}
-          shortcut={Keyboard.Shortcut.Common.Edit}
-          onAction={openCustomInputEditor}
-        />
-        <Action
-          title="Refresh Input"
-          icon={Icon.ArrowClockwise}
-          shortcut={Keyboard.Shortcut.Common.Refresh}
-          onAction={() => {
-            setChainSteps([]);
-            lastExecutedStepRef.current = null;
-            if (source === "custom") {
-              setSource("selection");
-            } else {
-              void refreshInput(source);
-            }
-          }}
-        />
-        {recentCommands.length > 0 ? (
+        {hasQuickRun && quickResolved ? (
+          <>
+            <Action
+              title="View Full Result"
+              shortcut={viewShortcut}
+              icon={Icon.Eye}
+              onAction={() => void runWithParams(cmd, quickResolved.params, "detail", preview?.result)}
+            />
+            {quickResolved.params.target !== "copy" && !preview?.result?.copyOnly ? (
+              <Action
+                title="Quick Paste (Last/Default Params)"
+                icon={Icon.Bolt}
+                shortcut={pasteShortcut}
+                onAction={() => void runWithParams(cmd, quickResolved.params, "paste", preview?.result)}
+              />
+            ) : null}
+            <Action
+              title="Quick Copy (Last/Default Params)"
+              icon={Icon.Clipboard}
+              shortcut={Keyboard.Shortcut.Common.Copy}
+              onAction={() => void runWithParams(cmd, quickResolved.params, "copy", preview?.result)}
+            />
+          </>
+        ) : null}
+        {chainSteps.length > 0 ? (
+          <ActionPanel.Section title="Chain">
+            {chainUndoStack.length > 0 ? (
+              <Action
+                title="Undo Last Chain Step"
+                icon={Icon.Undo}
+                shortcut={{
+                  macOS: { modifiers: ["cmd", "shift"], key: "z" },
+                  Windows: { modifiers: ["ctrl", "shift"], key: "z" },
+                }}
+                onAction={() => void handleUndoChainStep()}
+              />
+            ) : null}
+            {chainOriginInput !== null ? (
+              <Action
+                title="Compare with Original Input"
+                icon={Icon.Switch}
+                shortcut={{
+                  macOS: { modifiers: ["cmd"], key: "d" },
+                  Windows: { modifiers: ["ctrl"], key: "d" },
+                }}
+                onAction={openChainDiff}
+              />
+            ) : null}
+            {chainSteps.length >= 2 ? (
+              <Action
+                title="Save Chain as Pipeline"
+                icon={Icon.SaveDocument}
+                shortcut={Keyboard.Shortcut.Common.Save}
+                onAction={openSaveChainForm}
+              />
+            ) : null}
+            <Action
+              title="Reset Chain"
+              icon={Icon.XMarkCircle}
+              style={Action.Style.Destructive}
+              onAction={() => void handleResetChain()}
+            />
+          </ActionPanel.Section>
+        ) : null}
+        <ActionPanel.Section title="Tools & History">
+          {SENSITIVE_HISTORY_SKIP_IDS.has(cmd.id) ? (
+            <Action
+              title="Always Excluded from History"
+              icon={Icon.Lock}
+              onAction={() => showToast({ style: Toast.Style.Success, title: "This command is always private" })}
+            />
+          ) : (
+            <Action
+              title={privateIds.includes(cmd.id) ? "Allow in Output History" : "Exclude from Output History"}
+              icon={privateIds.includes(cmd.id) ? Icon.LockUnlocked : Icon.Lock}
+              onAction={async () => {
+                try {
+                  const ids = await togglePrivateId(cmd.id);
+                  setPrivateIds(ids);
+                  await showToast({
+                    style: Toast.Style.Success,
+                    title: ids.includes(cmd.id) ? "Excluded from output history" : "Allowed in output history",
+                  });
+                } catch (error) {
+                  await showFailureToast(error, { title: "Cannot change privacy settings" });
+                }
+              }}
+            />
+          )}
           <Action
-            title="Clear Recently Used"
-            icon={Icon.Trash}
-            style={Action.Style.Destructive}
-            onAction={async () => {
-              await clearCommandUsage();
-              setUsage({});
+            title={isFavorite ? "Unpin from Favorites" : "Pin to Favorites"}
+            icon={isFavorite ? Icon.StarDisabled : Icon.Star}
+            shortcut={{
+              macOS: { modifiers: ["cmd", "shift"], key: "f" },
+              Windows: { modifiers: ["ctrl", "shift"], key: "f" },
+            }}
+            onAction={() => void handleToggleFavorite(cmd.id)}
+          />
+          {!insidePreview ? (
+            <Action
+              title={isListMode ? (showListPreview ? "Hide Preview" : "Show Preview") : "Preview Command"}
+              icon={Icon.Sidebar}
+              shortcut={{
+                macOS: { modifiers: ["cmd", "shift"], key: "p" },
+                Windows: { modifiers: ["ctrl", "shift"], key: "p" },
+              }}
+              onAction={() => (isListMode ? setShowListPreview((prev) => !prev) : openPreview(cmd))}
+            />
+          ) : null}
+          <Action
+            title="View Recent Outputs"
+            icon={Icon.Clock}
+            shortcut={{
+              macOS: { modifiers: ["cmd", "shift"], key: "h" },
+              Windows: { modifiers: ["ctrl", "shift"], key: "h" },
+            }}
+            onAction={openRecentOutputs}
+          />
+          <Action
+            title="Edit Custom Input"
+            icon={Icon.Pencil}
+            shortcut={Keyboard.Shortcut.Common.Edit}
+            onAction={openCustomInputEditor}
+          />
+          <Action
+            title="Refresh Input"
+            icon={Icon.ArrowClockwise}
+            shortcut={Keyboard.Shortcut.Common.Refresh}
+            onAction={() => {
+              clearChainState();
+              if (source === "custom") {
+                setSource("selection");
+              } else {
+                void refreshInput(source);
+              }
             }}
           />
-        ) : null}
-        <Action.CopyToClipboard title="Copy Command ID" content={cmd.id} shortcut={Keyboard.Shortcut.Common.CopyName} />
+          {recentCommands.length > 0 ? (
+            <Action
+              title="Clear Recently Used"
+              icon={Icon.Trash}
+              style={Action.Style.Destructive}
+              onAction={async () => {
+                await clearCommandUsage();
+                setUsage({});
+              }}
+            />
+          ) : null}
+          <Action.CopyToClipboard
+            title="Copy Command ID"
+            content={cmd.id}
+            shortcut={Keyboard.Shortcut.Common.CopyName}
+          />
+        </ActionPanel.Section>
       </ActionPanel>
     );
   }
 
   function openPreview(cmd: CommandDefinition) {
-    const hasParams = (cmd.parameters?.length ?? 0) > 0;
-    const useOptionList = isOptionListCommand(cmd);
-    const useConvertCaseView = cmd.customView === "convertCase";
-    const useTextSlotsView = cmd.customView === "textSlots";
-    const useRegexTesterView = cmd.customView === "regexTester";
-    const optionListActionTitle = cmd.id === "textPowerTools.changeCase" ? "Select Target Case" : "Choose Option";
+    const preview = getPreviewForCommand(cmd);
     push(
       <Detail
         navigationTitle={cmd.title}
-        markdown={buildPreviewMarkdown(cmd, effectiveInput, clipboardText)}
-        actions={
-          <ActionPanel>
-            {useTextSlotsView ? (
-              <Action title="Open Text Slots Manager" icon={Icon.Tray} onAction={openTextSlotsView} />
-            ) : useRegexTesterView ? (
-              <Action title="Open Regex Tester" icon={Icon.MagnifyingGlass} onAction={() => openRegexTesterView(cmd)} />
-            ) : useConvertCaseView ? (
-              <>
-                <Action title="Open Case Converter" icon={Icon.List} onAction={() => openConvertCaseView(cmd)} />
-                <Action title="Configure in Form" icon={Icon.Gear} onAction={() => openParameterForm(cmd)} />
-              </>
-            ) : useOptionList ? (
-              <>
-                <Action title={optionListActionTitle} icon={Icon.List} onAction={() => openOptionList(cmd)} />
-                <Action title="Configure in Form" icon={Icon.Gear} onAction={() => openParameterForm(cmd)} />
-              </>
-            ) : hasParams ? (
-              <Action title="Configure & Run" icon={Icon.Play} onAction={() => openParameterForm(cmd)} />
-            ) : (
-              <>
-                <Action title="Paste Result" icon={Icon.Document} onAction={() => void runDirect(cmd, "paste")} />
-                <Action title="View Result" icon={Icon.Eye} onAction={() => void runDirect(cmd, "detail")} />
-                <Action
-                  title="Copy Result to Clipboard"
-                  icon={Icon.Clipboard}
-                  shortcut={Keyboard.Shortcut.Common.Copy}
-                  onAction={() => void runDirect(cmd, "copy")}
-                />
-              </>
-            )}
-          </ActionPanel>
-        }
+        markdown={preview.markdown}
+        actions={renderCommandActions(cmd, false, preview, true)}
       />,
     );
   }
@@ -581,7 +959,13 @@ export function CommandBrowser({ categories, initialInput }: CommandBrowserProps
               : cmd.kind === "generate"
                 ? "Insert"
                 : "Instant";
-    const subtitle = isFavorite && !keyPrefix.startsWith("fav:") ? `★ ${baseSubtitle}` : baseSubtitle;
+    const subtitle = [
+      SENSITIVE_HISTORY_SKIP_IDS.has(cmd.id) || privateIds.includes(cmd.id) ? "🔒" : "",
+      isFavorite && !keyPrefix.startsWith("fav:") ? "★" : "",
+      baseSubtitle,
+    ]
+      .filter(Boolean)
+      .join(" ");
     return { hasParams, useOptionList, useConvertCaseView, useTextSlotsView, useRegexTesterView, subtitle };
   }
 
@@ -620,6 +1004,7 @@ export function CommandBrowser({ categories, initialInput }: CommandBrowserProps
   function renderListItem(cmd: CommandDefinition, keyPrefix = "") {
     const { subtitle } = getItemMeta(cmd, keyPrefix);
     const itemId = `${keyPrefix}${cmd.id}`;
+    const preview = selectedListId === itemId ? currentPreview : undefined;
     return (
       <List.Item
         key={itemId}
@@ -628,29 +1013,36 @@ export function CommandBrowser({ categories, initialInput }: CommandBrowserProps
         title={cmd.title}
         subtitle={showListPreview ? undefined : subtitle}
         keywords={[...(cmd.keywords ?? []), cmd.title, cmd.id, CATEGORY_LABELS[cmd.category]]}
-        accessories={showListPreview ? undefined : [{ text: subtitle }]}
-        detail={
-          showListPreview && selectedListId === itemId ? (
-            <List.Item.Detail markdown={buildPreviewMarkdown(cmd, effectiveInput, clipboardText)} />
-          ) : undefined
-        }
-        actions={renderCommandActions(cmd, true)}
+        detail={preview ? <List.Item.Detail markdown={preview.markdown} /> : undefined}
+        actions={renderCommandActions(cmd, true, preview)}
       />
     );
   }
 
   const onInputSourceChange = (val: string) => {
-    setChainSteps([]);
-    lastExecutedStepRef.current = null;
+    clearChainState();
     setSource(val as InputSource);
   };
 
+  const sections = [
+    ...(!searching
+      ? [
+          { key: "fav:", title: "Pinned Favorites", items: favoriteCommands },
+          { key: "suggest:", title: "Suggested for Input", items: suggestions },
+          { key: "recent:", title: "Recently Used", items: recentCommands },
+        ]
+      : []),
+    ...grouped.map(([id, items]) => ({ key: "", title: CATEGORY_LABELS[id], items })),
+  ].filter((section) => section.items.length);
   if (browserLayout === "list") {
     return (
       <List
+        navigationTitle={navigationTitle}
         isLoading={isLoading}
         isShowingDetail={showListPreview}
         onSelectionChange={(id) => setSelectedListId(id ?? null)}
+        filtering={true}
+        onSearchTextChange={setQuery}
         searchBarPlaceholder={`Search ${commands.length} commands...`}
         searchBarAccessory={
           <List.Dropdown tooltip="Input Source" value={source} onChange={onInputSourceChange}>
@@ -664,19 +1056,13 @@ export function CommandBrowser({ categories, initialInput }: CommandBrowserProps
           </List.Dropdown>
         }
       >
-        {favoriteCommands.length > 0 ? (
-          <List.Section key="__fav__" title="Pinned Favorites" subtitle={`${favoriteCommands.length}`}>
-            {favoriteCommands.map((cmd) => renderListItem(cmd, "fav:"))}
-          </List.Section>
-        ) : null}
-        {recentCommands.length > 0 ? (
-          <List.Section key="__recent__" title="Recently Used" subtitle={`${recentCommands.length}`}>
-            {recentCommands.map((cmd) => renderListItem(cmd, "recent:"))}
-          </List.Section>
-        ) : null}
-        {grouped.map(([categoryId, cmds]) => (
-          <List.Section key={categoryId} title={CATEGORY_LABELS[categoryId]} subtitle={`${cmds.length}`}>
-            {cmds.map((cmd) => renderListItem(cmd))}
+        {sections.map((section) => (
+          <List.Section
+            key={section.key || section.title}
+            title={section.title}
+            subtitle={String(section.items.length)}
+          >
+            {section.items.map((cmd) => renderListItem(cmd, section.key))}
           </List.Section>
         ))}
       </List>
@@ -685,11 +1071,14 @@ export function CommandBrowser({ categories, initialInput }: CommandBrowserProps
 
   return (
     <Grid
+      navigationTitle={navigationTitle}
       columns={gridColumns}
       aspectRatio="1"
       fit={Grid.Fit.Contain}
       inset={Grid.Inset.Small}
       isLoading={isLoading}
+      filtering={true}
+      onSearchTextChange={setQuery}
       searchBarPlaceholder={`Search ${commands.length} commands...`}
       searchBarAccessory={
         <Grid.Dropdown tooltip="Input Source" value={source} onChange={onInputSourceChange}>
@@ -699,19 +1088,9 @@ export function CommandBrowser({ categories, initialInput }: CommandBrowserProps
         </Grid.Dropdown>
       }
     >
-      {favoriteCommands.length > 0 ? (
-        <Grid.Section key="__fav__" title="Pinned Favorites" subtitle={`${favoriteCommands.length}`}>
-          {favoriteCommands.map((cmd) => renderGridItem(cmd, "fav:"))}
-        </Grid.Section>
-      ) : null}
-      {recentCommands.length > 0 ? (
-        <Grid.Section key="__recent__" title="Recently Used" subtitle={`${recentCommands.length}`}>
-          {recentCommands.map((cmd) => renderGridItem(cmd, "recent:"))}
-        </Grid.Section>
-      ) : null}
-      {grouped.map(([categoryId, cmds]) => (
-        <Grid.Section key={categoryId} title={CATEGORY_LABELS[categoryId]} subtitle={`${cmds.length}`}>
-          {cmds.map((cmd) => renderGridItem(cmd))}
+      {sections.map((section) => (
+        <Grid.Section key={section.key || section.title} title={section.title} subtitle={String(section.items.length)}>
+          {section.items.map((cmd) => renderGridItem(cmd, section.key))}
         </Grid.Section>
       ))}
     </Grid>

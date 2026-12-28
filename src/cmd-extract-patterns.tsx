@@ -1,7 +1,7 @@
 import { LaunchProps } from "@raycast/api";
-import { DirectCommand } from "./components/DirectCommand";
-import { extractPatternsCommand } from "./lib/registry/extract";
+import { DirectOptionListCommand } from "./components/DirectOptionListCommand";
+import { extractPatternsCommand } from "./lib/registry/extract/extractPatterns";
 
 export default function Command(props: LaunchProps<{ arguments: Arguments.CmdExtractPatterns }>) {
-  return <DirectCommand command={extractPatternsCommand} inlineArguments={props.arguments} />;
+  return <DirectOptionListCommand command={extractPatternsCommand} inlineArguments={props.arguments} />;
 }

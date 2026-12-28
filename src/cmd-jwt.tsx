@@ -1,7 +1,7 @@
 import { LaunchProps } from "@raycast/api";
-import { DirectCommand } from "./components/DirectCommand";
-import { jwtCommand } from "./lib/registry/encode";
+import { DirectOptionListCommand } from "./components/DirectOptionListCommand";
+import { jwtCommand } from "./lib/registry/encode/jwt";
 
 export default function Command(props: LaunchProps<{ arguments: Arguments.CmdJwt }>) {
-  return <DirectCommand command={jwtCommand} inlineArguments={props.arguments} />;
+  return <DirectOptionListCommand command={jwtCommand} inlineArguments={props.arguments} />;
 }

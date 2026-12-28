@@ -63,12 +63,28 @@ describe("registry metadata & faker isolation", () => {
     assert.doesNotMatch(genCore, /@faker-js\/faker|generateFaker/);
   });
 
-  it("uses only explicit locale subpath imports in generateFaker.ts", () => {
-    const genFaker = fs.readFileSync(path.join(__dirname, "../src/lib/transforms/generateFaker.ts"), "utf8");
-    assert.doesNotMatch(genFaker, /allFakers/);
-    assert.doesNotMatch(genFaker, /from\s+["']@faker-js\/faker["']/);
-    const matches = genFaker.match(/@faker-js\/faker\/locale\/[a-z]+/g) || [];
-    assert.deepEqual(matches.sort(), [
+  it("uses only explicit locale subpath imports in faker modules", () => {
+    const fakerDir = path.join(__dirname, "../src/lib/transforms/faker");
+    const files = fs
+      .readdirSync(fakerDir)
+      .filter((f) => f.endsWith(".ts"))
+      .sort();
+    const allMatches = new Set();
+
+    for (const file of files) {
+      const src = fs.readFileSync(path.join(fakerDir, file), "utf8");
+      assert.doesNotMatch(src, /allFakers/);
+      assert.doesNotMatch(src, /from\s+["']@faker-js\/faker["']/);
+      const matches = src.match(/@faker-js\/faker\/locale\/[a-z]+/g) || [];
+      for (const m of matches) {
+        allMatches.add(m);
+      }
+      if (file !== "person.ts") {
+        assert.deepEqual(matches, ["@faker-js/faker/locale/en"], `${file} should only import English Faker locale`);
+      }
+    }
+
+    assert.deepEqual([...allMatches].sort(), [
       "@faker-js/faker/locale/de",
       "@faker-js/faker/locale/en",
       "@faker-js/faker/locale/es",
@@ -208,10 +224,7 @@ describe("insertSequenceCommand and insertDateTimeCommand", () => {
       exec(insertSequenceCommand, { params: { sequence: "natoPhonetic", count: "2" } }).output,
       "Alfa\nBravo",
     );
-    assert.equal(
-      exec(insertSequenceCommand, { params: { sequence: "lowercaseGreek", count: "3" } }).output,
-      "α\nβ\nγ",
-    );
+    assert.equal(exec(insertSequenceCommand, { params: { sequence: "lowercaseGreek", count: "3" } }).output, "α\nβ\nγ");
     assert.equal(
       exec(insertSequenceCommand, { params: { sequence: "monthsShortEn", count: "3" } }).output,
       "Jan\nFeb\nMar",
@@ -324,7 +337,10 @@ describe("Faker commands", () => {
           params: { field, gender: "any", count: "2", locale },
         }).output.split("\n");
         assert.equal(out.length, 2, `${locale}/${field} count`);
-        assert.ok(out.every((line) => line.trim().length > 0), `${locale}/${field} non-empty`);
+        assert.ok(
+          out.every((line) => line.trim().length > 0),
+          `${locale}/${field} non-empty`,
+        );
       }
     }
     for (const gender of genders) {
@@ -351,7 +367,10 @@ describe("Faker commands", () => {
     for (const field of fields) {
       const lines = exec(generateFakeLocationCommand, { params: { field, count: "3" } }).output.split("\n");
       assert.equal(lines.length, 3, field);
-      assert.ok(lines.every((l) => l.trim().length > 0), field);
+      assert.ok(
+        lines.every((l) => l.trim().length > 0),
+        field,
+      );
     }
 
     const coordFields = [
@@ -377,13 +396,19 @@ describe("Faker commands", () => {
     for (const field of ["ipv4", "ipv6", "domain", "email", "username", "filepath", "url"]) {
       const lines = exec(generateFakeInternetCommand, { params: { field, count: "3" } }).output.split("\n");
       assert.equal(lines.length, 3, field);
-      assert.ok(lines.every((l) => l.trim().length > 0), field);
+      assert.ok(
+        lines.every((l) => l.trim().length > 0),
+        field,
+      );
     }
     assert.match(
       exec(generateFakeInternetCommand, { params: { field: "ipv4", count: "1" } }).output,
       /^(?:\d{1,3}\.){3}\d{1,3}$/,
     );
-    assert.match(exec(generateFakeInternetCommand, { params: { field: "email", count: "1" } }).output, /^[^@\s]+@[^@\s]+\.[^@\s]+$/);
+    assert.match(
+      exec(generateFakeInternetCommand, { params: { field: "email", count: "1" } }).output,
+      /^[^@\s]+@[^@\s]+\.[^@\s]+$/,
+    );
     assert.match(exec(generateFakeInternetCommand, { params: { field: "url", count: "1" } }).output, /^https?:\/\//);
   });
 
@@ -403,7 +428,10 @@ describe("Faker commands", () => {
     for (const field of ["timezone", "weekdayShort", "weekdayLong", "monthShort", "monthLong"]) {
       const lines = exec(generateFakeDateTimeCommand, { params: { field, count: "3" } }).output.split("\n");
       assert.equal(lines.length, 3, field);
-      assert.ok(lines.every((l) => l.trim().length > 0), field);
+      assert.ok(
+        lines.every((l) => l.trim().length > 0),
+        field,
+      );
     }
     const calendars = exec(generateFakeDateTimeCommand, { params: { field: "calendar", count: "2" } }).output.split(
       "\n\n",
@@ -420,7 +448,10 @@ describe("Faker commands", () => {
     for (const field of ["color", "food", "animal", "word", "sentence"]) {
       const lines = exec(generateFakeThingsTextCommand, { params: { field, count: "3" } }).output.split("\n");
       assert.equal(lines.length, 3, field);
-      assert.ok(lines.every((l) => l.trim().length > 0), field);
+      assert.ok(
+        lines.every((l) => l.trim().length > 0),
+        field,
+      );
     }
     const paragraphs = exec(generateFakeThingsTextCommand, { params: { field: "paragraph", count: "2" } }).output.split(
       "\n\n",

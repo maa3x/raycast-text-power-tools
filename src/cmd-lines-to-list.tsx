@@ -1,7 +1,7 @@
 import { LaunchProps } from "@raycast/api";
-import { DirectCommand } from "./components/DirectCommand";
-import { linesToListCommand } from "./lib/registry/format";
+import { DirectOptionListCommand } from "./components/DirectOptionListCommand";
+import { linesToListCommand } from "./lib/registry/format/linesToList";
 
 export default function Command(props: LaunchProps<{ arguments: Arguments.CmdLinesToList }>) {
-  return <DirectCommand command={linesToListCommand} inlineArguments={props.arguments} />;
+  return <DirectOptionListCommand command={linesToListCommand} inlineArguments={props.arguments} />;
 }

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 const fs = require("fs");
 const path = require("path");
 
@@ -34,21 +35,75 @@ function isCommandDefinition(value) {
 
 function collectRegistryExports() {
   const map = new Map();
-  const files = fs
-    .readdirSync(REGISTRY_DIR)
-    .filter((f) => f.endsWith(".ts"))
-    .sort();
+  const entries = fs.readdirSync(REGISTRY_DIR, { withFileTypes: true });
 
-  for (const file of files) {
+  // Scan leaf modules inside subdirectories first so cmd-*.tsx always imports the smallest leaf module.
+  const subdirs = entries
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name)
+    .sort();
+  for (const subdir of subdirs) {
+    const subPath = path.join(REGISTRY_DIR, subdir);
+    const files = fs
+      .readdirSync(subPath)
+      .filter((f) => f.endsWith(".ts"))
+      .sort();
+    for (const file of files) {
+      const baseName = file.slice(0, -3);
+      const mod = require(path.join(subPath, file));
+      for (const [exportName, value] of Object.entries(mod)) {
+        if (isCommandDefinition(value) && !map.has(value.id)) {
+          map.set(value.id, { registryImportPath: `${subdir}/${baseName}`, exportName });
+        }
+      }
+    }
+  }
+
+  // Fallback to top-level single-command registry files (e.g. jsonYaml, prettify).
+  const topFiles = entries
+    .filter((e) => e.isFile() && e.name.endsWith(".ts"))
+    .map((e) => e.name)
+    .sort();
+  for (const file of topFiles) {
     const baseName = file.slice(0, -3);
     const mod = require(path.join(REGISTRY_DIR, file));
     for (const [exportName, value] of Object.entries(mod)) {
       if (isCommandDefinition(value) && !map.has(value.id)) {
-        map.set(value.id, { registryBaseName: baseName, exportName });
+        map.set(value.id, { registryImportPath: baseName, exportName });
       }
     }
   }
   return map;
+}
+
+function collectCategoryRegistryArrays() {
+  const topFiles = fs
+    .readdirSync(REGISTRY_DIR, { withFileTypes: true })
+    .filter((e) => e.isFile() && e.name.endsWith(".ts"))
+    .map((e) => e.name)
+    .sort();
+
+  const arrayEntries = [];
+  for (const file of topFiles) {
+    const baseName = file.slice(0, -3);
+    const mod = require(path.join(REGISTRY_DIR, file));
+    for (const [exportName, value] of Object.entries(mod)) {
+      if (Array.isArray(value) && value.length > 0 && value.every(isCommandDefinition)) {
+        const orderIdx = ALL_COMMANDS.findIndex((cmd) => cmd.id === value[0].id);
+        const categories = [...new Set(value.map((cmd) => cmd.category))];
+        arrayEntries.push({
+          registryBaseName: baseName,
+          exportName,
+          commands: value,
+          categories,
+          orderIdx: orderIdx === -1 ? Number.MAX_SAFE_INTEGER : orderIdx,
+        });
+      }
+    }
+  }
+
+  arrayEntries.sort((a, b) => a.orderIdx - b.orderIdx);
+  return arrayEntries;
 }
 
 function buildInlineArguments(def) {
@@ -77,21 +132,66 @@ function buildInlineArguments(def) {
   });
 }
 
+function buildCustomViewConfig(usedViews) {
+  const imports = [];
+  const entries = [];
+
+  if (usedViews.has("optionList")) {
+    imports.push('import { OptionListView } from "./components/OptionListView";');
+    entries.push("  renderOptionList: (props) => <OptionListView {...props} />,");
+  }
+  if (usedViews.has("convertCase")) {
+    imports.push('import { ConvertCaseView } from "./components/ConvertCaseView";');
+    entries.push("  renderConvertCase: (props) => <ConvertCaseView {...props} />,");
+  }
+  if (usedViews.has("regexTester")) {
+    imports.push('import { RegexTesterView } from "./components/RegexTesterView";');
+    entries.push("  renderRegexTester: (props) => <RegexTesterView {...props} />,");
+  }
+  if (usedViews.has("textSlots")) {
+    imports.push('import { TextSlotsView } from "./components/TextSlotsView";');
+    entries.push("  renderTextSlots: (props) => <TextSlotsView {...props} />,");
+  }
+
+  return { imports, entries };
+}
+
 function renderIndexWrapper() {
+  const { imports, entries } = buildCustomViewConfig(
+    new Set(["optionList", "convertCase", "regexTester", "textSlots"]),
+  );
   return `import { LaunchProps } from "@raycast/api";
-import { CommandBrowser } from "./components/CommandBrowser";
+import { CommandBrowser, CommandBrowserCustomViews } from "./components/CommandBrowser";
+${imports.join("\n")}
+import { ALL_COMMANDS } from "./lib/commands";
+import { PipelineStep } from "./lib/pipelines";
 
 interface IndexLaunchContext {
   initialInput?: string;
+  chainSteps?: PipelineStep[];
+  initialChainInput?: string;
 }
 
+const CUSTOM_VIEWS: CommandBrowserCustomViews = {
+${entries.join("\n")}
+};
+
 export default function Command(props: LaunchProps<{ launchContext?: IndexLaunchContext }>) {
-  return <CommandBrowser initialInput={props.launchContext?.initialInput} />;
+  return (
+    <CommandBrowser
+      commands={ALL_COMMANDS}
+      isAllCommandsView
+      initialInput={props.launchContext?.initialInput}
+      initialChainSteps={props.launchContext?.chainSteps}
+      initialChainInput={props.launchContext?.initialChainInput}
+      customViews={CUSTOM_VIEWS}
+    />
+  );
 }
 `;
 }
 
-function renderBrowserWrapper(browserName, categories) {
+function renderBrowserWrapper(browserName, categories, categoryRegistries) {
   if (browserName === "text-slots") {
     return `import { TextSlotsView } from "./components/TextSlotsView";
 
@@ -100,18 +200,52 @@ export default function Command() {
 }
 `;
   }
-  const cats = categories.map((c) => JSON.stringify(c)).join(", ");
-  return `import { CommandBrowser } from "./components/CommandBrowser";
 
+  const allowed = new Set(categories);
+  const matchingRegs = categoryRegistries.filter((entry) => entry.categories.some((c) => allowed.has(c)));
+  if (matchingRegs.length === 0) {
+    throw new Error(`No registry arrays found for browser ${browserName} (${categories.join(", ")})`);
+  }
+
+  const matchingCommands = matchingRegs.flatMap((entry) => entry.commands.filter((cmd) => allowed.has(cmd.category)));
+  const usedViews = new Set(matchingCommands.map((cmd) => cmd.customView).filter(Boolean));
+  const { imports: viewImports, entries: viewEntries } = buildCustomViewConfig(usedViews);
+
+  const hasCustomViews = viewEntries.length > 0;
+  const browserImport = hasCustomViews
+    ? 'import { CommandBrowser, CommandBrowserCustomViews } from "./components/CommandBrowser";'
+    : 'import { CommandBrowser } from "./components/CommandBrowser";';
+
+  const regImports = matchingRegs.map(
+    (entry) => `import { ${entry.exportName} } from "./lib/registry/${entry.registryBaseName}";`,
+  );
+
+  const commandsConst = matchingRegs.length === 1 ? matchingRegs[0].exportName : `COMMANDS`;
+
+  const commandsDecl =
+    matchingRegs.length === 1
+      ? ""
+      : `\nconst COMMANDS = [${matchingRegs.map((e) => `...${e.exportName}`).join(", ")}];\n`;
+
+  const customViewsDecl = hasCustomViews
+    ? `\nconst CUSTOM_VIEWS: CommandBrowserCustomViews = {\n${viewEntries.join("\n")}\n};\n`
+    : "";
+
+  const jsx = hasCustomViews
+    ? `<CommandBrowser commands={${commandsConst}} customViews={CUSTOM_VIEWS} />`
+    : `<CommandBrowser commands={${commandsConst}} />`;
+
+  return `${[browserImport, ...viewImports, ...regImports].join("\n")}
+${commandsDecl}${customViewsDecl}
 export default function Command() {
-  return <CommandBrowser categories={[${cats}]} />;
+  return ${jsx};
 }
 `;
 }
 
-function renderNoViewWrapper(registryBaseName, exportName) {
+function renderNoViewWrapper(registryImportPath, exportName) {
   return `import { runNoViewCommand } from "./components/executor";
-import { ${exportName} } from "./lib/registry/${registryBaseName}";
+import { ${exportName} } from "./lib/registry/${registryImportPath}";
 
 export default async function Command() {
   await runNoViewCommand(${exportName});
@@ -119,9 +253,9 @@ export default async function Command() {
 `;
 }
 
-function renderConvertCaseWrapper(registryBaseName, exportName) {
+function renderConvertCaseWrapper(registryImportPath, exportName) {
   return `import { ConvertCaseView } from "./components/ConvertCaseView";
-import { ${exportName} } from "./lib/registry/${registryBaseName}";
+import { ${exportName} } from "./lib/registry/${registryImportPath}";
 
 export default function Command() {
   return <ConvertCaseView command={${exportName}} />;
@@ -129,9 +263,9 @@ export default function Command() {
 `;
 }
 
-function renderRegexTesterWrapper(registryBaseName, exportName) {
+function renderRegexTesterWrapper(registryImportPath, exportName) {
   return `import { RegexTesterView } from "./components/RegexTesterView";
-import { ${exportName} } from "./lib/registry/${registryBaseName}";
+import { ${exportName} } from "./lib/registry/${registryImportPath}";
 
 export default function Command() {
   return <RegexTesterView command={${exportName}} />;
@@ -139,10 +273,10 @@ export default function Command() {
 `;
 }
 
-function renderTextSlotsDirectWrapper(registryBaseName, exportName, cliName, hasInlineArgs) {
+function renderTextSlotsDirectWrapper(registryImportPath, exportName, cliName, hasInlineArgs) {
   if (!hasInlineArgs) {
     return `import { TextSlotsDirectCommand } from "./components/TextSlotsView";
-import { ${exportName} } from "./lib/registry/${registryBaseName}";
+import { ${exportName} } from "./lib/registry/${registryImportPath}";
 
 export default function Command() {
   return <TextSlotsDirectCommand command={${exportName}} />;
@@ -152,7 +286,7 @@ export default function Command() {
   const typeName = toPascalCase(cliName);
   return `import { LaunchProps } from "@raycast/api";
 import { TextSlotsDirectCommand } from "./components/TextSlotsView";
-import { ${exportName} } from "./lib/registry/${registryBaseName}";
+import { ${exportName} } from "./lib/registry/${registryImportPath}";
 
 export default function Command(props: LaunchProps<{ arguments: Arguments.${typeName} }>) {
   return <TextSlotsDirectCommand command={${exportName}} inlineArguments={props.arguments} />;
@@ -160,23 +294,24 @@ export default function Command(props: LaunchProps<{ arguments: Arguments.${type
 `;
 }
 
-function renderViewWrapper(registryBaseName, exportName, cliName, hasInlineArgs) {
+function renderViewWrapper(registryImportPath, exportName, cliName, hasInlineArgs, useOptionList) {
+  const componentName = useOptionList ? "DirectOptionListCommand" : "DirectCommand";
   if (!hasInlineArgs) {
-    return `import { DirectCommand } from "./components/DirectCommand";
-import { ${exportName} } from "./lib/registry/${registryBaseName}";
+    return `import { ${componentName} } from "./components/${componentName}";
+import { ${exportName} } from "./lib/registry/${registryImportPath}";
 
 export default function Command() {
-  return <DirectCommand command={${exportName}} />;
+  return <${componentName} command={${exportName}} />;
 }
 `;
   }
   const typeName = toPascalCase(cliName);
   return `import { LaunchProps } from "@raycast/api";
-import { DirectCommand } from "./components/DirectCommand";
-import { ${exportName} } from "./lib/registry/${registryBaseName}";
+import { ${componentName} } from "./components/${componentName}";
+import { ${exportName} } from "./lib/registry/${registryImportPath}";
 
 export default function Command(props: LaunchProps<{ arguments: Arguments.${typeName} }>) {
-  return <DirectCommand command={${exportName}} inlineArguments={props.arguments} />;
+  return <${componentName} command={${exportName}} inlineArguments={props.arguments} />;
 }
 `;
 }
@@ -195,8 +330,9 @@ function assertIconPairExists(relIcon, context) {
 
 function main() {
   const exportMap = collectRegistryExports();
+  const categoryRegistries = collectCategoryRegistryArrays();
   const seenCliNames = new Set();
-  const keepRootFiles = new Set(["index.tsx", "pipelines.tsx"]);
+  const keepRootFiles = new Set(["index.tsx", "pipelines.tsx", "recent-outputs.tsx"]);
   const manifestCommands = [];
 
   manifestCommands.push({
@@ -218,10 +354,19 @@ function main() {
     icon: pipelinesIcon,
   });
 
-  const indexPath = path.join(SRC_DIR, "index.tsx");
-  if (!fs.existsSync(indexPath)) {
-    fs.writeFileSync(indexPath, renderIndexWrapper(), "utf8");
-  }
+  const recentOutputsIcon = "icons/recent-outputs.png";
+  assertIconPairExists(recentOutputsIcon, "recent-outputs");
+  manifestCommands.push({
+    name: "recent-outputs",
+    title: "Recent Outputs",
+    subtitle: "Text Power Tools",
+    description: "Browse, copy, paste, diff, restore, and chain your recent transform and pipeline outputs.",
+    mode: "view",
+    icon: recentOutputsIcon,
+    keywords: ["history", "recent", "outputs", "undo", "clipboard", "restore"],
+  });
+
+  fs.writeFileSync(path.join(SRC_DIR, "index.tsx"), renderIndexWrapper(), "utf8");
 
   for (const browser of BROWSER_SPECS) {
     assertIconPairExists(browser.icon, `browser ${browser.name}`);
@@ -235,17 +380,23 @@ function main() {
     });
     const fileName = `${browser.name}.tsx`;
     keepRootFiles.add(fileName);
-    fs.writeFileSync(path.join(SRC_DIR, fileName), renderBrowserWrapper(browser.name, browser.categories), "utf8");
+    fs.writeFileSync(
+      path.join(SRC_DIR, fileName),
+      renderBrowserWrapper(browser.name, browser.categories, categoryRegistries),
+      "utf8",
+    );
   }
 
   for (const def of ALL_COMMANDS) {
     const exportInfo = exportMap.get(def.id);
     if (!exportInfo) {
-      throw new Error(`Command ${def.id} has no direct named export in src/lib/registry/*.ts`);
+      throw new Error(`Command ${def.id} has no direct named export in src/lib/registry/`);
     }
 
     if (typeof def.cliName !== "string" || !def.cliName.startsWith("cmd-")) {
-      throw new Error(`Command ${def.id} is missing a valid cliName starting with "cmd-" (got: ${String(def.cliName)})`);
+      throw new Error(
+        `Command ${def.id} is missing a valid cliName starting with "cmd-" (got: ${String(def.cliName)})`,
+      );
     }
     if (seenCliNames.has(def.cliName)) {
       throw new Error(`Duplicate cliName "${def.cliName}" on command ${def.id}`);
@@ -259,7 +410,7 @@ function main() {
     assertIconPairExists(icon, def.id);
 
     const params = def.parameters ?? [];
-    const isNoView = params.length === 0 && !def.customView;
+    const isNoView = def.instant || (params.length === 0 && !def.customView);
     const inlineArgs = isNoView ? [] : buildInlineArguments(def);
     const entry = {
       name: def.cliName,
@@ -286,19 +437,25 @@ function main() {
     const fileName = `${def.cliName}.tsx`;
     keepRootFiles.add(fileName);
     const content = isNoView
-      ? renderNoViewWrapper(exportInfo.registryBaseName, exportInfo.exportName)
+      ? renderNoViewWrapper(exportInfo.registryImportPath, exportInfo.exportName)
       : def.customView === "convertCase"
-        ? renderConvertCaseWrapper(exportInfo.registryBaseName, exportInfo.exportName)
+        ? renderConvertCaseWrapper(exportInfo.registryImportPath, exportInfo.exportName)
         : def.customView === "regexTester"
-          ? renderRegexTesterWrapper(exportInfo.registryBaseName, exportInfo.exportName)
+          ? renderRegexTesterWrapper(exportInfo.registryImportPath, exportInfo.exportName)
           : def.customView === "textSlots"
             ? renderTextSlotsDirectWrapper(
-                exportInfo.registryBaseName,
+                exportInfo.registryImportPath,
                 exportInfo.exportName,
                 def.cliName,
                 inlineArgs.length > 0,
               )
-            : renderViewWrapper(exportInfo.registryBaseName, exportInfo.exportName, def.cliName, inlineArgs.length > 0);
+            : renderViewWrapper(
+                exportInfo.registryImportPath,
+                exportInfo.exportName,
+                def.cliName,
+                inlineArgs.length > 0,
+                def.customView === "optionList",
+              );
     fs.writeFileSync(path.join(SRC_DIR, fileName), content, "utf8");
   }
 

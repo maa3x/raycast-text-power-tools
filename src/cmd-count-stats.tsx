@@ -1,7 +1,7 @@
 import { LaunchProps } from "@raycast/api";
-import { DirectCommand } from "./components/DirectCommand";
-import { countStatsCommand } from "./lib/registry/count";
+import { DirectOptionListCommand } from "./components/DirectOptionListCommand";
+import { countStatsCommand } from "./lib/registry/count/countStats";
 
 export default function Command(props: LaunchProps<{ arguments: Arguments.CmdCountStats }>) {
-  return <DirectCommand command={countStatsCommand} inlineArguments={props.arguments} />;
+  return <DirectOptionListCommand command={countStatsCommand} inlineArguments={props.arguments} />;
 }

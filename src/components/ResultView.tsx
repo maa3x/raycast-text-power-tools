@@ -1,24 +1,14 @@
-import {
-  Action,
-  ActionPanel,
-  Clipboard,
-  Detail,
-  Form,
-  Icon,
-  Keyboard,
-  Toast,
-  showToast,
-  useNavigation,
-} from "@raycast/api";
+import { pasteShortcut } from "./shortcuts";
+import { Action, ActionPanel, Detail, Icon, Keyboard, Toast, showToast, useNavigation } from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
 import { useMemo, useState } from "react";
 import { formatUnifiedDiff } from "../lib/diff";
 import { PipelineStep } from "../lib/pipelines";
 import { getSafeFence } from "../lib/text";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
-import { deliverResult, showDeliveryHUD } from "./executor";
+import { SavePipelineForm } from "./SavePipelineForm";
+import { deliverResult } from "./executor";
 import { getDefaultResultViewMode } from "./settings";
-import { savePipeline } from "./storage";
 
 interface ResultViewProps {
   command: CommandDefinition;
@@ -205,7 +195,7 @@ function detectLanguage(command: CommandDefinition, output: string): HighlightLa
 }
 
 export function ResultView({ command, result, input, chainSteps, onUseAsInput, onChangeParameters }: ResultViewProps) {
-  const { push, pop } = useNavigation();
+  const { push } = useNavigation();
   const display = result.output;
   const detectedLanguage = useMemo(() => detectLanguage(command, display), [command, display]);
   const [selectedLanguage, setSelectedLanguage] = useState<HighlightLanguage | null>(null);
@@ -246,58 +236,7 @@ export function ResultView({ command, result, input, chainSteps, onUseAsInput, o
     if (!chainSteps || chainSteps.length < 2) {
       return;
     }
-    const defaultName = `Chain (${chainSteps.length} steps)`;
-    push(
-      <Form
-        navigationTitle="Save Chain as Pipeline"
-        actions={
-          <ActionPanel>
-            <Action.SubmitForm
-              title="Save Pipeline"
-              icon={Icon.SaveDocument}
-              onSubmit={async (values: { name: string; description: string }) => {
-                const name = (values.name ?? "").trim();
-                if (!name) {
-                  await showFailureToast("Pipeline name is required", { title: "Missing Name" });
-                  return;
-                }
-                try {
-                  await savePipeline({
-                    id: `custom.${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 6)}`,
-                    name,
-                    description: (values.description ?? "").trim() || undefined,
-                    builtIn: false,
-                    steps: chainSteps.map((step) => ({
-                      commandId: step.commandId,
-                      params: { ...step.params },
-                    })),
-                  });
-                  await showToast({
-                    style: Toast.Style.Success,
-                    title: "Pipeline saved",
-                    message: name,
-                  });
-                  pop();
-                } catch (err) {
-                  await showFailureToast(err, { title: "Failed to save pipeline" });
-                }
-              }}
-            />
-          </ActionPanel>
-        }
-      >
-        <Form.TextField id="name" title="Pipeline Name" placeholder="e.g. Clean & Format" defaultValue={defaultName} />
-        <Form.TextArea
-          id="description"
-          title="Description"
-          placeholder="Optional description of what this pipeline does..."
-        />
-        <Form.Description
-          title="Steps"
-          text={chainSteps.map((step, idx) => `${idx + 1}. ${step.commandId}`).join("\n")}
-        />
-      </Form>,
-    );
+    push(<SavePipelineForm chainSteps={chainSteps} />);
   }
 
   return (
@@ -320,6 +259,7 @@ export function ResultView({ command, result, input, chainSteps, onUseAsInput, o
           {result.copyOnly ? (
             <Action
               title="Copy Result to Clipboard"
+              shortcut={Keyboard.Shortcut.Common.Copy}
               icon={Icon.Clipboard}
               onAction={async () => {
                 try {
@@ -333,6 +273,7 @@ export function ResultView({ command, result, input, chainSteps, onUseAsInput, o
             <>
               <Action
                 title="Paste Result"
+                shortcut={pasteShortcut}
                 icon={Icon.Document}
                 onAction={async () => {
                   try {
@@ -409,8 +350,11 @@ export function ResultView({ command, result, input, chainSteps, onUseAsInput, o
               icon={Icon.Clipboard}
               onAction={async () => {
                 try {
-                  await Clipboard.copy(result.clipboardText ?? "");
-                  await showDeliveryHUD("Copied matched text to clipboard");
+                  await deliverResult(
+                    command,
+                    { ...result, copyOnly: true, message: "Copied matched text to clipboard" },
+                    "copy",
+                  );
                 } catch (err) {
                   await showFailureToast(err, { title: "Failed to copy matched text" });
                 }

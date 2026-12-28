@@ -41,16 +41,27 @@ describe("manifest and registry parity", () => {
 
       const src = fs.readFileSync(path.join(SRC_DIR, `${pc.name}.tsx`), "utf8");
       const defParams = def.parameters ?? [];
-      if (defParams.length === 0 && !def.customView) {
-        assert.equal(pc.mode, "no-view", `${pc.name} has zero params but mode is ${pc.mode}`);
+      const instant = ["reverseLines", "shuffleLines", "slugify", "reverseText"].includes(
+        id.replace("textPowerTools.", ""),
+      );
+      assert.equal(!!def.instant, instant, pc.name);
+      if (instant) assert.ok(defParams.every((p) => p.inline === false && !p.required));
+      if (instant || (defParams.length === 0 && !def.customView)) {
+        assert.equal(pc.mode, "no-view", `${pc.name} should run immediately but mode is ${pc.mode}`);
         assert.ok(src.includes("runNoViewCommand"), `${pc.name} is no-view but does not use runNoViewCommand`);
         assert.equal((pc.arguments ?? []).length, 0, `${pc.name} is no-view but declares arguments`);
       } else if (def.customView === "convertCase") {
         assert.equal(pc.mode, "view", `${pc.name} uses customView convertCase so mode must be view`);
-        assert.ok(src.includes("ConvertCaseView"), `${pc.name} uses customView convertCase but does not use ConvertCaseView`);
+        assert.ok(
+          src.includes("ConvertCaseView"),
+          `${pc.name} uses customView convertCase but does not use ConvertCaseView`,
+        );
       } else if (def.customView === "regexTester") {
         assert.equal(pc.mode, "view", `${pc.name} uses customView regexTester so mode must be view`);
-        assert.ok(src.includes("RegexTesterView"), `${pc.name} uses customView regexTester but does not use RegexTesterView`);
+        assert.ok(
+          src.includes("RegexTesterView"),
+          `${pc.name} uses customView regexTester but does not use RegexTesterView`,
+        );
       } else if (def.customView === "textSlots") {
         assert.equal(pc.mode, "view", `${pc.name} uses customView textSlots so mode must be view`);
         assert.ok(
@@ -59,10 +70,18 @@ describe("manifest and registry parity", () => {
         );
       } else if (def.customView === "optionList") {
         assert.equal(pc.mode, "view", `${pc.name} uses customView optionList so mode must be view`);
-        assert.ok(src.includes("DirectCommand"), `${pc.name} uses customView optionList but does not use DirectCommand`);
+        assert.ok(
+          src.includes("DirectOptionListCommand"),
+          `${pc.name} uses customView optionList but does not use DirectOptionListCommand`,
+        );
       } else {
         assert.equal(pc.mode, "view", `${pc.name} has params but mode is ${pc.mode}`);
         assert.ok(src.includes("DirectCommand"), `${pc.name} is view mode but does not use DirectCommand`);
+        assert.ok(
+          !src.includes("DirectOptionListCommand"),
+          `${pc.name} is form-only but imports DirectOptionListCommand`,
+        );
+        assert.ok(!src.includes("OptionListView"), `${pc.name} is form-only but imports OptionListView`);
       }
 
       // Direct registry import check: never import from ./lib/commands
@@ -156,8 +175,30 @@ describe("manifest and registry parity", () => {
         }
         continue;
       }
+      assert.ok(
+        /from\s+"\.\/lib\/registry\/[^"]+"/.test(txt),
+        `Browser ${browser.name}.tsx must import from ./lib/registry/...`,
+      );
+      assert.ok(!txt.includes("./lib/commands"), `Browser ${browser.name}.tsx must never import from ./lib/commands`);
+      assert.ok(!txt.includes("ALL_COMMANDS"), `Browser ${browser.name}.tsx must never import ALL_COMMANDS`);
+
+      const registryMatches = [
+        ...txt.matchAll(/import\s+\{\s*([A-Z0-9_]+)\s*\}\s+from\s+"(\.\/lib\/registry\/[^"]+)"/g),
+      ];
+      assert.ok(registryMatches.length > 0, `Browser ${browser.name}.tsx must import at least one registry array`);
+      const importedCmdIds = new Set();
+      for (const [, exportName, relPath] of registryMatches) {
+        const mod = require(path.join(SRC_DIR, `${relPath.slice(2)}.ts`));
+        const arr = mod[exportName];
+        assert.ok(Array.isArray(arr), `Export ${exportName} in ${relPath} must be an array`);
+        for (const cmd of arr) {
+          importedCmdIds.add(cmd.id);
+        }
+      }
       for (const cat of browser.categories) {
-        assert.ok(txt.includes(JSON.stringify(cat)), `Browser ${browser.name}.tsx missing category ${cat}`);
+        for (const cmd of ALL_COMMANDS.filter((c) => c.category === cat)) {
+          assert.ok(importedCmdIds.has(cmd.id), `Browser ${browser.name}.tsx missing command ${cmd.id}`);
+        }
         coveredCats.add(cat);
       }
     }
@@ -176,6 +217,22 @@ describe("manifest and registry parity", () => {
     assert.ok(
       fs.existsSync(path.join(ASSETS_ICONS_DIR, "pipelines@dark.png")),
       "Missing assets/icons/pipelines@dark.png",
+    );
+  });
+
+  it("includes the recent-outputs entry point and icon", () => {
+    const recentCmd = pkg.commands.find((c) => c.name === "recent-outputs");
+    assert.ok(recentCmd, "Missing recent-outputs command in package.json");
+    assert.equal(recentCmd.mode, "view", "recent-outputs command must be view mode");
+    assert.equal(recentCmd.icon, "icons/recent-outputs.png", "recent-outputs icon mismatch");
+    assert.ok(fs.existsSync(path.join(SRC_DIR, "recent-outputs.tsx")), "Missing src/recent-outputs.tsx");
+    assert.ok(
+      fs.existsSync(path.join(ASSETS_ICONS_DIR, "recent-outputs.png")),
+      "Missing assets/icons/recent-outputs.png",
+    );
+    assert.ok(
+      fs.existsSync(path.join(ASSETS_ICONS_DIR, "recent-outputs@dark.png")),
+      "Missing assets/icons/recent-outputs@dark.png",
     );
   });
 });

@@ -1,7 +1,7 @@
 import { LaunchProps } from "@raycast/api";
-import { DirectCommand } from "./components/DirectCommand";
-import { jsonTransformCommand } from "./lib/registry/convert";
+import { DirectOptionListCommand } from "./components/DirectOptionListCommand";
+import { jsonTransformCommand } from "./lib/registry/convert/jsonTransform";
 
 export default function Command(props: LaunchProps<{ arguments: Arguments.CmdJsonTransform }>) {
-  return <DirectCommand command={jsonTransformCommand} inlineArguments={props.arguments} />;
+  return <DirectOptionListCommand command={jsonTransformCommand} inlineArguments={props.arguments} />;
 }

@@ -1,7 +1,7 @@
 import { LaunchProps } from "@raycast/api";
-import { DirectCommand } from "./components/DirectCommand";
-import { escapeQuotesCommand } from "./lib/registry/encode";
+import { DirectOptionListCommand } from "./components/DirectOptionListCommand";
+import { escapeQuotesCommand } from "./lib/registry/encode/escapeQuotes";
 
 export default function Command(props: LaunchProps<{ arguments: Arguments.CmdEscapeQuotes }>) {
-  return <DirectCommand command={escapeQuotesCommand} inlineArguments={props.arguments} />;
+  return <DirectOptionListCommand command={escapeQuotesCommand} inlineArguments={props.arguments} />;
 }

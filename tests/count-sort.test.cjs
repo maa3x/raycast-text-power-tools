@@ -57,16 +57,14 @@ test("SORT_COMMANDS exports all commands with explicit cliName and category Sort
     shuffleLinesCommand,
   ]);
   assert.equal(sortJsonKeysCommand.lineBased, false);
-  assert.equal(reverseLinesCommand.parameters, undefined);
-  assert.equal(shuffleLinesCommand.parameters, undefined);
+  assert.equal(reverseLinesCommand.instant, true);
+  assert.equal(shuffleLinesCommand.instant, true);
   for (const cmd of SORT_COMMANDS) {
     assert.equal(cmd.category, "Sort");
     assert.match(cmd.cliName, /^cmd-/);
     assert.equal(typeof cmd.execute, "function");
   }
-  const sortMethods = sortLinesCommand.parameters
-    .find((p) => p.name === "method")
-    .options.map((o) => o.value);
+  const sortMethods = sortLinesCommand.parameters.find((p) => p.name === "method").options.map((o) => o.value);
   assert.ok(sortMethods.includes("alphabeticalInsensitive"));
   assert.ok(sortMethods.includes("natural"));
   assert.equal(sortMethods.length, 12);
@@ -141,8 +139,14 @@ test("countStats lineOccurrences and lineOccurrencesAdjacent match countOccurren
   });
 
   const mixed = "Apple\napple\nBANANA";
-  assert.equal(countStats(mixed, { mode: "lineOccurrences", sensitivity: "insensitive" }).output, "2\tApple\n1\tBANANA");
-  assert.equal(countStats(mixed, { mode: "lineOccurrences", sensitivity: "sensitive" }).output, "1\tApple\n1\tapple\n1\tBANANA");
+  assert.equal(
+    countStats(mixed, { mode: "lineOccurrences", sensitivity: "insensitive" }).output,
+    "2\tApple\n1\tBANANA",
+  );
+  assert.equal(
+    countStats(mixed, { mode: "lineOccurrences", sensitivity: "sensitive" }).output,
+    "1\tApple\n1\tapple\n1\tBANANA",
+  );
 });
 
 test("countStats duplicateLineCount returns only lines occurring > 1 time with total duplicate message", () => {
@@ -216,7 +220,10 @@ test("keepRandomLines keeps expected count/percentage and validates errors", () 
   const picked = keepRandomLines(input, 3, "integer").split("\n");
   assert.equal(picked.length, 3);
   const indices = picked.map((x) => Number(x));
-  assert.deepEqual(indices, [...indices].sort((a, b) => a - b));
+  assert.deepEqual(
+    indices,
+    [...indices].sort((a, b) => a - b),
+  );
 
   const pct = keepRandomLines(input, 50, "percentage").split("\n");
   assert.equal(pct.length, 5);
@@ -276,11 +283,11 @@ test("sortLines supports alphabeticalInsensitive and natural plus existing metho
 // ---------- sortLineWords ----------
 
 test("sortLineWords handles whitespace default, custom separator, methods, CRLF, and empty lines", () => {
-  assert.equal(sortLineWords("cherry  apple   banana\r\n\r\ndog cat", "alphabetical", "ascending"), "apple banana cherry\n\ncat dog");
   assert.equal(
-    sortLineWords("banana Apple cherry", "alphabeticalInsensitive", "ascending"),
-    "Apple banana cherry",
+    sortLineWords("cherry  apple   banana\r\n\r\ndog cat", "alphabetical", "ascending"),
+    "apple banana cherry\n\ncat dog",
   );
+  assert.equal(sortLineWords("banana Apple cherry", "alphabeticalInsensitive", "ascending"), "Apple banana cherry");
   assert.equal(sortLineWords("item10 item2 item1", "natural", "ascending"), "item1 item2 item10");
   assert.equal(sortLineWords("elephant cat doggy a", "length", "ascending"), "a cat doggy elephant");
   assert.equal(sortLineWords("elephant cat doggy a", "length", "descending"), "elephant doggy cat a");
@@ -291,9 +298,8 @@ test("sortLineWords handles whitespace default, custom separator, methods, CRLF,
   assert.equal(sortLineWords("   ", "alphabetical", "ascending"), "");
 
   assert.equal(
-    sortLineWordsCommand.execute(
-      makeCtx("v10, v2, v1", { method: "natural", direction: "ascending", separator: "," }),
-    ).output,
+    sortLineWordsCommand.execute(makeCtx("v10, v2, v1", { method: "natural", direction: "ascending", separator: "," }))
+      .output,
     "v1,v2,v10",
   );
 });
@@ -329,7 +335,10 @@ test("sortJsonKeys recursively sorts object keys, preserves array order, support
   assert.equal(asc4, '{\n    "a": 2,\n    "b": 1\n}');
 
   // Preserves primitives and handles __proto__ key safely
-  assert.equal(sortJsonKeys('{"b":1,"__proto__":{"z":1,"a":2}}', "ascending", "minify"), '{"__proto__":{"a":2,"z":1},"b":1}');
+  assert.equal(
+    sortJsonKeys('{"b":1,"__proto__":{"z":1,"a":2}}', "ascending", "minify"),
+    '{"__proto__":{"a":2,"z":1},"b":1}',
+  );
   assert.equal(sortJsonKeys("42", "ascending", "minify"), "42");
   assert.equal(sortJsonKeys("null", "ascending", "minify"), "null");
 
@@ -459,10 +468,7 @@ test("sortJsonKeys moves inline and trailing comments with keys and manages comm
 test("sortJsonKeys preserves open-line, inner, empty-container, and root comments", () => {
   // Open-line header comment stays on "{"
   const openLine = ["{ // header", '  "b": 1,', '  "a": 2', "}"].join("\n");
-  assert.equal(
-    sortJsonKeys(openLine, "ascending", "2"),
-    ["{ // header", '  "a": 2,', '  "b": 1', "}"].join("\n"),
-  );
+  assert.equal(sortJsonKeys(openLine, "ascending", "2"), ["{ // header", '  "a": 2,', '  "b": 1', "}"].join("\n"));
 
   // Inner comments before closing brace/bracket stay at bottom of container
   const innerComments = [
@@ -478,17 +484,7 @@ test("sortJsonKeys preserves open-line, inner, empty-container, and root comment
   ].join("\n");
   assert.equal(
     sortJsonKeys(innerComments, "ascending", "2"),
-    [
-      "{",
-      '  "a": 1,',
-      '  "b": [',
-      "    1,",
-      "    2",
-      "    // end array",
-      "  ]",
-      "  // end object",
-      "}",
-    ].join("\n"),
+    ["{", '  "a": 1,', '  "b": [', "    1,", "    2", "    // end array", "  ]", "  // end object", "}"].join("\n"),
   );
 
   // Empty containers with inner comments
@@ -571,33 +567,13 @@ test("sortJsonKeys preserves trailing commas per container", () => {
 });
 
 test("sortJsonKeys handles 4-space indent, multi-line block comments, colon comments, and CRLF", () => {
-  const multiline = [
-    "{",
-    "  /*",
-    "   * line 1",
-    "",
-    "   * line 2",
-    "   */",
-    '  "b": 1,',
-    '  "a": 2',
-    "}",
-  ].join("\r\n");
+  const multiline = ["{", "  /*", "   * line 1", "", "   * line 2", "   */", '  "b": 1,', '  "a": 2', "}"].join("\r\n");
 
   const out4 = sortJsonKeys(multiline, "ascending", "4");
   assert.ok(!out4.includes("\r"), "should normalize CRLF to LF");
   assert.equal(
     out4,
-    [
-      "{",
-      '    "a": 2,',
-      "    /*",
-      "     * line 1",
-      "",
-      "     * line 2",
-      "     */",
-      '    "b": 1',
-      "}",
-    ].join("\n"),
+    ["{", '    "a": 2,', "    /*", "     * line 1", "", "     * line 2", "     */", '    "b": 1', "}"].join("\n"),
   );
 
   // Idempotent on re-sort with same indent
@@ -640,15 +616,19 @@ test("sortJsonKeys sorts numeric keys, __proto__, and duplicate keys accurately"
     sortJsonKeys('{"10": 1, "2": 2, "1": 3, "a": 4,}', "ascending", "2"),
     ["{", '  "1": 3,', '  "10": 1,', '  "2": 2,', '  "a": 4,', "}"].join("\n"),
   );
-  assert.equal(
-    sortJsonKeys('{"10": 1, "2": 2, "1": 3, "a": 4}', "descending", "minify"),
-    '{"a":4,"2":2,"10":1,"1":3}',
-  );
+  assert.equal(sortJsonKeys('{"10": 1, "2": 2, "1": 3, "a": 4}', "descending", "minify"), '{"a":4,"2":2,"10":1,"1":3}');
 
   // __proto__ with comment
-  const protoInput = ["{", '  "b": 1,', "  // proto note", '  "__proto__": {', '    "z": 1,', '    "a": 2,', "  }", "}"].join(
-    "\n",
-  );
+  const protoInput = [
+    "{",
+    '  "b": 1,',
+    "  // proto note",
+    '  "__proto__": {',
+    '    "z": 1,',
+    '    "a": 2,',
+    "  }",
+    "}",
+  ].join("\n");
   assert.equal(
     sortJsonKeys(protoInput, "ascending", "2"),
     ["{", "  // proto note", '  "__proto__": {', '    "a": 2,', '    "z": 1,', "  },", '  "b": 1', "}"].join("\n"),

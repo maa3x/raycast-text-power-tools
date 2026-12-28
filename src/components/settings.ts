@@ -48,6 +48,11 @@ export function getDefaultResultViewMode(): ResultViewMode {
   return prefs.defaultResultViewMode === "diff" ? "diff" : "output";
 }
 
+export function getRecordOutputHistory(): boolean {
+  const prefs = getPreferenceValues<Preferences>();
+  return prefs.recordOutputHistory !== false;
+}
+
 export function getTransformSettings(): TransformSettings {
   const prefs = getPreferenceValues<Preferences>();
   const minWords = parseClampedPositiveInt(

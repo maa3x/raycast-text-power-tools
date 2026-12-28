@@ -1,7 +1,7 @@
 import { LaunchProps } from "@raycast/api";
-import { DirectCommand } from "./components/DirectCommand";
-import { toggleQuotesBracketsCommand } from "./lib/registry/format";
+import { DirectOptionListCommand } from "./components/DirectOptionListCommand";
+import { toggleQuotesBracketsCommand } from "./lib/registry/format/toggleQuotesBrackets";
 
 export default function Command(props: LaunchProps<{ arguments: Arguments.CmdToggleQuotesBrackets }>) {
-  return <DirectCommand command={toggleQuotesBracketsCommand} inlineArguments={props.arguments} />;
+  return <DirectOptionListCommand command={toggleQuotesBracketsCommand} inlineArguments={props.arguments} />;
 }

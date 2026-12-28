@@ -1,7 +1,7 @@
 import { LaunchProps } from "@raycast/api";
-import { DirectCommand } from "./components/DirectCommand";
-import { relativeTimeCommand } from "./lib/registry/convert";
+import { DirectOptionListCommand } from "./components/DirectOptionListCommand";
+import { relativeTimeCommand } from "./lib/registry/convert/relativeTime";
 
 export default function Command(props: LaunchProps<{ arguments: Arguments.CmdRelativeTime }>) {
-  return <DirectCommand command={relativeTimeCommand} inlineArguments={props.arguments} />;
+  return <DirectOptionListCommand command={relativeTimeCommand} inlineArguments={props.arguments} />;
 }

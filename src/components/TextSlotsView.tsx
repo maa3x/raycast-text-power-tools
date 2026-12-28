@@ -1,3 +1,4 @@
+import { pasteShortcut, viewShortcut } from "./shortcuts";
 import { Action, ActionPanel, Detail, Form, Icon, Keyboard, List, Toast, showToast, useNavigation } from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
 import { useCallback, useEffect, useState } from "react";
@@ -179,6 +180,7 @@ export function TextSlotsView({ initialInput }: TextSlotsViewProps) {
                     <>
                       <Action
                         title="Paste Slot"
+                        shortcut={pasteShortcut}
                         icon={Icon.Document}
                         onAction={() => void deliverSlot(slotId, "paste")}
                       />
@@ -191,10 +193,7 @@ export function TextSlotsView({ initialInput }: TextSlotsViewProps) {
                       <Action
                         title="View Full Slot"
                         icon={Icon.Eye}
-                        shortcut={{
-                          macOS: { modifiers: ["cmd"], key: "return" },
-                          Windows: { modifiers: ["ctrl"], key: "return" },
-                        }}
+                        shortcut={viewShortcut}
                         onAction={() => openViewSlot(slotId)}
                       />
                       <Action

@@ -1,7 +1,7 @@
 import { LaunchProps } from "@raycast/api";
-import { DirectCommand } from "./components/DirectCommand";
-import { sanitizeTextCommand } from "./lib/registry/sanitize";
+import { DirectOptionListCommand } from "./components/DirectOptionListCommand";
+import { sanitizeTextCommand } from "./lib/registry/sanitize/sanitizeText";
 
 export default function Command(props: LaunchProps<{ arguments: Arguments.CmdSanitizeText }>) {
-  return <DirectCommand command={sanitizeTextCommand} inlineArguments={props.arguments} />;
+  return <DirectOptionListCommand command={sanitizeTextCommand} inlineArguments={props.arguments} />;
 }

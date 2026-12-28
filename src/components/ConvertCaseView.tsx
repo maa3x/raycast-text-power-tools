@@ -1,3 +1,4 @@
+import { pasteShortcut, viewShortcut } from "./shortcuts";
 import {
   Action,
   ActionPanel,
@@ -6,7 +7,9 @@ import {
   Keyboard,
   LaunchType,
   List,
+  Toast,
   launchCommand,
+  showToast,
   useNavigation,
 } from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
@@ -14,11 +17,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { runDefinition } from "../lib/execute";
 import { PipelineStep } from "../lib/pipelines";
 import { getSafeFence } from "../lib/text";
-import { SELECTIVE_CASE_OPTIONS, SelectiveCaseType, detectSourceSelectiveCase } from "../lib/transforms/caseAndText";
+import {
+  convertCaseToCase,
+  SELECTIVE_CASE_OPTIONS,
+  SelectiveCaseType,
+  detectSourceSelectiveCase,
+} from "../lib/transforms/case/selectiveCase";
 import { CommandDefinition } from "../lib/types";
 import { ResultView } from "./ResultView";
 import { deliverResult, executeCommandDefinition, readInputAndClipboard } from "./executor";
 import { getTransformSettings } from "./settings";
+import { getSavedCommandParams, resetCommandParams } from "./storage";
 
 const MAX_PREVIEW_INPUT_CHARS = 2000;
 const MAX_SUBTITLE_CHARS = 60;
@@ -54,6 +63,8 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
     detectSourceSelectiveCase(initialInput ?? "", "snakeCase"),
   );
   const [showPreview, setShowPreview] = useState<boolean>(true);
+  const [selectedItemId, setSelectedItemId] = useState<string | undefined>(undefined);
+  const restoredSelectionRef = useRef<boolean>(false);
   const userChangedSourceRef = useRef<boolean>(false);
   const refreshSeqRef = useRef<number>(0);
 
@@ -94,16 +105,50 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
 
   const targetOptions = useMemo(() => SELECTIVE_CASE_OPTIONS.filter((opt) => opt.value !== fromCase), [fromCase]);
 
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const saved = await getSavedCommandParams(command.id);
+        if (cancelled || restoredSelectionRef.current || !saved?.toCase) {
+          return;
+        }
+        if (targetOptions.some((opt) => opt.value === saved.toCase)) {
+          restoredSelectionRef.current = true;
+          setSelectedItemId(saved.toCase);
+        }
+      } catch {
+        // Non-fatal
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [command.id, targetOptions]);
+
+  async function handleResetToDefaults() {
+    try {
+      await resetCommandParams(command.id);
+      userChangedSourceRef.current = false;
+      setFromCase(detectSourceSelectiveCase(inputText, "snakeCase"));
+      setSelectedItemId(undefined);
+      await showToast({ style: Toast.Style.Success, title: "Reset to defaults" });
+    } catch (err) {
+      await showFailureToast(err, { title: "Failed to reset parameters" });
+    }
+  }
+
   const previews = useMemo(() => {
     const map = new Map<SelectiveCaseType, TargetPreview>();
     const settings = getTransformSettings();
-    const isSample = inputText.trim() === "";
+    const isSample = inputText === "";
     const sampleText = `const ${fromOption.example} = 1;`;
     const baseInput = isSample ? sampleText : inputText;
     const isTruncated = baseInput.length > MAX_PREVIEW_INPUT_CHARS;
     const previewInput = isTruncated ? baseInput.slice(0, MAX_PREVIEW_INPUT_CHARS) : baseInput;
 
     for (const opt of targetOptions) {
+      if (isLoading || opt.value !== (selectedItemId ?? targetOptions[0]?.value)) continue;
       if (command.kind !== "transform" && command.kind !== "generate") {
         map.set(opt.value, {
           subtitle: "",
@@ -148,9 +193,13 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
       }
     }
     return map;
-  }, [command, fromCase, fromOption, targetOptions, inputText, clipboardText]);
+  }, [command, fromCase, fromOption, targetOptions, inputText, clipboardText, isLoading, selectedItemId]);
 
-  const handleUseAsInput = async (text: string, fromResultView: boolean): Promise<boolean> => {
+  const handleUseAsInput = async (
+    text: string,
+    fromResultView: boolean,
+    params: Record<string, string>,
+  ): Promise<boolean> => {
     if (onUseAsInput) {
       if (fromResultView) {
         pop();
@@ -162,7 +211,7 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
       await launchCommand({
         name: "index",
         type: LaunchType.UserInitiated,
-        context: { initialInput: text },
+        context: { initialInput: text, initialChainInput: inputText, chainSteps: [{ commandId: command.id, params }] },
       });
       return true;
     } catch (err) {
@@ -171,13 +220,30 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
     }
   };
 
-  async function runTarget(toCase: SelectiveCaseType, mode: "detail" | "paste" | "copy" | "useAsInput") {
-    const execParams = { fromCase, toCase };
+  function chooseOccurrences(toCase: SelectiveCaseType) {
+    const matches:{word:string;line:number}[]=[];
+    convertCaseToCase(inputText,fromCase,toCase,undefined,(word,line)=>matches.push({word,line}));
+    if(!matches.length) return void showToast({style:Toast.Style.Failure,title:"No matching identifiers"});
+    push(<Form navigationTitle="Choose Identifiers" actions={<ActionPanel>
+      <Action.SubmitForm title="Preview Selection" onSubmit={(values:{indices:string[]})=>{
+        if(!values.indices?.length) return void showToast({style:Toast.Style.Failure,title:"Choose at least one match"});
+        pop();
+        void runTarget(toCase,"detail",values.indices.join(","));
+      }} />
+    </ActionPanel>}>
+      <Form.TagPicker id="indices" title="Occurrences" placeholder="Choose by line and occurrence number">
+        {matches.map(({word,line},i)=><Form.TagPicker.Item key={i} value={String(i+1)} title={`#${i+1} · Line ${line} · ${word}`}/>)}
+      </Form.TagPicker>
+    </Form>);
+  }
+
+  async function runTarget(toCase: SelectiveCaseType, mode: "detail" | "paste" | "copy" | "useAsInput",occurrences="") {
+    const execParams = { fromCase, toCase, occurrences };
     try {
-      const res = await executeCommandDefinition(command, execParams, inputText, clipboardText);
+      const res = await executeCommandDefinition(command, execParams, inputText, clipboardText, { chainSteps });
       onExecuted?.(execParams);
       if (mode === "useAsInput") {
-        await handleUseAsInput(res.output, false);
+        await handleUseAsInput(res.output, false, execParams);
         return;
       }
       if (res.sideEffectOnly) {
@@ -194,7 +260,7 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
             result={res}
             input={inputText}
             chainSteps={nextChain}
-            onUseAsInput={(text) => handleUseAsInput(text, true)}
+            onUseAsInput={(text) => handleUseAsInput(text, true, execParams)}
           />,
         );
       }
@@ -238,6 +304,13 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
       navigationTitle={command.title}
       isLoading={isLoading}
       isShowingDetail={showPreview}
+      selectedItemId={selectedItemId}
+      onSelectionChange={(id) => {
+        if (id) {
+          restoredSelectionRef.current = true;
+          setSelectedItemId(id);
+        }
+      }}
       searchBarPlaceholder="Search target casing..."
       searchBarAccessory={
         <List.Dropdown
@@ -268,31 +341,40 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
             detail={showPreview ? <List.Item.Detail markdown={preview?.markdown ?? ""} /> : undefined}
             actions={
               <ActionPanel>
-                <Action title="Paste Result" icon={Icon.Document} onAction={() => void runTarget(opt.value, "paste")} />
-                <Action
-                  title="Copy Result to Clipboard"
-                  icon={Icon.Clipboard}
-                  shortcut={Keyboard.Shortcut.Common.Copy}
-                  onAction={() => void runTarget(opt.value, "copy")}
-                />
-                <Action
-                  title="View Full Result"
-                  icon={Icon.Eye}
-                  shortcut={{
-                    macOS: { modifiers: ["cmd"], key: "return" },
-                    Windows: { modifiers: ["ctrl"], key: "return" },
-                  }}
-                  onAction={() => void runTarget(opt.value, "detail")}
-                />
-                <Action
-                  title="Use Result as Input"
-                  icon={Icon.ArrowClockwise}
-                  shortcut={{
-                    macOS: { modifiers: ["cmd", "shift"], key: "u" },
-                    Windows: { modifiers: ["ctrl", "shift"], key: "u" },
-                  }}
-                  onAction={() => void runTarget(opt.value, "useAsInput")}
-                />
+                {!isLoading && inputText ? (
+                  <>
+                    <Action
+                      title="Paste Result"
+                      shortcut={pasteShortcut}
+                      icon={Icon.Document}
+                      onAction={() => void runTarget(opt.value, "paste")}
+                    />
+                    <Action
+                      title="Copy Result to Clipboard"
+                      icon={Icon.Clipboard}
+                      shortcut={Keyboard.Shortcut.Common.Copy}
+                      onAction={() => void runTarget(opt.value, "copy")}
+                    />
+                    <Action
+                      title="View Full Result"
+                      icon={Icon.Eye}
+                      shortcut={viewShortcut}
+                      onAction={() => void runTarget(opt.value, "detail")}
+                    />
+                    <Action title="Choose Identifiers…" icon={Icon.List} onAction={()=>chooseOccurrences(opt.value)}/>
+                    <Action
+                      title="Use Result as Input"
+                      icon={Icon.ArrowClockwise}
+                      shortcut={{
+                        macOS: { modifiers: ["cmd", "shift"], key: "u" },
+                        Windows: { modifiers: ["ctrl", "shift"], key: "u" },
+                      }}
+                      onAction={() => void runTarget(opt.value, "useAsInput")}
+                    />
+                  </>
+                ) : (
+                  <Action title="Enter Input" icon={Icon.Pencil} onAction={openCustomInputEditor} />
+                )}
                 <Action
                   title={showPreview ? "Hide Preview" : "Show Preview"}
                   icon={Icon.Sidebar}
@@ -307,6 +389,15 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
                   icon={Icon.Pencil}
                   shortcut={Keyboard.Shortcut.Common.Edit}
                   onAction={openCustomInputEditor}
+                />
+                <Action
+                  title="Reset to Defaults"
+                  icon={Icon.RotateAntiClockwise}
+                  shortcut={{
+                    macOS: { modifiers: ["cmd", "shift"], key: "r" },
+                    Windows: { modifiers: ["ctrl", "shift"], key: "r" },
+                  }}
+                  onAction={() => void handleResetToDefaults()}
                 />
                 <Action
                   title="Refresh Input"

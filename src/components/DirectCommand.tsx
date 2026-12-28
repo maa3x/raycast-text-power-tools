@@ -1,16 +1,24 @@
 import { Action, ActionPanel, Detail, Icon, LaunchType, launchCommand, useNavigation } from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
-import { useEffect, useState } from "react";
+import { ReactElement, useEffect, useState, useRef } from "react";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
-import { OptionListView } from "./OptionListView";
+import { needsSigningKey, savedStep } from "../lib/pipelines";
 import { ParameterForm } from "./ParameterForm";
 import { ResultView } from "./ResultView";
 import { commandNeedsInput, deliverResult, executeCommandDefinition, readInputAndClipboard } from "./executor";
 import { getDirectCommandAction } from "./settings";
 
-interface DirectCommandProps {
+export interface DirectOptionListRenderProps {
+  command: CommandDefinition;
+  initialInput: string;
+  clipboardText: string;
+  onUseAsInput: (text: string, params?: Record<string, string>) => Promise<boolean>;
+}
+
+export interface DirectCommandProps {
   command: CommandDefinition;
   inlineArguments?: Partial<Record<string, string>>;
+  renderOptionList?: (props: DirectOptionListRenderProps) => ReactElement;
 }
 
 type DirectViewState =
@@ -53,10 +61,10 @@ function buildEffectiveParams(
     }
   }
 
-  return { params, hasAllRequired };
+  return { params, hasAllRequired: hasAllRequired && !needsSigningKey({ commandId: definition.id, params }) };
 }
 
-export function DirectCommand({ command, inlineArguments }: DirectCommandProps) {
+export function DirectCommand({ command, inlineArguments, renderOptionList }: DirectCommandProps) {
   const { push } = useNavigation();
   const [viewState, setViewState] = useState<DirectViewState>({ status: "loading" });
   const [inputText, setInputText] = useState("");
@@ -77,7 +85,7 @@ export function DirectCommand({ command, inlineArguments }: DirectCommandProps) 
       setClipboardText(clip);
       setInputText(initial);
 
-      if (canRenderOptionList(command) && !hasAnyInlineArgument(inlineArguments)) {
+      if (renderOptionList && canRenderOptionList(command) && !hasAnyInlineArgument(inlineArguments)) {
         setViewState({ status: "optionList" });
         return;
       }
@@ -94,7 +102,10 @@ export function DirectCommand({ command, inlineArguments }: DirectCommandProps) 
 
       try {
         const action = getDirectCommandAction();
-        const res = await executeCommandDefinition(command, params, initial, clip);
+        const hasInline = hasAnyInlineArgument(inlineArguments);
+        const res = await executeCommandDefinition(command, params, initial, clip, {
+          saveStickyParams: hasInline,
+        });
         if (cancelled) {
           return;
         }
@@ -124,16 +135,21 @@ export function DirectCommand({ command, inlineArguments }: DirectCommandProps) 
     return () => {
       cancelled = true;
     };
-  }, [command, inlineArguments]);
+  }, [command, inlineArguments, renderOptionList]);
 
   const hasParams = (command.parameters?.length ?? 0) > 0;
 
-  const handleUseAsInput = async (text: string): Promise<boolean> => {
+  const formParams = useRef<Record<string, string>>({});
+  const handleUseAsInput = async (text: string, params = lastParams): Promise<boolean> => {
     try {
       await launchCommand({
         name: "index",
         type: LaunchType.UserInitiated,
-        context: { initialInput: text },
+        context: {
+          initialInput: text,
+          initialChainInput: inputText,
+          chainSteps: [savedStep({ commandId: command.id, params })],
+        },
       });
       return true;
     } catch (err) {
@@ -147,8 +163,11 @@ export function DirectCommand({ command, inlineArguments }: DirectCommandProps) 
       command={command}
       initialInput={inputText}
       initialParams={lastParams}
-      onExecute={(params, override) => executeCommandDefinition(command, params, override ?? inputText, clipboardText)}
-      onUseAsInput={handleUseAsInput}
+      onExecute={(params, override) => {
+        formParams.current = savedStep({ commandId: command.id, params }).params;
+        return executeCommandDefinition(command, params, override ?? inputText, clipboardText);
+      }}
+      onUseAsInput={(text) => handleUseAsInput(text, formParams.current)}
     />
   );
 
@@ -156,15 +175,13 @@ export function DirectCommand({ command, inlineArguments }: DirectCommandProps) 
     return <Detail isLoading markdown={`Running **${command.title}**...`} />;
   }
 
-  if (viewState.status === "optionList") {
-    return (
-      <OptionListView
-        command={command}
-        initialInput={inputText}
-        clipboardText={clipboardText}
-        onUseAsInput={handleUseAsInput}
-      />
-    );
+  if (viewState.status === "optionList" && renderOptionList) {
+    return renderOptionList({
+      command,
+      initialInput: inputText,
+      clipboardText,
+      onUseAsInput: handleUseAsInput,
+    });
   }
 
   if (viewState.status === "error") {

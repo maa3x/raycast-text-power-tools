@@ -1,7 +1,7 @@
 import { LaunchProps } from "@raycast/api";
-import { DirectCommand } from "./components/DirectCommand";
-import { hashTextCommand } from "./lib/registry/encode";
+import { DirectOptionListCommand } from "./components/DirectOptionListCommand";
+import { hashTextCommand } from "./lib/registry/encode/hashText";
 
 export default function Command(props: LaunchProps<{ arguments: Arguments.CmdHashText }>) {
-  return <DirectCommand command={hashTextCommand} inlineArguments={props.arguments} />;
+  return <DirectOptionListCommand command={hashTextCommand} inlineArguments={props.arguments} />;
 }

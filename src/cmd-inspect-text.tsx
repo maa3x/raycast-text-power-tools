@@ -1,7 +1,7 @@
 import { LaunchProps } from "@raycast/api";
-import { DirectCommand } from "./components/DirectCommand";
-import { inspectTextCommand } from "./lib/registry/count";
+import { DirectOptionListCommand } from "./components/DirectOptionListCommand";
+import { inspectTextCommand } from "./lib/registry/count/inspectText";
 
 export default function Command(props: LaunchProps<{ arguments: Arguments.CmdInspectText }>) {
-  return <DirectCommand command={inspectTextCommand} inlineArguments={props.arguments} />;
+  return <DirectOptionListCommand command={inspectTextCommand} inlineArguments={props.arguments} />;
 }

@@ -1,7 +1,7 @@
 import { LaunchProps } from "@raycast/api";
-import { DirectCommand } from "./components/DirectCommand";
+import { DirectOptionListCommand } from "./components/DirectOptionListCommand";
 import { jsonYamlCommand } from "./lib/registry/jsonYaml";
 
 export default function Command(props: LaunchProps<{ arguments: Arguments.CmdJsonYaml }>) {
-  return <DirectCommand command={jsonYamlCommand} inlineArguments={props.arguments} />;
+  return <DirectOptionListCommand command={jsonYamlCommand} inlineArguments={props.arguments} />;
 }

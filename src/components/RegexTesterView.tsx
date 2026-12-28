@@ -1,11 +1,13 @@
-import { Action, ActionPanel, Clipboard, Form, Icon, Keyboard, List, useNavigation } from "@raycast/api";
+import { pasteShortcut, viewShortcut } from "./shortcuts";
+import { Action, ActionPanel, Form, Icon, Keyboard, List, useNavigation } from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PipelineStep } from "../lib/pipelines";
 import { getSafeFence } from "../lib/text";
 import { applyRegexReplacement, evaluateRegex } from "../lib/transforms/regexTest";
 import { CommandDefinition } from "../lib/types";
 import { ResultView } from "./ResultView";
-import { readInputAndClipboard, showDeliveryHUD } from "./executor";
+import { readInputAndClipboard, deliverResult } from "./executor";
 import { recordCommandUsage } from "./storage";
 
 const FLAG_OPTIONS = [
@@ -27,11 +29,12 @@ const EXAMPLE_PATTERNS = [
 interface RegexTesterViewProps {
   command: CommandDefinition;
   initialInput?: string;
-  onUseAsInput?: (text: string) => void | boolean | Promise<void | boolean>;
+  chainSteps?: PipelineStep[];
+  onUseAsInput?: (text: string, params: Record<string, string>) => void | boolean | Promise<void | boolean>;
   onExecuted?: () => void;
 }
 
-export function RegexTesterView({ command, initialInput, onUseAsInput, onExecuted }: RegexTesterViewProps) {
+export function RegexTesterView({ command, initialInput, chainSteps, onUseAsInput, onExecuted }: RegexTesterViewProps) {
   const { push, pop } = useNavigation();
   const hasInitialInput = initialInput !== undefined;
   const [inputText, setInputText] = useState<string>(initialInput ?? "");
@@ -79,16 +82,15 @@ export function RegexTesterView({ command, initialInput, onUseAsInput, onExecute
     onExecuted?.();
   }, [command.id, onExecuted]);
 
-  async function copyAllMatches() {
-    await Clipboard.copy(allMatchesText);
-    await recordUse();
-    await showDeliveryHUD(`Copied ${evalResult.matches.length} match${evalResult.matches.length === 1 ? "" : "es"}`);
-  }
+  const history = { input: inputText, stepIds: chainSteps?.map((s) => s.commandId), params: { pattern, flags } };
 
-  async function pasteAllMatches() {
-    await Clipboard.paste(allMatchesText);
-    await recordUse();
-    await showDeliveryHUD(`Pasted ${evalResult.matches.length} match${evalResult.matches.length === 1 ? "" : "es"}`);
+  async function sendMatches(mode: "copy" | "paste", output = allMatchesText) {
+    try {
+      await deliverResult(command, { output, history }, mode);
+      await recordUse();
+    } catch (error) {
+      await showFailureToast(error, { title: "Could not deliver matches" });
+    }
   }
 
   function openReplacementForm() {
@@ -103,18 +105,24 @@ export function RegexTesterView({ command, initialInput, onUseAsInput, onExecute
               onSubmit={async (values: { replacement: string }) => {
                 try {
                   const { output, count } = applyRegexReplacement(inputText, pattern, flags, values.replacement ?? "");
+                  const message = `Replaced ${count} match${count === 1 ? "" : "es"}`;
                   await recordUse();
                   push(
                     <ResultView
                       command={{ ...command, title: `${command.title} — Replace` }}
-                      result={{ output, message: `Replaced ${count} match${count === 1 ? "" : "es"}` }}
+                      result={{ output, message, history }}
                       input={inputText}
                       onUseAsInput={
                         onUseAsInput
                           ? async (text) => {
                               pop();
                               pop();
-                              return await onUseAsInput(text);
+                              return await onUseAsInput(text, {
+                                pattern,
+                                flags,
+                                operation: "replace",
+                                replacement: values.replacement ?? "",
+                              });
                             }
                           : undefined
                       }
@@ -295,28 +303,38 @@ export function RegexTesterView({ command, initialInput, onUseAsInput, onExecute
                 detail={<List.Item.Detail markdown={detailMd} />}
                 actions={
                   <ActionPanel>
-                    <Action title="Copy All Matches" icon={Icon.Clipboard} onAction={() => void copyAllMatches()} />
+                    <Action title="Copy All Matches" icon={Icon.Clipboard} onAction={() => void sendMatches("copy")} />
+                    <Action
+                      title="View All Matches"
+                      icon={Icon.Eye}
+                      shortcut={viewShortcut}
+                      onAction={() =>
+                        push(
+                          <ResultView
+                            command={command}
+                            input={inputText}
+                            result={{
+                              output: allMatchesText,
+                              history,
+                              warning: evalResult.truncated ? "Match limit reached" : undefined,
+                            }}
+                          />,
+                        )
+                      }
+                    />
                     <Action
                       title="Paste All Matches"
+                      shortcut={pasteShortcut}
                       icon={Icon.Document}
-                      shortcut={{
-                        macOS: { modifiers: ["cmd"], key: "return" },
-                        Windows: { modifiers: ["ctrl"], key: "return" },
-                      }}
-                      onAction={() => void pasteAllMatches()}
+
+                      onAction={() => void sendMatches("paste")}
                     />
                     <Action
                       title="Copy This Match"
                       icon={Icon.Clipboard}
                       shortcut={Keyboard.Shortcut.Common.Copy}
                       onAction={async () => {
-                        try {
-                          await Clipboard.copy(m.match);
-                          await recordUse();
-                          await showDeliveryHUD("Copied match to clipboard");
-                        } catch (err) {
-                          await showFailureToast(err, { title: "Failed to copy match" });
-                        }
+                        await sendMatches("copy", m.match);
                       }}
                     />
                     <Action

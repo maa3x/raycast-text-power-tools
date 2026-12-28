@@ -1,7 +1,7 @@
 import { LaunchProps } from "@raycast/api";
-import { DirectCommand } from "./components/DirectCommand";
-import { deduplicateLinesCommand } from "./lib/registry/count";
+import { DirectOptionListCommand } from "./components/DirectOptionListCommand";
+import { deduplicateLinesCommand } from "./lib/registry/count/deduplicateLines";
 
 export default function Command(props: LaunchProps<{ arguments: Arguments.CmdDeduplicateLines }>) {
-  return <DirectCommand command={deduplicateLinesCommand} inlineArguments={props.arguments} />;
+  return <DirectOptionListCommand command={deduplicateLinesCommand} inlineArguments={props.arguments} />;
 }

@@ -1,14 +1,34 @@
 import { Clipboard, PopToRootType, Toast, getSelectedText, showHUD, showToast } from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
 import { runDefinition } from "../lib/execute";
+import { buildOutputHistoryEntry, isSensitiveRun } from "../lib/outputHistory";
+import { filterPersistableParams } from "../lib/stickyParams";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
-import { getTransformSettings } from "./settings";
-import { clearHistory, getTextSlot, parseSlotId, pushHistory, recordCommandUsage, setTextSlot } from "./storage";
+import { getRecordOutputHistory, getTransformSettings } from "./settings";
+import {
+  clearHistory,
+  getTextSlot,
+  getPrivateIds,
+  parseSlotId,
+  pushHistory,
+  recordCommandUsage,
+  recordOutputHistoryEntry,
+  saveCommandParams,
+  setTextSlot,
+} from "./storage";
 
 export type DeliveryMode = "paste" | "copy";
+export type ResolvedInputSource = "selection" | "clipboard" | "empty";
 
 export interface DeliveryOptions {
   useHUD?: boolean;
+}
+
+export interface ExecuteCommandOptions {
+  saveStickyParams?: boolean;
+  recordHistory?: boolean;
+  chainSteps?: readonly { commandId: string }[];
+  preview?: ExecutionResult;
 }
 
 function formatDeliveryMessage(base: string, warning?: string): string {
@@ -21,20 +41,22 @@ export function commandNeedsInput(command: CommandDefinition): boolean {
 
 export async function readInputAndClipboard(
   options: { readSelection?: boolean } = {},
-): Promise<{ input: string; clipboard: string }> {
+): Promise<{ input: string; clipboard: string; resolvedSource: ResolvedInputSource }> {
   const clipboard = (await Clipboard.readText()) ?? "";
   let input = clipboard;
+  let resolvedSource: ResolvedInputSource = clipboard ? "clipboard" : "empty";
   if (options.readSelection !== false) {
     try {
       const selected = await getSelectedText();
       if (selected) {
         input = selected;
+        resolvedSource = "selection";
       }
     } catch {
       // No selection available; fall back to clipboard
     }
   }
-  return { input, clipboard };
+  return { input, clipboard, resolvedSource };
 }
 
 export async function executeCommandDefinition(
@@ -42,6 +64,7 @@ export async function executeCommandDefinition(
   params: Record<string, string>,
   currentInput: string,
   currentClipboard: string,
+  options: ExecuteCommandOptions = {},
 ): Promise<ExecutionResult> {
   const settings = getTransformSettings();
   let res: ExecutionResult;
@@ -80,19 +103,41 @@ export async function executeCommandDefinition(
     }
     case "transform":
     case "generate":
-      res = runDefinition(definition, {
-        input: currentInput,
-        clipboard: currentClipboard,
-        params,
-        settings,
-      });
+      res =
+        options.preview ??
+        runDefinition(definition, {
+          input: currentInput,
+          clipboard: currentClipboard,
+          params,
+          settings,
+        });
       break;
   }
 
-  for (const p of definition.parameters ?? []) {
-    if (p.historyKey && params[p.name]) {
-      await pushHistory(p.historyKey, params[p.name]);
+  const stepIds = options.chainSteps?.map((step) => step.commandId);
+  const persistable = filterPersistableParams(definition, params);
+  try {
+    const privateRun = isSensitiveRun(definition.id, stepIds, await getPrivateIds());
+    if (!privateRun) {
+      for (const p of definition.parameters ?? []) {
+        if (p.historyKey && persistable[p.name]) await pushHistory(p.historyKey, persistable[p.name]);
+      }
+      if (options.saveStickyParams !== false && Object.keys(persistable).length) {
+        await saveCommandParams(definition, persistable);
+      }
+      if (!res.sideEffectOnly && options.recordHistory !== false) {
+        res = {
+          ...res,
+          history: {
+            input: definition.kind === "generate" ? undefined : currentInput,
+            params: persistable,
+            stepIds,
+          },
+        };
+      }
     }
+  } catch {
+    // When privacy settings are unavailable, deliver without persisting.
   }
 
   try {
@@ -104,16 +149,24 @@ export async function executeCommandDefinition(
   return res;
 }
 
-/**
- * Pastes `output` into the frontmost app. If the command also produced a separate
- * `clipboardText` (for example `filterLines` with `target: "cut"`), restore it
- * shortly after pasting succeeds so macOS pasteboard doesn't end up holding `output`.
- */
-export async function pasteResultPreservingClipboard(result: ExecutionResult): Promise<void> {
-  await Clipboard.paste(result.output);
-  if (result.clipboardText !== undefined) {
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    await Clipboard.copy(result.clipboardText);
+async function recordDelivery(command: CommandDefinition, result: ExecutionResult, output: string) {
+  const history = result.history;
+  if (!history) return;
+  try {
+    if (!getRecordOutputHistory()) return;
+    const entry = buildOutputHistoryEntry({
+      ...history,
+      commandId: command.id,
+      commandTitle: command.title,
+      kind: command.kind,
+      output,
+      sensitiveIds: await getPrivateIds(),
+      stepCount: history.isPipeline ? history.stepIds?.length : undefined,
+      message: result.message,
+    });
+    if (entry) await recordOutputHistoryEntry(entry);
+  } catch {
+    // The destination already received the result. Never retry a delivery.
   }
 }
 
@@ -151,6 +204,7 @@ export async function deliverResult(
   if (mode === "copy" || result.copyOnly) {
     const content = result.copyOnly ? (result.clipboardText ?? result.output) : result.output;
     await Clipboard.copy(content);
+    await recordDelivery(command, result, content);
     const copyMessage =
       mode === "copy" && !result.copyOnly && result.clipboardText !== undefined
         ? `Copied remaining lines: ${command.title}`
@@ -159,8 +213,18 @@ export async function deliverResult(
     return;
   }
 
-  await pasteResultPreservingClipboard(result);
-  await showDeliveryHUD(formatDeliveryMessage(result.message ?? `Pasted: ${command.title}`, result.warning));
+  await Clipboard.paste(result.output);
+  let warning = result.warning;
+  if (result.clipboardText !== undefined) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    try {
+      await Clipboard.copy(result.clipboardText);
+    } catch {
+      warning = "Pasted, but could not restore cut lines to the clipboard";
+    }
+  }
+  await recordDelivery(command, result, result.output);
+  await showDeliveryHUD(formatDeliveryMessage(result.message ?? `Pasted: ${command.title}`, warning));
 }
 
 export async function runNoViewCommand(command: CommandDefinition): Promise<void> {
@@ -169,7 +233,7 @@ export async function runNoViewCommand(command: CommandDefinition): Promise<void
       ? await readInputAndClipboard()
       : { input: "", clipboard: "" };
 
-    const res = await executeCommandDefinition(command, {}, input, clipboard);
+    const res = await executeCommandDefinition(command, {}, input, clipboard, { saveStickyParams: false });
     await deliverResult(command, res, "paste", { useHUD: true });
   } catch (err) {
     await showFailureToast(err, { title: `Failed: ${command.title}` });

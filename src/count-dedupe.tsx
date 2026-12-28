@@ -1,5 +1,11 @@
-import { CommandBrowser } from "./components/CommandBrowser";
+import { CommandBrowser, CommandBrowserCustomViews } from "./components/CommandBrowser";
+import { OptionListView } from "./components/OptionListView";
+import { COUNT_COMMANDS } from "./lib/registry/count";
+
+const CUSTOM_VIEWS: CommandBrowserCustomViews = {
+  renderOptionList: (props) => <OptionListView {...props} />,
+};
 
 export default function Command() {
-  return <CommandBrowser categories={["Count"]} />;
+  return <CommandBrowser commands={COUNT_COMMANDS} customViews={CUSTOM_VIEWS} />;
 }
