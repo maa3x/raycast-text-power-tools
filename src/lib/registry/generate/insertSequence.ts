@@ -1,5 +1,11 @@
 import { parseCount } from "../../params";
-import { STANDARD_SEQUENCES, getDayNames, getMonthNames, repeatSequence } from "../../transforms/generate/sequences";
+import {
+  STANDARD_SEQUENCES,
+  SequenceOverflow,
+  getDayNames,
+  getMonthNames,
+  repeatSequence,
+} from "../../transforms/generate/sequences";
 import { CommandDefinition } from "../../types";
 
 export const insertSequenceCommand: CommandDefinition = {
@@ -34,6 +40,26 @@ export const insertSequenceCommand: CommandDefinition = {
       ],
     },
     { name: "count", label: "Count (blank = full)", type: "number", defaultValue: "", required: false },
+    {
+      name: "startAt",
+      label: "Start At (value or 1-based index)",
+      type: "text",
+      defaultValue: "",
+      required: false,
+      inline: false,
+    },
+    {
+      name: "overflow",
+      label: "Overflow",
+      type: "select",
+      defaultValue: "wrap",
+      inline: false,
+      options: [
+        { title: "Wrap around", value: "wrap" },
+        { title: "Stop at end", value: "stop" },
+        { title: "Clamp to last item", value: "clamp" },
+      ],
+    },
   ],
   execute: (ctx) => {
     const seq = ctx.params.sequence || "lowercaseLetters";
@@ -49,6 +75,10 @@ export const insertSequenceCommand: CommandDefinition = {
     else if (seq === "daysShortLocal") items = getDayNames(localLocale, "short");
     else items = STANDARD_SEQUENCES[seq as keyof typeof STANDARD_SEQUENCES] ?? STANDARD_SEQUENCES.lowercaseLetters;
     const count = parseCount(ctx.params.count, items.length);
-    return { output: repeatSequence(items, count) };
+    const overflow =
+      ctx.params.overflow === "stop" || ctx.params.overflow === "clamp"
+        ? (ctx.params.overflow as SequenceOverflow)
+        : "wrap";
+    return { output: repeatSequence(items, count, { startAt: ctx.params.startAt, overflow }) };
   },
 };

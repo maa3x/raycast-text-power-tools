@@ -1,4 +1,4 @@
-import { MAX_LOREM_COUNT, parseCount } from "../../params";
+import { MAX_LOREM_COUNT, parseCount, parseIntParam } from "../../params";
 import { FakeThingsTextField, generateFakeThingsText } from "../../transforms/faker/thingsText";
 import { CommandDefinition } from "../../types";
 
@@ -29,12 +29,21 @@ export const generateFakeThingsTextCommand: CommandDefinition = {
       ],
     },
     { name: "count", label: "Count", type: "number", defaultValue: "5", required: false },
+    {
+      name: "maxChars",
+      label: "Max Characters (0 = unlimited)",
+      type: "number",
+      defaultValue: "0",
+      required: false,
+      inline: false,
+    },
   ],
   execute: (ctx) => {
     const field = (ctx.params.field as FakeThingsTextField) || "loremParagraph";
     const max = field === "loremSentence" || field === "loremParagraph" ? MAX_LOREM_COUNT : undefined;
+    const maxChars = parseIntParam(ctx.params.maxChars, 0, "Max Characters");
     return {
-      output: generateFakeThingsText(field, parseCount(ctx.params.count, 5, max), ctx.settings),
+      output: generateFakeThingsText(field, parseCount(ctx.params.count, 5, max), ctx.settings, { maxChars }),
     };
   },
 };

@@ -522,3 +522,383 @@ describe("spreadPasteCommand (slots.ts)", () => {
     );
   });
 });
+
+describe("Phase 5 upgrades", () => {
+  const { insertFact } = require("../src/lib/transforms/generate/dateTime.ts");
+  const { COHERENT_CITIES } = require("../src/lib/transforms/faker/location.ts");
+
+  it("marks all newly added parameters as inline: false and preserves setTextSlot.content persist: false", () => {
+    const expectedInlineFalse = [
+      [insertLineNumbersCommand, ["scope", "skipEmpty"]],
+      [insertNumberSequenceCommand, ["padWidth"]],
+      [insertSequenceCommand, ["startAt", "overflow"]],
+      [insertDateTimeCommand, ["customFormat", "timezone"]],
+      [generateRandomNumberCommand, ["unique"]],
+      [generateRandomFromListCommand, ["delimiter"]],
+      [generateFakeInternetCommand, ["emailDomain"]],
+      [generateFakeDateTimeCommand, ["startDate", "endDate", "excludeWeekdays"]],
+      [generateFakeThingsTextCommand, ["maxChars"]],
+      [setTextSlotCommand, ["mode", "separator"]],
+      [spreadPasteCommand, ["placement", "placementSeparator"]],
+    ];
+
+    for (const [cmd, names] of expectedInlineFalse) {
+      for (const name of names) {
+        const param = cmd.parameters.find((p) => p.name === name);
+        assert.ok(param, `${cmd.id} missing parameter ${name}`);
+        assert.equal(param.inline, false, `${cmd.id}.${name} must have inline: false`);
+      }
+    }
+
+    const contentParam = setTextSlotCommand.parameters.find((p) => p.name === "content");
+    assert.equal(contentParam.persist, false);
+    const modeParam = setTextSlotCommand.parameters.find((p) => p.name === "mode");
+    assert.equal(modeParam.defaultValue, "replace");
+    assert.deepEqual(
+      modeParam.options.map((o) => o.value),
+      ["replace", "append"],
+    );
+    const sepParam = setTextSlotCommand.parameters.find((p) => p.name === "separator");
+    assert.equal(sepParam.defaultValue, "\n");
+  });
+
+  it("insertLineNumbers supports scope and skipEmpty", () => {
+    assert.equal(
+      exec(insertLineNumbersCommand, {
+        input: "a\nb\n\nc\nd\ne",
+        params: { style: "plain", start: "1", step: "1", scope: "perParagraph", skipEmpty: "yes" },
+      }).output,
+      "1 a\n2 b\n\n1 c\n2 d\n3 e",
+    );
+    assert.equal(
+      exec(insertLineNumbersCommand, {
+        input: "a\n\nb\n\nc",
+        params: { style: "padded", start: "10", step: "5", scope: "perParagraph", skipEmpty: "yes" },
+      }).output,
+      "10 a\n\n10 b\n\n10 c",
+    );
+    assert.equal(
+      exec(insertLineNumbersCommand, {
+        input: "a\n\nb",
+        params: { style: "plain", start: "1", step: "1", scope: "all", skipEmpty: "yes" },
+      }).output,
+      "1 a\n\n2 b",
+    );
+    assert.equal(
+      exec(insertLineNumbersCommand, {
+        input: "a\nb\n\nc",
+        params: { style: "plain", start: "1", step: "1", scope: "perParagraph", skipEmpty: "no" },
+      }).output,
+      "1 a\n2 b\n3 \n1 c",
+    );
+  });
+
+  it("insertNumberSequence supports padWidth", () => {
+    assert.equal(
+      exec(insertNumberSequenceCommand, {
+        params: { base: "decimal", start: "9", count: "2", step: "1", padWidth: "3" },
+      }).output,
+      "009\n010",
+    );
+    assert.equal(
+      exec(insertNumberSequenceCommand, {
+        params: { base: "decimal", start: "-9", count: "2", step: "-1", padWidth: "3" },
+      }).output,
+      "-009\n-010",
+    );
+    assert.equal(
+      exec(insertNumberSequenceCommand, {
+        params: { base: "hex", start: "9", count: "2", step: "1", padWidth: "4" },
+        settings: { ...DEFAULT_SETTINGS, insertUppercaseHexNumbers: true },
+      }).output,
+      "0009\n000A",
+    );
+    assert.throws(
+      () =>
+        exec(insertNumberSequenceCommand, {
+          params: { base: "decimal", start: "1", count: "2", padWidth: "-1" },
+        }),
+      /non-negative/i,
+    );
+  });
+
+  it("insertSequence supports startAt (value or 1-based index) and overflow modes", () => {
+    assert.equal(
+      exec(insertSequenceCommand, {
+        params: { sequence: "lowercaseLetters", startAt: "z", overflow: "wrap", count: "2" },
+      }).output,
+      "z\na",
+    );
+    assert.equal(
+      exec(insertSequenceCommand, {
+        params: { sequence: "lowercaseLetters", startAt: "26", overflow: "wrap", count: "2" },
+      }).output,
+      "z\na",
+    );
+    assert.equal(
+      exec(insertSequenceCommand, {
+        params: { sequence: "lowercaseLetters", startAt: "y", overflow: "stop", count: "5" },
+      }).output,
+      "y\nz",
+    );
+    assert.equal(
+      exec(insertSequenceCommand, {
+        params: { sequence: "lowercaseLetters", startAt: "y", overflow: "clamp", count: "4" },
+      }).output,
+      "y\nz\nz\nz",
+    );
+    assert.equal(
+      exec(insertSequenceCommand, {
+        params: { sequence: "natoPhonetic", startAt: "zulu", overflow: "wrap", count: "2" },
+      }).output,
+      "Zulu\nAlfa",
+    );
+    assert.throws(
+      () =>
+        exec(insertSequenceCommand, {
+          params: { sequence: "lowercaseLetters", startAt: "27", count: "2" },
+        }),
+      /out of range/i,
+    );
+    assert.throws(
+      () =>
+        exec(insertSequenceCommand, {
+          params: { sequence: "lowercaseLetters", startAt: "doesNotExist", count: "2" },
+        }),
+      /not found/i,
+    );
+  });
+
+  it("insertDateTime supports customFormat, timezone, and deterministic now injection", () => {
+    const fixedNow = new Date("2026-01-15T12:34:56.789Z");
+    assert.equal(
+      insertFact("utcTimestamp", DEFAULT_SETTINGS, {
+        now: fixedNow,
+        customFormat: "YYYY-MM-DD HH:mm:ss",
+        timezone: "UTC",
+      }),
+      "2026-01-15 12:34:56",
+    );
+    // Asia/Tehran is UTC+03:30 year-round (no DST since 2022)
+    assert.equal(
+      insertFact("utcTimestamp", DEFAULT_SETTINGS, {
+        now: fixedNow,
+        customFormat: "YYYY-MM-DD HH:mm:ss.SSS Z [at] hh:mm A",
+        timezone: "Asia/Tehran",
+      }),
+      "2026-01-15 16:04:56.789 +03:30 at 04:04 PM",
+    );
+    assert.equal(
+      insertFact("unixTimestamp", DEFAULT_SETTINGS, { now: fixedNow }),
+      String(Math.floor(fixedNow.getTime() / 1000)),
+    );
+    assert.equal(insertFact("utcTimestamp", DEFAULT_SETTINGS, { now: fixedNow }), "2026-01-15T12:34:56.789Z");
+    assert.throws(
+      () => exec(insertDateTimeCommand, { params: { kind: "utcTimestamp", timezone: "Mars/Olympus" } }),
+      /invalid timezone/i,
+    );
+  });
+
+  it("generateRandomNumber supports unique integers with capacity validation", () => {
+    const lines = exec(generateRandomNumberCommand, {
+      params: { type: "int", min: "1", max: "3", count: "3", unique: "yes" },
+    }).output.split("\n");
+    assert.equal(lines.length, 3);
+    assert.deepEqual(lines.map(Number).sort((a, b) => a - b), [1, 2, 3]);
+
+    assert.throws(
+      () =>
+        exec(generateRandomNumberCommand, {
+          params: { type: "int", min: "1", max: "3", count: "4", unique: "yes" },
+        }),
+      /only 3 distinct/i,
+    );
+
+    const hexLines = exec(generateRandomNumberCommand, {
+      params: { type: "hex", min: "a", max: "c", count: "3", unique: "yes" },
+      settings: { ...DEFAULT_SETTINGS, insertUppercaseHexNumbers: true },
+    }).output.split("\n");
+    assert.deepEqual(hexLines.sort(), ["A", "B", "C"]);
+  });
+
+  it("generateRandomFromList supports line delimiter preserving commas inside items", () => {
+    const raw = "Smith, Ana\nDoe, Jane";
+    const lines = exec(generateRandomFromListCommand, {
+      params: { items: raw, count: "10", delimiter: "line" },
+    }).output.split("\n");
+    assert.equal(lines.length, 10);
+    for (const item of lines) {
+      assert.ok(item === "Smith, Ana" || item === "Doe, Jane", `unexpected item: ${item}`);
+    }
+  });
+
+  it("generateFakePerson supports coherent recordCsv and recordJson modes", () => {
+    const jsonOut = exec(generateFakePersonCommand, {
+      params: { field: "recordJson", gender: "female", count: "5", locale: "en" },
+    }).output;
+    const records = JSON.parse(jsonOut);
+    assert.equal(records.length, 5);
+    for (const r of records) {
+      assert.equal(r.gender, "female");
+      assert.equal(r.fullName, `${r.firstName} ${r.lastName}`);
+      assert.ok(r.title.length > 0);
+    }
+
+    const csvLines = exec(generateFakePersonCommand, {
+      params: { field: "recordCsv", gender: "any", count: "4", locale: "ru" },
+    }).output.split("\n");
+    assert.equal(csvLines[0], "title,firstName,lastName,fullName,gender");
+    assert.equal(csvLines.length, 5);
+    for (const line of csvLines.slice(1)) {
+      const [title, firstName, lastName, fullName, gender] = line.split(",");
+      assert.ok(title.length > 0);
+      assert.equal(fullName, `${firstName} ${lastName}`);
+      assert.ok(gender === "male" || gender === "female");
+    }
+  });
+
+  it("generateFakeLocation supports coherent recordCsv and recordJson modes from built-in city table", () => {
+    const cityMap = new Map(COHERENT_CITIES.map((c) => [c.city, c]));
+    const jsonRecords = JSON.parse(
+      exec(generateFakeLocationCommand, { params: { field: "recordJson", count: "8" } }).output,
+    );
+    assert.equal(jsonRecords.length, 8);
+    for (const r of jsonRecords) {
+      const expected = cityMap.get(r.city);
+      assert.ok(expected, `unknown city: ${r.city}`);
+      assert.deepEqual(r, expected);
+    }
+
+    const csvLines = exec(generateFakeLocationCommand, {
+      params: { field: "recordCsv", count: "5" },
+    }).output.split("\n");
+    assert.equal(csvLines[0], "city,country,countryCode,latitude,longitude");
+    assert.equal(csvLines.length, 6);
+    for (const line of csvLines.slice(1)) {
+      const [city, country, countryCode, latStr, lonStr] = line.split(",");
+      const expected = cityMap.get(city);
+      assert.ok(expected, `unknown city: ${city}`);
+      assert.equal(country, expected.country);
+      assert.equal(countryCode, expected.countryCode);
+      assert.equal(Number(latStr), Number(expected.latitude.toFixed(4)));
+      assert.equal(Number(lonStr), Number(expected.longitude.toFixed(4)));
+    }
+  });
+
+  it("generateFakeInternet supports emailDomain and strips leading @", () => {
+    for (const domainInput of ["example.test", "@example.test", "@@example.test"]) {
+      const lines = exec(generateFakeInternetCommand, {
+        params: { field: "email", count: "5", emailDomain: domainInput },
+      }).output.split("\n");
+      assert.equal(lines.length, 5);
+      for (const email of lines) {
+        assert.ok(email.endsWith("@example.test"), `expected @example.test, got ${email}`);
+      }
+    }
+  });
+
+  it("generateFakeDateTime supports startDate, endDate, and excludeWeekdays with validation", () => {
+    const dates = exec(generateFakeDateTimeCommand, {
+      params: {
+        field: "date",
+        count: "30",
+        startDate: "2026-01-01",
+        endDate: "2026-01-31",
+        excludeWeekdays: "sat,sun",
+      },
+    }).output.split("\n");
+    assert.equal(dates.length, 30);
+    for (const d of dates) {
+      assert.ok(d >= "2026-01-01" && d <= "2026-01-31", `out of range: ${d}`);
+      const dow = new Date(`${d}T00:00:00Z`).getUTCDay();
+      assert.ok(dow !== 0 && dow !== 6, `excluded weekend day generated: ${d} (dow=${dow})`);
+    }
+
+    const numericExcluded = exec(generateFakeDateTimeCommand, {
+      params: {
+        field: "date",
+        count: "20",
+        startDate: "2026-01-01",
+        endDate: "2026-01-10",
+        excludeWeekdays: "0,6",
+      },
+    }).output.split("\n");
+    for (const d of numericExcluded) {
+      const dow = new Date(`${d}T00:00:00Z`).getUTCDay();
+      assert.ok(dow >= 1 && dow <= 5, `excluded day generated: ${d}`);
+    }
+
+    // 2026-01-03 is Saturday, 2026-01-04 is Sunday
+    assert.throws(
+      () =>
+        exec(generateFakeDateTimeCommand, {
+          params: { field: "date", count: "1", startDate: "2026-01-03", endDate: "2026-01-04", excludeWeekdays: "sat,sun" },
+        }),
+      /no valid days/i,
+    );
+    assert.throws(
+      () =>
+        exec(generateFakeDateTimeCommand, {
+          params: { field: "date", count: "1", startDate: "2026-01-10", endDate: "2026-01-01" },
+        }),
+      /on or before/i,
+    );
+    assert.throws(
+      () =>
+        exec(generateFakeDateTimeCommand, {
+          params: { field: "date", count: "1", excludeWeekdays: "0,1,2,3,4,5,6" },
+        }),
+      /at least one weekday/i,
+    );
+  });
+
+  it("generateFakeThingsText supports maxChars trimming cleanly on word boundaries", () => {
+    for (const field of ["word", "sentence", "paragraph", "loremSentence", "loremParagraph"]) {
+      const maxChars = 40;
+      const out = exec(generateFakeThingsTextCommand, {
+        params: { field, count: "3", maxChars: String(maxChars) },
+      }).output;
+      assert.ok(out.length <= maxChars, `${field} exceeded maxChars (${out.length} > ${maxChars}): ${out}`);
+      assert.equal(out, out.trimEnd());
+    }
+    assert.throws(
+      () => exec(generateFakeThingsTextCommand, { params: { field: "sentence", count: "1", maxChars: "-5" } }),
+      /non-negative/i,
+    );
+  });
+
+  it("spreadPaste supports placement, placementSeparator, and line count mismatch warnings", () => {
+    const mismatchOnce = exec(spreadPasteCommand, {
+      input: "one\ntwo\nthree",
+      clipboard: "A\nB",
+      params: { mode: "once", emptyLines: "include", placement: "prefix", placementSeparator: ": " },
+    });
+    assert.equal(mismatchOnce.output, "A: one\nB: two\nthree");
+    assert.match(mismatchOnce.warning ?? "", /mismatch/i);
+    assert.match(mismatchOnce.warning ?? "", /3 input.*2 clipboard/i);
+
+    const suffixRes = exec(spreadPasteCommand, {
+      input: "one\ntwo",
+      clipboard: " [1]\n [2]",
+      params: { mode: "once", emptyLines: "include", placement: "suffix", placementSeparator: "" },
+    });
+    assert.equal(suffixRes.output, "one [1]\ntwo [2]");
+    assert.equal(suffixRes.warning, undefined);
+
+    const mismatchRepeat = exec(spreadPasteCommand, {
+      input: "1\n2\n3",
+      clipboard: "X\nY",
+      params: { mode: "repeat", emptyLines: "include", placement: "replace" },
+    });
+    assert.equal(mismatchRepeat.output, "X\nY\nX");
+    assert.match(mismatchRepeat.warning ?? "", /mismatch/i);
+
+    const extraClip = exec(spreadPasteCommand, {
+      input: "1\n2",
+      clipboard: "X\nY\nZ",
+      params: { mode: "once", emptyLines: "include", placement: "replace" },
+    });
+    assert.equal(extraClip.output, "X\nY");
+    assert.match(extraClip.warning ?? "", /mismatch/i);
+  });
+});

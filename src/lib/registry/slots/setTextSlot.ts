@@ -18,5 +18,24 @@ export const setTextSlotCommand: CommandDefinition = {
       options: [1, 2, 3, 4, 5].map((n) => ({ title: `Slot ${n}`, value: String(n) })),
     },
     { name: "content", label: "Content (blank = selection)", type: "text", required: false, persist: false },
+    {
+      name: "mode",
+      label: "Mode",
+      type: "select",
+      defaultValue: "replace",
+      inline: false,
+      options: [
+        { title: "Replace", value: "replace" },
+        { title: "Append", value: "append" },
+      ],
+    },
+    {
+      name: "separator",
+      label: "Separator (for append)",
+      type: "text",
+      defaultValue: "\n",
+      required: false,
+      inline: false,
+    },
   ],
 };

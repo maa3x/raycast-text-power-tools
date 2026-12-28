@@ -28,8 +28,19 @@ export const generateFakeInternetCommand: CommandDefinition = {
       ],
     },
     { name: "count", label: "Count", type: "number", defaultValue: "5", required: false },
+    {
+      name: "emailDomain",
+      label: "Email Domain (optional)",
+      type: "text",
+      placeholder: "example.test",
+      defaultValue: "",
+      required: false,
+      inline: false,
+    },
   ],
   execute: (ctx) => ({
-    output: generateFakeInternet((ctx.params.field as FakeInternetField) || "email", parseCount(ctx.params.count, 5)),
+    output: generateFakeInternet((ctx.params.field as FakeInternetField) || "email", parseCount(ctx.params.count, 5), {
+      emailDomain: ctx.params.emailDomain,
+    }),
   }),
 };

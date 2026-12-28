@@ -27,6 +27,8 @@ export const generateFakeLocationCommand: CommandDefinition = {
         { title: "Street Address", value: "address" },
         { title: "ZIP / Postal Code", value: "zipCode" },
         { title: "Phone Number", value: "phoneNumber" },
+        { title: "Coherent Record (CSV)", value: "recordCsv" },
+        { title: "Coherent Record (JSON)", value: "recordJson" },
         { title: "Coordinates (Global)", value: "coordinatesGlobal" },
         { title: "Coordinates (Africa)", value: "coordinatesAfrica" },
         { title: "Coordinates (Asia)", value: "coordinatesAsia" },

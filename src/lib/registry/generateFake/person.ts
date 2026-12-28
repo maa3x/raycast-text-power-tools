@@ -23,6 +23,8 @@ export const generateFakePersonCommand: CommandDefinition = {
         { title: "Middle Name", value: "middleName" },
         { title: "Last Name", value: "lastName" },
         { title: "Title / Prefix", value: "title" },
+        { title: "Coherent Record (CSV)", value: "recordCsv" },
+        { title: "Coherent Record (JSON)", value: "recordJson" },
       ],
     },
     {

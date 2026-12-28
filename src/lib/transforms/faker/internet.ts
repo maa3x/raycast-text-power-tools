@@ -4,8 +4,17 @@ import { joinLines } from "../../types";
 
 export type FakeInternetField = "ipv4" | "ipv6" | "domain" | "email" | "username" | "filepath" | "url";
 
-export function generateFakeInternet(field: FakeInternetField, count: number): string {
+export interface FakeInternetOptions {
+  emailDomain?: string;
+}
+
+export function generateFakeInternet(
+  field: FakeInternetField,
+  count: number,
+  options: FakeInternetOptions = {},
+): string {
   const n = normalizeCount(count);
+  const cleanedDomain = (options.emailDomain ?? "").trim().replace(/^@+/, "").trim();
   return joinLines(
     Array.from({ length: n }, () => {
       switch (field) {
@@ -16,7 +25,9 @@ export function generateFakeInternet(field: FakeInternetField, count: number): s
         case "domain":
           return fakerEN.internet.domainName();
         case "email":
-          return fakerEN.internet.email();
+          return cleanedDomain
+            ? fakerEN.internet.email({ provider: cleanedDomain })
+            : fakerEN.internet.email();
         case "username":
           return fakerEN.internet.username();
         case "filepath":
