@@ -486,7 +486,11 @@ export function CommandBrowser({ categories, initialInput }: CommandBrowserProps
           onAction={() => {
             setChainSteps([]);
             lastExecutedStepRef.current = null;
-            void refreshInput(source);
+            if (source === "custom") {
+              setSource("selection");
+            } else {
+              void refreshInput(source);
+            }
           }}
         />
         {recentCommands.length > 0 ? (

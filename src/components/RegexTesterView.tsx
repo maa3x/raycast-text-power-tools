@@ -1,11 +1,11 @@
-import { Action, ActionPanel, Clipboard, Form, Icon, Keyboard, List, showHUD, useNavigation } from "@raycast/api";
+import { Action, ActionPanel, Clipboard, Form, Icon, Keyboard, List, useNavigation } from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSafeFence } from "../lib/text";
 import { applyRegexReplacement, evaluateRegex } from "../lib/transforms/regexTest";
 import { CommandDefinition } from "../lib/types";
 import { ResultView } from "./ResultView";
-import { readInputAndClipboard } from "./executor";
+import { readInputAndClipboard, showDeliveryHUD } from "./executor";
 import { recordCommandUsage } from "./storage";
 
 const FLAG_OPTIONS = [
@@ -82,13 +82,13 @@ export function RegexTesterView({ command, initialInput, onUseAsInput, onExecute
   async function copyAllMatches() {
     await Clipboard.copy(allMatchesText);
     await recordUse();
-    await showHUD(`Copied ${evalResult.matches.length} match${evalResult.matches.length === 1 ? "" : "es"}`);
+    await showDeliveryHUD(`Copied ${evalResult.matches.length} match${evalResult.matches.length === 1 ? "" : "es"}`);
   }
 
   async function pasteAllMatches() {
     await Clipboard.paste(allMatchesText);
     await recordUse();
-    await showHUD(`Pasted ${evalResult.matches.length} match${evalResult.matches.length === 1 ? "" : "es"}`);
+    await showDeliveryHUD(`Pasted ${evalResult.matches.length} match${evalResult.matches.length === 1 ? "" : "es"}`);
   }
 
   function openReplacementForm() {
@@ -305,10 +305,19 @@ export function RegexTesterView({ command, initialInput, onUseAsInput, onExecute
                       }}
                       onAction={() => void pasteAllMatches()}
                     />
-                    <Action.CopyToClipboard
+                    <Action
                       title="Copy This Match"
-                      content={m.match}
+                      icon={Icon.Clipboard}
                       shortcut={Keyboard.Shortcut.Common.Copy}
+                      onAction={async () => {
+                        try {
+                          await Clipboard.copy(m.match);
+                          await recordUse();
+                          await showDeliveryHUD("Copied match to clipboard");
+                        } catch (err) {
+                          await showFailureToast(err, { title: "Failed to copy match" });
+                        }
+                      }}
                     />
                     <Action
                       title="Test / Apply Replacement"

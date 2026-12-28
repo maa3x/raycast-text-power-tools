@@ -734,7 +734,13 @@ export function PipelineWorkbench() {
                 title="Refresh Input"
                 icon={Icon.ArrowClockwise}
                 shortcut={Keyboard.Shortcut.Common.Refresh}
-                onAction={() => void refreshInput(source)}
+                onAction={() => {
+                  if (source === "custom") {
+                    setSource("selection");
+                  } else {
+                    void refreshInput(source);
+                  }
+                }}
               />
             </ActionPanel.Section>
           </ActionPanel>

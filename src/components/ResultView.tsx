@@ -7,7 +7,6 @@ import {
   Icon,
   Keyboard,
   Toast,
-  showHUD,
   showToast,
   useNavigation,
 } from "@raycast/api";
@@ -17,7 +16,7 @@ import { formatUnifiedDiff } from "../lib/diff";
 import { PipelineStep } from "../lib/pipelines";
 import { getSafeFence } from "../lib/text";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
-import { deliverResult } from "./executor";
+import { deliverResult, showDeliveryHUD } from "./executor";
 import { getDefaultResultViewMode } from "./settings";
 import { savePipeline } from "./storage";
 
@@ -411,7 +410,7 @@ export function ResultView({ command, result, input, chainSteps, onUseAsInput, o
               onAction={async () => {
                 try {
                   await Clipboard.copy(result.clipboardText ?? "");
-                  await showHUD("Copied matched text to clipboard");
+                  await showDeliveryHUD("Copied matched text to clipboard");
                 } catch (err) {
                   await showFailureToast(err, { title: "Failed to copy matched text" });
                 }

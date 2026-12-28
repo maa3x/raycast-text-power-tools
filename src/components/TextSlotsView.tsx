@@ -40,26 +40,29 @@ export function TextSlotsView({ initialInput }: TextSlotsViewProps) {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [showPreview, setShowPreview] = useState<boolean>(true);
 
-  const loadAll = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const [{ input, clipboard }, entries] = await Promise.all([
-        readInputAndClipboard(),
-        Promise.all(SLOT_IDS.map(async (id) => [id, await getTextSlot(id)] as const)),
-      ]);
-      const nextSlots: Record<number, string> = {};
-      for (const [id, content] of entries) {
-        nextSlots[id] = content;
+  const loadAll = useCallback(
+    async (forceRefreshInput = false) => {
+      setIsLoading(true);
+      try {
+        const [{ input, clipboard }, entries] = await Promise.all([
+          readInputAndClipboard(),
+          Promise.all(SLOT_IDS.map(async (id) => [id, await getTextSlot(id)] as const)),
+        ]);
+        const nextSlots: Record<number, string> = {};
+        for (const [id, content] of entries) {
+          nextSlots[id] = content;
+        }
+        setSlots(nextSlots);
+        if (forceRefreshInput || initialInput === undefined) {
+          setInputText(input);
+        }
+        setClipText(clipboard);
+      } finally {
+        setIsLoading(false);
       }
-      setSlots(nextSlots);
-      if (initialInput === undefined) {
-        setInputText(input);
-      }
-      setClipText(clipboard);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [initialInput]);
+    },
+    [initialInput],
+  );
 
   useEffect(() => {
     void loadAll();
@@ -228,7 +231,7 @@ export function TextSlotsView({ initialInput }: TextSlotsViewProps) {
                     title="Refresh Slots & Selection"
                     icon={Icon.ArrowClockwise}
                     shortcut={Keyboard.Shortcut.Common.Refresh}
-                    onAction={() => void loadAll()}
+                    onAction={() => void loadAll(true)}
                   />
                 </ActionPanel>
               }

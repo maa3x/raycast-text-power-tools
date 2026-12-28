@@ -1,4 +1,4 @@
-import { Clipboard, Toast, getSelectedText, showHUD, showToast } from "@raycast/api";
+import { Clipboard, PopToRootType, Toast, getSelectedText, showHUD, showToast } from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
 import { runDefinition } from "../lib/execute";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
@@ -117,6 +117,15 @@ export async function pasteResultPreservingClipboard(result: ExecutionResult): P
   }
 }
 
+export const DELIVERY_HUD_OPTIONS = {
+  clearRootSearch: true,
+  popToRootType: PopToRootType.Immediate,
+} as const;
+
+export async function showDeliveryHUD(title: string): Promise<void> {
+  await showHUD(title, DELIVERY_HUD_OPTIONS);
+}
+
 export async function deliverResult(
   command: CommandDefinition,
   result: ExecutionResult,
@@ -128,7 +137,7 @@ export async function deliverResult(
   if (result.sideEffectOnly) {
     const message = formatDeliveryMessage(result.message ?? command.title, result.warning);
     if (useHUD) {
-      await showHUD(message);
+      await showDeliveryHUD(message);
     } else {
       await showToast({
         style: result.warning ? Toast.Style.Failure : Toast.Style.Success,
@@ -146,12 +155,12 @@ export async function deliverResult(
       mode === "copy" && !result.copyOnly && result.clipboardText !== undefined
         ? `Copied remaining lines: ${command.title}`
         : (result.message ?? `Copied: ${command.title}`);
-    await showHUD(formatDeliveryMessage(copyMessage, result.warning));
+    await showDeliveryHUD(formatDeliveryMessage(copyMessage, result.warning));
     return;
   }
 
   await pasteResultPreservingClipboard(result);
-  await showHUD(formatDeliveryMessage(result.message ?? `Pasted: ${command.title}`, result.warning));
+  await showDeliveryHUD(formatDeliveryMessage(result.message ?? `Pasted: ${command.title}`, result.warning));
 }
 
 export async function runNoViewCommand(command: CommandDefinition): Promise<void> {
