@@ -1,4 +1,4 @@
-import { FindReplaceMode, findAndReplace } from "../../transforms/findReplace";
+import { FindReplaceMode, FindReplaceScope, findAndReplace } from "../../transforms/findReplace";
 import { CommandDefinition } from "../../types";
 
 function parseFindReplaceMode(raw: string | undefined): FindReplaceMode {
@@ -6,6 +6,13 @@ function parseFindReplaceMode(raw: string | undefined): FindReplaceMode {
     return raw;
   }
   return "literal";
+}
+
+function parseFindReplaceScope(raw: string | undefined): FindReplaceScope {
+  if (raw === "firstInText" || raw === "firstPerLine") {
+    return raw;
+  }
+  return "all";
 }
 
 export const findReplaceCommand: CommandDefinition = {
@@ -46,7 +53,25 @@ export const findReplaceCommand: CommandDefinition = {
         { title: "Regex (multiline)", value: "regexMultiline" },
       ],
     },
+    {
+      name: "scope",
+      label: "Scope",
+      type: "select",
+      defaultValue: "all",
+      inline: false,
+      options: [
+        { title: "All matches", value: "all" },
+        { title: "First match in text", value: "firstInText" },
+        { title: "First match per line", value: "firstPerLine" },
+      ],
+    },
   ],
   execute: (ctx) =>
-    findAndReplace(ctx.input, ctx.params.find ?? "", ctx.params.replace ?? "", parseFindReplaceMode(ctx.params.mode)),
+    findAndReplace(
+      ctx.input,
+      ctx.params.find ?? "",
+      ctx.params.replace ?? "",
+      parseFindReplaceMode(ctx.params.mode),
+      parseFindReplaceScope(ctx.params.scope),
+    ),
 };

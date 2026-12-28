@@ -4,7 +4,17 @@ import { EMAIL_REGEX_SOURCE, IP_REGEX_SOURCE, URL_REGEX_SOURCE, trimTrailingUrlP
 export { EMAIL_REGEX_SOURCE, IP_REGEX_SOURCE, URL_REGEX_SOURCE, trimTrailingUrlPunctuation };
 
 export type ExtractPatternType =
-  "emails" | "urls" | "ips" | "numbers" | "dates" | "filepaths" | "mentions" | "hashtags";
+  | "emails"
+  | "urls"
+  | "ips"
+  | "numbers"
+  | "dates"
+  | "filepaths"
+  | "mentions"
+  | "hashtags"
+  | "uuids";
+
+export type UuidVersionFilter = "any" | "1" | "3" | "4" | "5" | "6" | "7" | "8";
 
 const NUMBER_REGEX_SOURCE =
   "(?<![a-zA-Z0-9_.])[-+]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[eE][-+]?\\d+)?(?!\\.\\d|[a-zA-Z0-9_])";
@@ -28,6 +38,13 @@ const MENTION_REGEX_SOURCE = "(?<![a-zA-Z0-9._%+-])@[a-zA-Z0-9_](?:[a-zA-Z0-9_.-
 
 const HASHTAG_REGEX_SOURCE = "(?<![\\p{L}\\p{N}_&#])#[\\p{L}_][\\p{L}\\p{N}_]*";
 
+function getUuidRegexSource(uuidVersion: UuidVersionFilter = "any"): string {
+  if (uuidVersion === "any") {
+    return "\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b";
+  }
+  return `\\b[0-9a-f]{8}-[0-9a-f]{4}-${uuidVersion}[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\b`;
+}
+
 function trimTrailingSingleDot(value: string): string {
   if (value.endsWith(".") && !value.endsWith("..")) {
     return value.slice(0, -1);
@@ -35,7 +52,7 @@ function trimTrailingSingleDot(value: string): string {
   return value;
 }
 
-function getPatternRegex(pattern: ExtractPatternType): RegExp {
+function getPatternRegex(pattern: ExtractPatternType, uuidVersion: UuidVersionFilter = "any"): RegExp {
   switch (pattern) {
     case "emails":
       return new RegExp(EMAIL_REGEX_SOURCE, "g");
@@ -53,10 +70,17 @@ function getPatternRegex(pattern: ExtractPatternType): RegExp {
       return new RegExp(MENTION_REGEX_SOURCE, "g");
     case "hashtags":
       return new RegExp(HASHTAG_REGEX_SOURCE, "gu");
+    case "uuids":
+      return new RegExp(getUuidRegexSource(uuidVersion), "gi");
   }
 }
 
-export function extractPatterns(input: string, pattern: ExtractPatternType, unique: boolean): ExecutionResult {
+export function extractPatterns(
+  input: string,
+  pattern: ExtractPatternType,
+  unique: boolean,
+  options?: { uuidVersion?: UuidVersionFilter },
+): ExecutionResult {
   if (!input) {
     return {
       output: "",
@@ -64,7 +88,7 @@ export function extractPatterns(input: string, pattern: ExtractPatternType, uniq
     };
   }
 
-  const regex = getPatternRegex(pattern);
+  const regex = getPatternRegex(pattern, options?.uuidVersion);
   const rawMatches = input.match(regex) ?? [];
   const normalized = rawMatches.map((m) => {
     if (pattern === "urls") {
@@ -128,6 +152,7 @@ export function extractInformation(
   filter: string,
   replacement: string,
   settings: TransformSettings,
+  options?: { includePosition?: boolean },
 ): ExecutionResult {
   if (!filter) {
     throw new Error("Filter regular expression cannot be empty.");
@@ -143,14 +168,21 @@ export function extractInformation(
     throw new Error(`Invalid regular expression: ${err instanceof Error ? err.message : String(err)}`);
   }
 
+  const includePosition = options?.includePosition === true;
   const resolvedReplacement = replacement.replace(/\\(\\|n)/g, (_m, ch: string) => (ch === "n" ? "\n" : "\\"));
   const lines = splitLinesPreserveEmpty(input);
   const results: string[] = [];
 
-  for (const line of lines) {
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx += 1) {
+    const line = lines[lineIdx];
     const match = regexObject.exec(line);
     if (match) {
-      results.push(applyMatchReplacement(match, resolvedReplacement));
+      const value = applyMatchReplacement(match, resolvedReplacement);
+      if (includePosition) {
+        results.push(`${lineIdx + 1}:${match.index + 1}: ${value}`);
+      } else {
+        results.push(value);
+      }
     }
   }
 

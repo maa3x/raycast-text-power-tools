@@ -21,8 +21,16 @@ export const trimLinesCommand: CommandDefinition = {
         { title: "End only", value: "end" },
       ],
     },
+    {
+      name: "chars",
+      label: "Characters to Trim",
+      type: "text",
+      placeholder: "Leave empty for whitespace (e.g. -,)",
+      required: false,
+      inline: false,
+    },
   ],
   execute: (ctx) => ({
-    output: trimLines(ctx.input, (ctx.params.direction as "start" | "end" | "both") || "both"),
+    output: trimLines(ctx.input, (ctx.params.direction as "start" | "end" | "both") || "both", ctx.params.chars),
   }),
 };

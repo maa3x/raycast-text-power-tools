@@ -12,7 +12,7 @@ const {
   unicodeNormalizeCommand,
   findReplaceCommand,
 } = require("../src/lib/registry/sanitize.ts");
-const { prettifyMinify } = require("../src/lib/transforms/prettify.ts");
+const { detectCodeLanguage, prettifyMinify } = require("../src/lib/transforms/prettify.ts");
 const { prettifyMinifyCommand } = require("../src/lib/registry/prettify.ts");
 const { humanizeCron, humanizeText } = require("../src/lib/transforms/humanize.ts");
 
@@ -297,4 +297,81 @@ test("humanizeText: cron mode and auto-detection", () => {
   assert.equal(autoRes.output, "Every day at 00:00\nAt 00:00 every day\n1 KiB\nforty-two");
   assert.equal(autoRes.message, "Humanized 4 lines");
   assert.equal(autoRes.warning, undefined);
+});
+
+// ---------------------------------------------------------------------------
+// Phase 5: detectCodeLanguage + auto-detect + findReplace scope
+// ---------------------------------------------------------------------------
+
+test("detectCodeLanguage detects JSON, XML, HTML, SQL, CSS, JS, and returns null for unknown", () => {
+  assert.equal(detectCodeLanguage('{"a": 1, "b": [2, 3]}'), "json");
+  assert.equal(detectCodeLanguage('[1, 2, 3]'), "json");
+  assert.equal(detectCodeLanguage('<?xml version="1.0"?><root><item/></root>'), "xml");
+  assert.equal(detectCodeLanguage("<note><to>Alice</to></note>"), "xml");
+  assert.equal(detectCodeLanguage("<!DOCTYPE html><html><body><div>hi</div></body></html>"), "html");
+  assert.equal(detectCodeLanguage('<div class="card">hello</div>'), "html");
+  assert.equal(detectCodeLanguage("SELECT id, name FROM users WHERE active = 1;"), "sql");
+  assert.equal(detectCodeLanguage("-- comment\nINSERT INTO logs VALUES (1, 'ok');"), "sql");
+  assert.equal(detectCodeLanguage(".btn { color: red; padding: 8px; }"), "css");
+  assert.equal(detectCodeLanguage("@media (min-width: 768px) { .a { display: flex; } }"), "css");
+  assert.equal(detectCodeLanguage("const greet = (name) => `hi ${name}`;"), "javascript");
+  assert.equal(detectCodeLanguage("function add(a, b) { return a + b; }"), "javascript");
+  assert.equal(detectCodeLanguage(""), null);
+  assert.equal(detectCodeLanguage("just plain text without code"), null);
+});
+
+test("prettifyMinify supports auto-detection while manual selection overrides", () => {
+  const autoJson = prettifyMinify('{"a":1,"b":2}', "auto", "prettify", "2");
+  assert.equal(autoJson.output, '{\n  "a": 1,\n  "b": 2\n}');
+  assert.equal(autoJson.message, "Detected language: json");
+
+  const viaCmdAuto = run(prettifyMinifyCommand, "<a ><b/></a>", {
+    language: "json",
+    mode: "minify",
+    indent: "2",
+    autoDetect: "yes",
+  });
+  assert.equal(viaCmdAuto.output, "<a><b/></a>");
+  assert.equal(viaCmdAuto.message, "Detected language: xml");
+
+  // Manual selection overrides auto-detection
+  const viaCmdManual = run(prettifyMinifyCommand, '{"a":1}', {
+    language: "javascript",
+    mode: "prettify",
+    indent: "2",
+    autoDetect: "no",
+  });
+  assert.equal(viaCmdManual.message, undefined);
+
+  assert.throws(() => prettifyMinify("plain prose here", "auto", "prettify", "2"), /auto-detect/i);
+});
+
+test("findAndReplace supports scope: all, firstInText, firstPerLine", () => {
+  const all = findAndReplace("aa\naa", "a", "b", "literal", "all");
+  assert.equal(all.output, "bb\nbb");
+  assert.equal(all.message, "Replaced 4 matches");
+
+  const firstText = findAndReplace("aa\naa", "a", "b", "literal", "firstInText");
+  assert.equal(firstText.output, "ba\naa");
+  assert.equal(firstText.message, "Replaced 1 match");
+
+  const firstLine = findAndReplace("aa\naa", "a", "b", "literal", "firstPerLine");
+  assert.equal(firstLine.output, "ba\nba");
+  assert.equal(firstLine.message, "Replaced 2 matches");
+
+  // Preserves CRLF in firstPerLine
+  const crlf = findAndReplace("aa\r\ncc\r\naa", "a", "b", "literal", "firstPerLine");
+  assert.equal(crlf.output, "ba\r\ncc\r\nba");
+  assert.equal(crlf.message, "Replaced 2 matches");
+
+  // Regex captures work with firstPerLine
+  const regexLine = findAndReplace("x=1 x=2\nx=3 x=4", "x=(\\d)", "[$1]", "regex", "firstPerLine");
+  assert.equal(regexLine.output, "[1] x=2\n[3] x=4");
+  assert.equal(regexLine.message, "Replaced 2 matches");
+
+  // Via command definition (inline: false param)
+  const scopeParam = findReplaceCommand.parameters.find((p) => p.name === "scope");
+  assert.equal(scopeParam.inline, false);
+  const viaCmd = run(findReplaceCommand, "aa\naa", { find: "a", replace: "b", mode: "literal", scope: "firstPerLine" });
+  assert.equal(viaCmd.output, "ba\nba");
 });

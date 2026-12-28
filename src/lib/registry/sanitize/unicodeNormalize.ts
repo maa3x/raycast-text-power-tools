@@ -1,4 +1,9 @@
-import { UnicodeNormalizeForm, unicodeNormalizeLines } from "../../transforms/sanitize/unicodeNormalize";
+import {
+  UnicodeNormalizeForm,
+  UnicodeNormalizeReport,
+  formatUnicodeNormalizationChanges,
+  unicodeNormalizeLines,
+} from "../../transforms/sanitize/unicodeNormalize";
 import { CommandDefinition } from "../../types";
 
 export const unicodeNormalizeCommand: CommandDefinition = {
@@ -23,8 +28,30 @@ export const unicodeNormalizeCommand: CommandDefinition = {
         { title: "NFKD", value: "nfkd" },
       ],
     },
+    {
+      name: "report",
+      label: "Report",
+      type: "select",
+      defaultValue: "transformed",
+      inline: false,
+      options: [
+        { title: "Transformed text", value: "transformed" },
+        { title: "Changed characters only", value: "changedOnly" },
+      ],
+    },
   ],
-  execute: (ctx) => ({
-    output: unicodeNormalizeLines(ctx.input, (ctx.params.form as UnicodeNormalizeForm) || "nfc"),
-  }),
+  execute: (ctx) => {
+    const form = (ctx.params.form as UnicodeNormalizeForm) || "nfc";
+    const report: UnicodeNormalizeReport = ctx.params.report === "changedOnly" ? "changedOnly" : "transformed";
+    if (report === "changedOnly") {
+      const { output, changeCount } = formatUnicodeNormalizationChanges(ctx.input, form);
+      return {
+        output,
+        message: `${changeCount} changed character${changeCount === 1 ? "" : "s"}`,
+      };
+    }
+    return {
+      output: unicodeNormalizeLines(ctx.input, form, report),
+    };
+  },
 };

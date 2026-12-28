@@ -1,5 +1,5 @@
 import { parseIntParam } from "../../params";
-import { TruncatePosition, truncateLines } from "../../transforms/sanitize/truncate";
+import { TruncateBoundary, TruncatePosition, truncateLines } from "../../transforms/sanitize/truncate";
 import { CommandDefinition } from "../../types";
 
 export const truncateLinesCommand: CommandDefinition = {
@@ -36,6 +36,17 @@ export const truncateLinesCommand: CommandDefinition = {
       placeholder: "...",
       required: false,
     },
+    {
+      name: "boundary",
+      label: "Boundary",
+      type: "select",
+      defaultValue: "char",
+      inline: false,
+      options: [
+        { title: "Character", value: "char" },
+        { title: "Word boundary", value: "word" },
+      ],
+    },
   ],
   execute: (ctx) => ({
     output: truncateLines(
@@ -43,6 +54,7 @@ export const truncateLinesCommand: CommandDefinition = {
       parseIntParam(ctx.params.maxLength, 0, "Max length"),
       (ctx.params.position as TruncatePosition) || "end",
       ctx.params.ellipsis ?? "...",
+      (ctx.params.boundary as TruncateBoundary) || "char",
     ),
   }),
 };

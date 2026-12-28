@@ -7,14 +7,14 @@ export const filterLinesExcludeCommand: CommandDefinition = {
   title: "Filter Lines (Exclude)",
   category: "Filter",
   kind: "transform",
-  keywords: ["grep", "exclude", "remove", "invert", "regex", "copy", "cut"],
+  keywords: ["grep", "exclude", "remove", "invert", "regex", "copy", "cut", "block"],
   parameters: [
     {
       name: "filter",
       label: "Filter Pattern",
       type: "text",
       placeholder: "Text or regex to exclude...",
-      required: true,
+      required: false,
       historyKey: "history.filterText-string",
     },
     {
@@ -38,6 +38,22 @@ export const filterLinesExcludeCommand: CommandDefinition = {
         { title: "Cut matching lines", value: "cut" },
       ],
     },
+    {
+      name: "blockStart",
+      label: "Block Start Marker",
+      type: "text",
+      placeholder: "e.g. /* START */ or ```",
+      required: false,
+      inline: false,
+    },
+    {
+      name: "blockEnd",
+      label: "Block End Marker",
+      type: "text",
+      placeholder: "e.g. /* END */ or ```",
+      required: false,
+      inline: false,
+    },
   ],
   execute: (ctx) =>
     filterLines(ctx.input, ctx.params.filter ?? "", {
@@ -45,5 +61,7 @@ export const filterLinesExcludeCommand: CommandDefinition = {
       sourceType: (ctx.params.sourceType as FilterSourceType) || "string",
       target: (ctx.params.target as FilterTarget) || "replace",
       settings: ctx.settings,
+      blockStart: ctx.params.blockStart,
+      blockEnd: ctx.params.blockEnd,
     }),
 };

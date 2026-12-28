@@ -33,12 +33,20 @@ const {
   cleanWhitespace,
   sanitizeText,
   unicodeNormalizeLines,
+  formatUnicodeNormalizationChanges,
   truncateLines,
   redactObfuscate,
 } = require("../src/lib/transforms/sanitize.ts");
 
 const { extractInformation, extractPatterns } = require("../src/lib/transforms/extract.ts");
+const { evaluateRegexTestCases } = require("../src/lib/transforms/regexTest.ts");
 const { filterLines } = require("../src/lib/transforms/filter.ts");
+const {
+  filterHistoryEntries,
+  filterHistoryByKey,
+  getHistoryKeysForScope,
+  shouldClearHistoryKey,
+} = require("../src/lib/transforms/historyFilter.ts");
 
 function run(cmd, input, params = {}, settings = DEFAULT_SETTINGS) {
   return runDefinition(cmd, { input, clipboard: "", params, settings });
@@ -431,5 +439,260 @@ describe("filterLines", () => {
       () => filterLines("a", "[", { filterType: "include", sourceType: "regex", target: "replace", settings: DEFAULT_SETTINGS }),
       /invalid regular expression/i,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 5 upgrades
+// ---------------------------------------------------------------------------
+
+describe("Phase 5: sanitize, extract, filter, and historyFilter upgrades", () => {
+  it("trimLines strips only specified characters when chars is provided", () => {
+    assert.equal(trimLines("--a-b--", "both", "-"), "a-b");
+    assert.equal(trimLines("--a-b--", "start", "-"), "a-b--");
+    assert.equal(trimLines("--a-b--", "end", "-"), "--a-b");
+    assert.equal(trimLines("  --a--  ", "both", "-"), "  --a--  ");
+    assert.equal(trimLines(",,a,b,,", "both", ","), "a,b");
+    assert.equal(trimLines("  a  ", "both", ""), "a");
+
+    const charsParam = trimLinesCommand.parameters.find((p) => p.name === "chars");
+    assert.equal(charsParam.inline, false);
+    assert.equal(run(trimLinesCommand, "--a-b--", { direction: "both", chars: "-" }).output, "a-b");
+  });
+
+  it("cleanWhitespace supports maxBlankLines on surplus modes", () => {
+    // 5 consecutive empty lines between a and b => 6 newlines
+    assert.equal(cleanWhitespace("a\n\n\n\n\n\nb", "removeEmptySurplus", 2), "a\n\nb");
+    assert.equal(cleanWhitespace("a\n\n\n\n\n\nb", "removeEmptySurplus", 3), "a\n\n\nb");
+    assert.equal(cleanWhitespace("a\n\n\n\n\n\nb", "removeEmptySurplus", 1), "a\nb");
+    assert.equal(cleanWhitespace("a\n\n\n\n\n\nb", "removeEmptySurplus", 0), "a\nb");
+    assert.equal(cleanWhitespace("a\n   \n\t\n   \n\nb", "removeBlankSurplus", 2), "a\n   \nb");
+    assert.throws(() => cleanWhitespace("a\nb", "removeEmptySurplus", -1), /non-negative integer/i);
+
+    const maxParam = cleanWhitespaceCommand.parameters.find((p) => p.name === "maxBlankLines");
+    assert.equal(maxParam.inline, false);
+    assert.equal(
+      run(cleanWhitespaceCommand, "a\n\n\n\n\n\nb", { mode: "removeEmptySurplus", maxBlankLines: "2" }).output,
+      "a\n\nb",
+    );
+  });
+
+  it("sanitizeText supports allowedControl and reports preserved chars in command message", () => {
+    const input = "a\u0000b\u0007c\td\ne\rf";
+    assert.equal(sanitizeText(input, "control", "tab,newline"), "abc\td\nef");
+    assert.equal(sanitizeText(input, "control", "none"), "abcdef");
+    assert.equal(sanitizeText(input, "control", "tab,newline,cr"), "abc\td\ne\rf");
+
+    const allowedParam = sanitizeTextCommand.parameters.find((p) => p.name === "allowedControl");
+    assert.equal(allowedParam.inline, false);
+    assert.equal(allowedParam.defaultValue, "tab,newline");
+
+    const res = run(sanitizeTextCommand, "a\u0000\tb\nc", { mode: "control" });
+    assert.equal(res.output, "a\tb\nc");
+    assert.match(res.message, /tab/i);
+    assert.match(res.message, /newline/i);
+  });
+
+  it("unicodeNormalize supports changedOnly report showing only changed code points", () => {
+    const decomposed = "ae\u0301b";
+    assert.equal(unicodeNormalizeLines(decomposed, "nfc", "changedOnly"), "U+0065 U+0301 -> U+00E9");
+    assert.equal(formatUnicodeNormalizationChanges("abc", "nfc").changeCount, 0);
+    assert.equal(formatUnicodeNormalizationChanges("abc", "nfc").output, "");
+    assert.equal(unicodeNormalizeLines("ﬁ!", "nfkc", "changedOnly"), "U+FB01 -> U+0066 U+0069");
+
+    const reportParam = unicodeNormalizeCommand.parameters.find((p) => p.name === "report");
+    assert.equal(reportParam.inline, false);
+    const res = run(unicodeNormalizeCommand, "e\u0301", { form: "nfc", report: "changedOnly" });
+    assert.equal(res.output, "U+0065 U+0301 -> U+00E9");
+    assert.equal(res.message, "1 changed character");
+  });
+
+  it("truncateLines supports word boundary truncation including Persian text", () => {
+    assert.equal(truncateLines("سلام دوستان", 8, "end", "…", "word"), "سلام…");
+    assert.equal(truncateLines("hello world foo", 12, "end", "…", "word"), "hello world…");
+    assert.equal(truncateLines("supercalifragilistic", 8, "end", "…", "word"), "superca…");
+    assert.equal(truncateLines("one two three four", 11, "start", "…", "word"), "…three four");
+
+    const boundaryParam = truncateLinesCommand.parameters.find((p) => p.name === "boundary");
+    assert.equal(boundaryParam.inline, false);
+    assert.equal(
+      run(truncateLinesCommand, "سلام دوستان", {
+        maxLength: "8",
+        position: "end",
+        ellipsis: "…",
+        boundary: "word",
+      }).output,
+      "سلام…",
+    );
+  });
+
+  it("redactObfuscate supports consistent per-run pseudonym labels", () => {
+    const input =
+      "a@example.com contacted b@example.com, then a@example.com again from 10.0.0.1 and 10.0.0.2 (10.0.0.1) via https://a.test and https://b.test and https://a.test.";
+    const out = redactObfuscate(input, "redactAll", "[REDACTED]", true);
+    assert.equal(
+      out,
+      "[EMAIL_1] contacted [EMAIL_2], then [EMAIL_1] again from [IP_1] and [IP_2] ([IP_1]) via [URL_1] and [URL_2] and [URL_1].",
+    );
+
+    const consistentParam = redactObfuscateCommand.parameters.find((p) => p.name === "consistent");
+    assert.equal(consistentParam.inline, false);
+    assert.equal(
+      run(redactObfuscateCommand, "A@b.co and a@b.co and c@d.co", { mode: "redactEmail", consistent: "yes" }).output,
+      "[EMAIL_1] and [EMAIL_1] and [EMAIL_2]",
+    );
+  });
+
+  it("extractInformation supports includePosition with 1-based line:col", () => {
+    const input = "line1 no match\n  id=42 rest\n    id=99";
+    const res = extractInformation(input, "id=(\\d+)", "$1", DEFAULT_SETTINGS, { includePosition: true });
+    assert.equal(res.output, "2:3: 42\n3:5: 99");
+    assert.equal(res.message, "Extracted 2 item(s)");
+
+    const posParam = extractInformationCommand.parameters.find((p) => p.name === "includePosition");
+    assert.equal(posParam.inline, false);
+    assert.equal(
+      run(extractInformationCommand, "ok\n  id=42", { filter: "id=(\\d+)", replacement: "$1", includePosition: "yes" })
+        .output,
+      "2:3: 42",
+    );
+  });
+
+  it("extractPatterns extracts UUIDs and filters by version", () => {
+    const v4 = "550e8400-e29b-41d4-a716-446655440000";
+    const v7 = "018f3f9a-7c2b-7abc-8def-1234567890ab";
+    const input = `ids: ${v4}, ${v7}, ${v4}`;
+
+    assert.equal(extractPatterns(input, "uuids", false, { uuidVersion: "any" }).output, `${v4}\n${v7}\n${v4}`);
+    assert.equal(extractPatterns(input, "uuids", true, { uuidVersion: "any" }).output, `${v4}\n${v7}`);
+    assert.equal(extractPatterns(input, "uuids", false, { uuidVersion: "7" }).output, v7);
+    assert.equal(extractPatterns(input, "uuids", false, { uuidVersion: "4" }).output, `${v4}\n${v4}`);
+    assert.equal(extractPatterns(input, "uuids", false, { uuidVersion: "1" }).output, "");
+
+    const verParam = extractPatternsCommand.parameters.find((p) => p.name === "uuidVersion");
+    assert.equal(verParam.inline, false);
+    assert.equal(
+      run(extractPatternsCommand, input, { pattern: "uuids", unique: "no", uuidVersion: "7" }).output,
+      v7,
+    );
+  });
+
+  it("evaluateRegexTestCases returns per-case counts, matches, and pass/fail status", () => {
+    const results = evaluateRegexTestCases("\\d+", "g", [
+      { input: "x2", expectedCount: 1 },
+      { input: "abc", expectedCount: 0 },
+      { input: "a1 b22", expectedCount: 1 },
+    ]);
+    assert.equal(results.length, 3);
+    assert.equal(results[0].actualCount, 1);
+    assert.equal(results[0].matches[0].match, "2");
+    assert.equal(results[0].passed, true);
+    assert.equal(results[1].actualCount, 0);
+    assert.equal(results[1].matches.length, 0);
+    assert.equal(results[1].passed, true);
+    assert.equal(results[2].actualCount, 2);
+    assert.equal(results[2].passed, false);
+
+    const invalid = evaluateRegexTestCases("[", "g", [{ input: "a", expectedCount: 0 }]);
+    assert.equal(invalid[0].passed, false);
+    assert.ok(invalid[0].error);
+  });
+
+  it("filterLinesInclude merges overlapping contextBefore/contextAfter without duplicates", () => {
+    const lines = ["L1", "L2", "L3 match", "L4 match", "L5", "L6"].join("\n");
+    const res = filterLines(lines, "match", {
+      filterType: "include",
+      sourceType: "string",
+      target: "replace",
+      settings: DEFAULT_SETTINGS,
+      contextBefore: 1,
+      contextAfter: 1,
+    });
+    assert.equal(res.output, "L2\nL3 match\nL4 match\nL5");
+    assert.equal(res.message, "4 of 6 line(s) matched");
+
+    const beforeParam = filterLinesIncludeCommand.parameters.find((p) => p.name === "contextBefore");
+    const afterParam = filterLinesIncludeCommand.parameters.find((p) => p.name === "contextAfter");
+    assert.equal(beforeParam.inline, false);
+    assert.equal(afterParam.inline, false);
+
+    const cmdRes = run(filterLinesIncludeCommand, lines, {
+      filter: "match",
+      contextBefore: "1",
+      contextAfter: "1",
+    });
+    assert.equal(cmdRes.output, "L2\nL3 match\nL4 match\nL5");
+  });
+
+  it("filterLinesExclude excludes delimited multiline blocks and validates markers", () => {
+    const input = ["before", "/* START */", "inside 1", "inside 2", "/* END */", "after"].join("\n");
+    const res = filterLines(input, "", {
+      filterType: "exclude",
+      sourceType: "string",
+      target: "replace",
+      settings: DEFAULT_SETTINGS,
+      blockStart: "/* START */",
+      blockEnd: "/* END */",
+    });
+    assert.equal(res.output, "before\nafter");
+
+    const fenced = ["keep1", "```", "code", "```", "keep2"].join("\n");
+    assert.equal(
+      run(filterLinesExcludeCommand, fenced, { filter: "", blockStart: "```", blockEnd: "```" }).output,
+      "keep1\nkeep2",
+    );
+
+    const startParam = filterLinesExcludeCommand.parameters.find((p) => p.name === "blockStart");
+    const endParam = filterLinesExcludeCommand.parameters.find((p) => p.name === "blockEnd");
+    assert.equal(startParam.inline, false);
+    assert.equal(endParam.inline, false);
+
+    assert.throws(
+      () => run(filterLinesExcludeCommand, "a\nb", { filter: "", blockStart: "START" }),
+      /both block start and block end/i,
+    );
+    assert.throws(() => run(filterLinesExcludeCommand, "a\nb", { filter: "" }), /cannot be empty/i);
+  });
+
+  it("historyFilter supports scoped and age-based filtering plus legacy plain strings", () => {
+    const now = Date.parse("2026-12-28T00:00:00Z");
+    const day = 86_400_000;
+    const entries = [
+      { value: "old", createdAt: now - 40 * day },
+      { value: "recent", createdAt: now - 5 * day },
+      "legacy-plain-string",
+    ];
+
+    assert.deepEqual(getHistoryKeysForScope("filter"), ["history.filterText-string"]);
+    assert.deepEqual(getHistoryKeysForScope("extract"), ["history.extractInfo-filter", "history.extractInfo-replacement"]);
+    assert.equal(shouldClearHistoryKey("history.extractInfo-filter", "filter"), false);
+    assert.equal(shouldClearHistoryKey("history.extractInfo-filter", "extract"), true);
+    assert.equal(shouldClearHistoryKey("recentOutputs", "both"), false);
+
+    const ageFiltered = filterHistoryEntries(entries, { scope: "filter", entryCategory: "filter", olderThanDays: 30, now });
+    assert.equal(ageFiltered.removed.length, 1);
+    assert.equal(ageFiltered.removed[0].value, "old");
+    assert.equal(ageFiltered.kept.length, 2);
+
+    const outOfScope = filterHistoryEntries(entries, { scope: "extract", entryCategory: "filter" });
+    assert.equal(outOfScope.removed.length, 0);
+    assert.equal(outOfScope.kept.length, 3);
+
+    const clearAllInScope = filterHistoryEntries(entries, { scope: "both", entryCategory: "extract" });
+    assert.equal(clearAllInScope.removed.length, 3);
+    assert.equal(clearAllInScope.kept.length, 0);
+
+    const byKey = filterHistoryByKey(
+      {
+        "history.filterText-string": [{ value: "keep-filter", createdAt: now - 10 * day }],
+        "history.extractInfo-filter": [{ value: "drop-extract", createdAt: now - 10 * day }],
+        "recentOutputs": [{ value: "keep-output", createdAt: now - 100 * day }],
+      },
+      { scope: "extract", now },
+    );
+    assert.equal(byKey.removedCount, 1);
+    assert.equal(byKey.store["history.filterText-string"].length, 1);
+    assert.equal(byKey.store["history.extractInfo-filter"].length, 0);
+    assert.equal(byKey.store["recentOutputs"].length, 1);
   });
 });

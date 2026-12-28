@@ -1,5 +1,6 @@
 export { redactObfuscate, type RedactObfuscateMode } from "./sanitize/redact";
 export {
+  parseAllowedControlChars,
   removeAnsiEscapeCodes,
   removeControlCharacters,
   removeDiacritics,
@@ -9,8 +10,13 @@ export {
   type SanitizeTextMode,
 } from "./sanitize/sanitizeText";
 export { trimLines } from "./sanitize/trim";
-export { truncateLines, type TruncatePosition } from "./sanitize/truncate";
-export { unicodeNormalizeLines, type UnicodeNormalizeForm } from "./sanitize/unicodeNormalize";
+export { truncateLines, type TruncateBoundary, type TruncatePosition } from "./sanitize/truncate";
+export {
+  formatUnicodeNormalizationChanges,
+  unicodeNormalizeLines,
+  type UnicodeNormalizeForm,
+  type UnicodeNormalizeReport,
+} from "./sanitize/unicodeNormalize";
 export {
   cleanWhitespace,
   removeEmptyOrBlankLines,

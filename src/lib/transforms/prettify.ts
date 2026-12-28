@@ -1075,9 +1075,75 @@ function minifyXml(input: string): string {
   return parts.join("");
 }
 
+const SQL_LEADING_COMMENTS = /^(?:\s*(?:--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/))*/;
+const SQL_START_REGEX =
+  /^(?:WITH\b[\s\S]*\bSELECT\b|SELECT\b|INSERT\s+INTO\b|UPDATE\b[\s\S]*\bSET\b|DELETE\s+FROM\b|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP(?:ORARY)?\s+)?(?:TABLE|VIEW|INDEX|DATABASE|SCHEMA|FUNCTION|PROCEDURE|TRIGGER)\b|ALTER\s+(?:TABLE|VIEW|INDEX|DATABASE|SCHEMA)\b|DROP\s+(?:TABLE|VIEW|INDEX|DATABASE|SCHEMA)\b|TRUNCATE\s+(?:TABLE\s+)?\w|MERGE\s+INTO\b|GRANT\b|REVOKE\b|EXPLAIN\b|BEGIN\b|COMMIT\b|ROLLBACK\b)/i;
+const HTML_TAG_REGEX =
+  /<(?:!DOCTYPE\s+html\b|\/?(?:html|head|body|div|span|p|script|style|section|article|header|footer|main|nav|aside|ul|ol|li|table|thead|tbody|tr|td|th|form|input|textarea|select|option|button|label|img|br|hr|meta|link|title|h[1-6]|pre|code|canvas|iframe)\b|a\b[^>]*\bhref=)/i;
+const JS_SYNTAX_REGEX =
+  /(?:^|[;\n{])\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\b|class\b|const\s+[\w{[]|let\s+[\w{[]|var\s+[\w{[]|import\s+|return\b|if\s*\(|for\s*\(|while\s*\(|switch\s*\(|try\s*\{)|=>|\bconsole\.\w+\s*\(|\bmodule\.exports\b|\brequire\s*\(|\b(?:document|window)\.\w+/m;
+const CSS_AT_RULE_REGEX = /^\s*@(?:media|import|keyframes|supports|font-face|layer|container|charset|namespace)\b/m;
+const CSS_RULE_REGEX = /(?:^|[}\s])[.#*:a-zA-Z[][^{};]*\{\s*(?:--[a-zA-Z0-9-]+|[a-zA-Z-]+)\s*:\s*[^;{}]+(?:;|\s*\})/;
+
+export function detectCodeLanguage(input: string): PrettifyLanguage | null {
+  const trimmed = input.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+
+  // 1. Valid JSON
+  const first = trimmed[0];
+  if (
+    first === "{" ||
+    first === "[" ||
+    first === '"' ||
+    first === "-" ||
+    (first >= "0" && first <= "9") ||
+    trimmed === "true" ||
+    trimmed === "false" ||
+    trimmed === "null"
+  ) {
+    try {
+      JSON.parse(trimmed);
+      return "json";
+    } catch {
+      // Not valid JSON; continue checking other languages.
+    }
+  }
+
+  // 2. XML vs HTML
+  if (/^<\?xml\b/i.test(trimmed)) {
+    return "xml";
+  }
+  if (/^<!DOCTYPE\s+html\b/i.test(trimmed) || HTML_TAG_REGEX.test(trimmed)) {
+    return "html";
+  }
+  if (/^<!DOCTYPE\b/i.test(trimmed) || /^<[a-zA-Z][\w:-]*(?:\s[^>]*)?(?:\/>|>[\s\S]*<\/[a-zA-Z][\w:-]*\s*>)/.test(trimmed)) {
+    return "xml";
+  }
+
+  // 3. SQL (strip leading SQL comments first)
+  const sqlCandidate = trimmed.replace(SQL_LEADING_COMMENTS, "").trimStart();
+  if (SQL_START_REGEX.test(sqlCandidate)) {
+    return "sql";
+  }
+
+  // 4. JavaScript (checked before CSS because both use braces)
+  if (JS_SYNTAX_REGEX.test(trimmed)) {
+    return "javascript";
+  }
+
+  // 5. CSS
+  if (CSS_AT_RULE_REGEX.test(trimmed) || CSS_RULE_REGEX.test(trimmed)) {
+    return "css";
+  }
+
+  return null;
+}
+
 export function prettifyMinify(
   input: string,
-  language: PrettifyLanguage,
+  language: PrettifyLanguage | "auto",
   mode: PrettifyMode,
   indent: PrettifyIndent,
 ): ExecutionResult {
@@ -1085,58 +1151,66 @@ export function prettifyMinify(
     return { output: "" };
   }
 
+  let resolvedLanguage: PrettifyLanguage;
+  let detectedMessage: string | undefined;
+  if (language === "auto") {
+    const detected = detectCodeLanguage(input);
+    if (!detected) {
+      throw new Error("Could not auto-detect code language. Please select a language explicitly.");
+    }
+    resolvedLanguage = detected;
+    detectedMessage = `Detected language: ${detected}`;
+  } else {
+    resolvedLanguage = language;
+  }
+
   const useTabs = indent === "tab";
   const indentSize = useTabs ? 2 : Number(indent);
 
-  switch (language) {
-    case "json":
-      return { output: formatJson(input, mode, indent) };
-    case "sql":
-      if (mode === "minify") {
-        return { output: minifySql(input) };
-      }
-      return {
-        output: formatSql(input, {
+  const format = (): string => {
+    switch (resolvedLanguage) {
+      case "json":
+        return formatJson(input, mode, indent);
+      case "sql":
+        if (mode === "minify") {
+          return minifySql(input);
+        }
+        return formatSql(input, {
           tabWidth: indentSize,
           useTabs,
-        }),
-      };
-    case "javascript":
-      if (mode === "minify") {
-        return { output: minifyJs(input) };
-      }
-      return {
-        output: beautify.js(
+        });
+      case "javascript":
+        if (mode === "minify") {
+          return minifyJs(input);
+        }
+        return beautify.js(
           input,
           useTabs ? { indent_with_tabs: true } : { indent_size: indentSize, indent_char: " " },
-        ),
-      };
-    case "html":
-      if (mode === "minify") {
-        return { output: minifyHtml(input) };
-      }
-      return {
-        output: beautify.html(
+        );
+      case "html":
+        if (mode === "minify") {
+          return minifyHtml(input);
+        }
+        return beautify.html(
           input,
           useTabs ? { indent_with_tabs: true } : { indent_size: indentSize, indent_char: " " },
-        ),
-      };
-    case "css":
-      if (mode === "minify") {
-        return { output: minifyCss(input) };
-      }
-      return {
-        output: beautify.css(
+        );
+      case "css":
+        if (mode === "minify") {
+          return minifyCss(input);
+        }
+        return beautify.css(
           input,
           useTabs ? { indent_with_tabs: true } : { indent_size: indentSize, indent_char: " " },
-        ),
-      };
-    case "xml":
-      if (mode === "minify") {
-        return { output: minifyXml(input) };
-      }
-      return {
-        output: formatXml(input, useTabs ? "\t" : " ".repeat(indentSize)),
-      };
-  }
+        );
+      case "xml":
+        if (mode === "minify") {
+          return minifyXml(input);
+        }
+        return formatXml(input, useTabs ? "\t" : " ".repeat(indentSize));
+    }
+  };
+
+  const output = format();
+  return detectedMessage ? { output, message: detectedMessage } : { output };
 }

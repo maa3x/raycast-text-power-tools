@@ -1,8 +1,8 @@
 import { CommandDefinition } from "../types";
 import { PrettifyIndent, PrettifyLanguage, PrettifyMode, prettifyMinify } from "../transforms/prettify";
 
-function parseLanguage(raw: string | undefined): PrettifyLanguage {
-  if (raw === "sql" || raw === "javascript" || raw === "html" || raw === "css" || raw === "xml") {
+function parseLanguage(raw: string | undefined): PrettifyLanguage | "auto" {
+  if (raw === "auto" || raw === "sql" || raw === "javascript" || raw === "html" || raw === "css" || raw === "xml") {
     return raw;
   }
   return "json";
@@ -40,6 +40,8 @@ export const prettifyMinifyCommand: CommandDefinition = {
     "html",
     "css",
     "xml",
+    "auto",
+    "detect",
   ],
   parameters: [
     {
@@ -77,11 +79,22 @@ export const prettifyMinifyCommand: CommandDefinition = {
         { title: "Tab", value: "tab" },
       ],
     },
+    {
+      name: "autoDetect",
+      label: "Auto-detect Language",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No (use selected language)", value: "no" },
+        { title: "Yes (detect from input)", value: "yes" },
+      ],
+    },
   ],
   execute: (ctx) =>
     prettifyMinify(
       ctx.input,
-      parseLanguage(ctx.params.language),
+      ctx.params.autoDetect === "yes" ? "auto" : parseLanguage(ctx.params.language),
       parseMode(ctx.params.mode),
       parseIndent(ctx.params.indent),
     ),

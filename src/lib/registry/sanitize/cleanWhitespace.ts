@@ -1,3 +1,4 @@
+import { parseIntParam } from "../../params";
 import { CleanWhitespaceMode, cleanWhitespace } from "../../transforms/sanitize/whitespace";
 import { CommandDefinition } from "../../types";
 
@@ -29,8 +30,20 @@ export const cleanWhitespaceCommand: CommandDefinition = {
         { title: "Remove surplus blank lines", value: "removeBlankSurplus" },
       ],
     },
+    {
+      name: "maxBlankLines",
+      label: "Max Consecutive Newlines (surplus modes)",
+      type: "number",
+      placeholder: "2 (keeps 1 blank line)",
+      required: false,
+      inline: false,
+    },
   ],
-  execute: (ctx) => ({
-    output: cleanWhitespace(ctx.input, (ctx.params.mode as CleanWhitespaceMode) || "collapseSpaces"),
-  }),
+  execute: (ctx) => {
+    const rawMax = ctx.params.maxBlankLines?.trim();
+    const maxBlankLines = rawMax ? parseIntParam(rawMax, 0, "Max blank lines") : undefined;
+    return {
+      output: cleanWhitespace(ctx.input, (ctx.params.mode as CleanWhitespaceMode) || "collapseSpaces", maxBlankLines),
+    };
+  },
 };

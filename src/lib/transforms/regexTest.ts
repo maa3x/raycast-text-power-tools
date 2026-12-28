@@ -151,6 +151,49 @@ export function evaluateRegex(input: string, pattern: string, flags = "gm", maxM
   return { matches, truncated };
 }
 
+export interface RegexTestCase {
+  input: string;
+  expectedCount?: number;
+}
+
+export interface RegexTestCaseResult {
+  input: string;
+  expectedCount?: number;
+  actualCount: number;
+  matches: RegexMatchItem[];
+  passed: boolean;
+  error?: string;
+}
+
+export function evaluateRegexTestCases(
+  pattern: string,
+  flags: string,
+  cases: Array<{ input: string; expectedCount?: number }>,
+): RegexTestCaseResult[] {
+  return cases.map((testCase) => {
+    const res = evaluateRegex(testCase.input, pattern, flags);
+    if (res.error) {
+      return {
+        input: testCase.input,
+        expectedCount: testCase.expectedCount,
+        actualCount: 0,
+        matches: [],
+        passed: false,
+        error: res.error,
+      };
+    }
+    const actualCount = res.matches.length;
+    const passed = testCase.expectedCount === undefined ? true : actualCount === testCase.expectedCount;
+    return {
+      input: testCase.input,
+      expectedCount: testCase.expectedCount,
+      actualCount,
+      matches: res.matches,
+      passed,
+    };
+  });
+}
+
 export function applyRegexReplacement(
   input: string,
   pattern: string,
