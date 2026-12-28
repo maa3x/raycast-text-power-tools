@@ -1,11 +1,14 @@
 import { CommandBrowser, CommandBrowserCustomViews } from "./components/CommandBrowser";
 import { OptionListView } from "./components/OptionListView";
 import { SANITIZE_COMMANDS } from "./lib/registry/sanitize";
+import { ADVANCED_COMMANDS } from "./lib/registry/advanced";
+
+const COMMANDS = [...SANITIZE_COMMANDS, ...ADVANCED_COMMANDS.filter((c) => c.category === "Sanitize")];
 
 const CUSTOM_VIEWS: CommandBrowserCustomViews = {
   renderOptionList: (props) => <OptionListView {...props} />,
 };
 
 export default function Command() {
-  return <CommandBrowser commands={SANITIZE_COMMANDS} customViews={CUSTOM_VIEWS} />;
+  return <CommandBrowser commands={COMMANDS} customViews={CUSTOM_VIEWS} />;
 }

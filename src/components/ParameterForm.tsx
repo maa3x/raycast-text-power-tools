@@ -1,11 +1,13 @@
 import { Action, ActionPanel, Form, Icon, Toast, showToast, useNavigation } from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PipelineStep, savedStep } from "../lib/pipelines";
+import { ToolPreset } from "../lib/presets";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
+import { ManagePresetsList, SavePresetForm } from "./PresetForms";
 import { ResultView } from "./ResultView";
 import { deliverResult } from "./executor";
-import { getHistory, getSavedCommandParams, resetCommandParams } from "./storage";
+import { getHistory, getSavedCommandParams, getToolPresets, resetCommandParams } from "./storage";
 
 interface ParameterFormProps {
   command: CommandDefinition;
@@ -32,6 +34,8 @@ export function ParameterForm({
   const params = useMemo(() => command.parameters ?? [], [command]);
   const [histories, setHistories] = useState<Record<string, string[]>>({});
   const [savedParams, setSavedParams] = useState<Record<string, string> | undefined>(undefined);
+  const [presets, setPresets] = useState<ToolPreset[]>([]);
+  const [activePresetParams, setActivePresetParams] = useState<Record<string, string> | undefined>(undefined);
   const [isReady, setIsReady] = useState<boolean>(params.length === 0);
   const [direction, setDirection] = useState(initialParams?.direction);
   const [secretNonce, setSecretNonce] = useState(0);
@@ -39,6 +43,7 @@ export function ParameterForm({
   const [ignoreInitialParams, setIgnoreInitialParams] = useState<boolean>(false);
   const [inputText, setInputText] = useState<string>(initialInput);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | undefined>>({});
+  const currentValuesRef = useRef<Record<string, string>>({});
 
   useEffect(() => {
     setInputText(initialInput);
@@ -60,13 +65,15 @@ export function ParameterForm({
         }
         return loaded;
       })();
-      const [loadedHistories, loadedSaved] = await Promise.all([
+      const [loadedHistories, loadedSaved, loadedPresets] = await Promise.all([
         historyPromise,
         getSavedCommandParams(command.id).catch(() => undefined),
+        getToolPresets(command.id).catch(() => [] as ToolPreset[]),
       ]);
       if (!cancelled) {
         setHistories(loadedHistories);
         setSavedParams(loadedSaved);
+        setPresets(loadedPresets);
         setDirection((prev) => prev || loadedSaved?.direction);
         setIsReady(true);
       }
@@ -80,14 +87,26 @@ export function ParameterForm({
     try {
       await resetCommandParams(command.id);
       setSavedParams(undefined);
+      setActivePresetParams(undefined);
       setIgnoreInitialParams(true);
       setDirection(undefined);
       setFieldErrors({});
+      currentValuesRef.current = {};
       setResetNonce((n) => n + 1);
       await showToast({ style: Toast.Style.Success, title: "Parameters reset to defaults" });
     } catch (err) {
       await showFailureToast(err, { title: "Failed to reset parameters" });
     }
+  }
+
+  function applyPreset(preset: ToolPreset) {
+    setActivePresetParams({ ...preset.params });
+    setIgnoreInitialParams(true);
+    setDirection(preset.params.direction);
+    setFieldErrors({});
+    currentValuesRef.current = { ...preset.params };
+    setResetNonce((n) => n + 1);
+    void showToast({ style: Toast.Style.Success, title: `Loaded preset: ${preset.name}` });
   }
 
   async function handleSubmit(formValues: Record<string, string>) {
@@ -163,15 +182,57 @@ export function ParameterForm({
         <ActionPanel>
           <Action.SubmitForm title="Run Command" onSubmit={handleSubmit} />
           {params.length > 0 ? (
-            <Action
-              title="Reset Parameters to Defaults"
-              icon={Icon.RotateAntiClockwise}
-              shortcut={{
-                macOS: { modifiers: ["cmd", "shift"], key: "r" },
-                Windows: { modifiers: ["ctrl", "shift"], key: "r" },
-              }}
-              onAction={() => void handleResetToDefaults()}
-            />
+            <>
+              <ActionPanel.Submenu title="Named Presets" icon={Icon.Bookmark}>
+                <Action
+                  title="Save Current as Preset"
+                  icon={Icon.Plus}
+                  onAction={() =>
+                    push(
+                      <SavePresetForm
+                        command={command}
+                        params={{ ...currentValuesRef.current }}
+                        onSaved={(updated) => setPresets(updated)}
+                      />,
+                    )
+                  }
+                />
+                {presets.length > 0 ? (
+                  <ActionPanel.Section title="Load Preset">
+                    {presets.map((preset) => (
+                      <Action
+                        key={preset.id}
+                        title={`Load: ${preset.name}`}
+                        icon={Icon.Download}
+                        onAction={() => applyPreset(preset)}
+                      />
+                    ))}
+                  </ActionPanel.Section>
+                ) : null}
+                <Action
+                  title="Manage Presets"
+                  icon={Icon.List}
+                  onAction={() =>
+                    push(
+                      <ManagePresetsList
+                        command={command}
+                        onLoadPreset={applyPreset}
+                        onPresetsChanged={(updated) => setPresets(updated)}
+                      />,
+                    )
+                  }
+                />
+              </ActionPanel.Submenu>
+              <Action
+                title="Reset Parameters to Defaults"
+                icon={Icon.RotateAntiClockwise}
+                shortcut={{
+                  macOS: { modifiers: ["cmd", "shift"], key: "r" },
+                  Windows: { modifiers: ["ctrl", "shift"], key: "r" },
+                }}
+                onAction={() => void handleResetToDefaults()}
+              />
+            </>
           ) : null}
         </ActionPanel>
       }
@@ -179,9 +240,12 @@ export function ParameterForm({
       <Form.Description title="Command" text={command.title} />
       {isReady
         ? params.map((p) => {
+            const presetParam = activePresetParams?.[p.name];
+            const hasPresetParam = presetParam !== undefined && presetParam !== "";
             const initialParam = !ignoreInitialParams ? initialParams?.[p.name] : undefined;
             const hasInitialParam = initialParam !== undefined && initialParam !== "";
             const hasSavedParam =
+              !activePresetParams &&
               p.persist !== false &&
               savedParams !== undefined &&
               Object.prototype.hasOwnProperty.call(savedParams, p.name) &&
@@ -190,17 +254,28 @@ export function ParameterForm({
             const fieldKey = `${p.name}-${resetNonce}`;
 
             if (p.type === "select" && p.options) {
+              const validPreset =
+                hasPresetParam && p.options.some((opt) => opt.value === presetParam) ? presetParam : undefined;
               const validInitial =
                 hasInitialParam && p.options.some((opt) => opt.value === initialParam) ? initialParam : undefined;
               const validSaved =
                 savedParam !== undefined && p.options.some((opt) => opt.value === savedParam) ? savedParam : undefined;
+              const effectiveDefault = validPreset ?? validInitial ?? validSaved ?? p.defaultValue ?? p.options[0]?.value;
+              if (p.persist !== false && currentValuesRef.current[p.name] === undefined && effectiveDefault !== undefined) {
+                currentValuesRef.current[p.name] = effectiveDefault;
+              }
               return (
                 <Form.Dropdown
                   key={fieldKey}
                   id={p.name}
                   title={p.label}
-                  onChange={p.name === "direction" ? setDirection : undefined}
-                  defaultValue={validInitial ?? validSaved ?? p.defaultValue ?? p.options[0]?.value}
+                  onChange={(val) => {
+                    currentValuesRef.current[p.name] = val;
+                    if (p.name === "direction") {
+                      setDirection(val);
+                    }
+                  }}
+                  defaultValue={effectiveDefault}
                 >
                   {p.options.map((opt) => (
                     <Form.Dropdown.Item key={opt.value} value={opt.value} title={opt.title} />
@@ -214,9 +289,14 @@ export function ParameterForm({
             }
             const recent = histories[p.name];
             const usableSaved = savedParam !== undefined && (!p.required || savedParam !== "") ? savedParam : undefined;
-            const initialValue = hasInitialParam
-              ? initialParam
-              : (usableSaved ?? p.defaultValue ?? (recent?.[0] || ""));
+            const initialValue = hasPresetParam
+              ? presetParam
+              : hasInitialParam
+                ? initialParam
+                : (usableSaved ?? p.defaultValue ?? (recent?.[0] || ""));
+            if (p.persist !== false && currentValuesRef.current[p.name] === undefined) {
+              currentValuesRef.current[p.name] = initialValue;
+            }
             return (
               <Form.TextField
                 key={fieldKey}
@@ -225,7 +305,8 @@ export function ParameterForm({
                 placeholder={p.placeholder ?? p.defaultValue}
                 defaultValue={initialValue}
                 error={fieldErrors[p.name]}
-                onChange={() => {
+                onChange={(val) => {
+                  currentValuesRef.current[p.name] = val;
                   if (fieldErrors[p.name]) {
                     setFieldErrors((prev) => ({ ...prev, [p.name]: undefined }));
                   }

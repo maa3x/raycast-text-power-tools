@@ -23,15 +23,17 @@ import {
   PipelineRunResult,
   PipelineStep,
   STARTER_PIPELINES,
-  runPipeline,
   needsSigningKey,
+  pipelineHasSensitiveStep,
+  pipelineNeedsSigningKey,
+  runPipeline,
 } from "../lib/pipelines";
 import { getSafeFence } from "../lib/text";
 import { CATEGORY_LABELS, CommandDefinition, ExecutionResult } from "../lib/types";
 import { ResultView } from "./ResultView";
 import { deliverResult, readInputAndClipboard } from "./executor";
 import { getTransformSettings } from "./settings";
-import { deletePipeline, getSavedPipelines, savePipeline } from "./storage";
+import { deletePipeline, getPrivateIds, getSavedPipelines, savePipeline } from "./storage";
 
 type InputSource = "selection" | "clipboard" | "custom";
 
@@ -177,13 +179,18 @@ interface PipelineEditorProps {
   mode: "create" | "edit" | "duplicate";
   initialPipeline: PipelineDefinition;
   commandsById: ReadonlyMap<string, CommandDefinition>;
+  privateIds: readonly string[];
   onSaved: () => Promise<void> | void;
 }
 
-function PipelineEditor({ mode, initialPipeline, commandsById, onSaved }: PipelineEditorProps) {
+function PipelineEditor({ mode, initialPipeline, commandsById, privateIds, onSaved }: PipelineEditorProps) {
   const { push, pop } = useNavigation();
   const [steps, setSteps] = useState<PipelineStep[]>(() =>
-    initialPipeline.steps.map((s) => ({ commandId: s.commandId, params: { ...s.params } })),
+    initialPipeline.steps.map((s) => ({
+      commandId: s.commandId,
+      params: { ...s.params },
+      ...(s.enabled === false ? { enabled: false } : {}),
+    })),
   );
 
   const pipelineCommands = useMemo(
@@ -249,11 +256,113 @@ function PipelineEditor({ mode, initialPipeline, commandsById, onSaved }: Pipeli
         initialParams={step.params}
         submitTitle="Update Step"
         onSubmitParams={(params) => {
-          setSteps((prev) => prev.map((s, i) => (i === index ? { commandId: s.commandId, params: { ...params } } : s)));
+          setSteps((prev) =>
+            prev.map((s, i) => (i === index ? { ...s, commandId: s.commandId, params: { ...params } } : s)),
+          );
           pop();
         }}
       />,
     );
+  }
+
+  function toggleStepEnabled(index: number) {
+    setSteps((prev) =>
+      prev.map((s, i) => {
+        if (i !== index) {
+          return s;
+        }
+        const nextEnabled = s.enabled === false;
+        if (nextEnabled) {
+          const rest = { commandId: s.commandId, params: { ...s.params } };
+          return rest;
+        }
+        return { ...s, enabled: false };
+      }),
+    );
+  }
+
+  async function runUpToStep(index: number, keys?: Record<string, string>) {
+    const requiresKey = pipelineNeedsSigningKey(steps, index);
+    if (!keys && requiresKey) {
+      push(
+        <Form
+          navigationTitle={`Run Steps 1–${index + 1}`}
+          actions={
+            <ActionPanel>
+              <Action.SubmitForm
+                title="Continue"
+                onSubmit={async (values: Record<string, string>) => {
+                  const missing = steps
+                    .slice(0, index + 1)
+                    .some((s, i) => s.enabled !== false && needsSigningKey(s) && !values[String(i)]);
+                  if (missing) {
+                    await showFailureToast("Signing key required", { title: "Enter all signing keys" });
+                    return;
+                  }
+                  pop();
+                  await runUpToStep(index, values);
+                }}
+              />
+            </ActionPanel>
+          }
+        >
+          {steps.slice(0, index + 1).map((step, i) =>
+            step.enabled !== false && needsSigningKey(step) ? (
+              <Form.PasswordField key={i} id={String(i)} title={`Step ${i + 1} Signing Key`} />
+            ) : null,
+          )}
+        </Form>,
+      );
+      return;
+    }
+
+    try {
+      const { input, clipboard } = await readInputAndClipboard();
+      const runnableSteps = steps.map((step, i) =>
+        i <= index && step.enabled !== false && needsSigningKey(step)
+          ? { ...step, params: { ...step.params, secret: keys?.[String(i)] ?? "" } }
+          : step,
+      );
+      const res = runPipeline(
+        runnableSteps,
+        commandsById,
+        input,
+        clipboard,
+        getTransformSettings(),
+        false,
+        index,
+      );
+      const partialPipeline: PipelineDefinition = {
+        ...initialPipeline,
+        name: `${initialPipeline.name || "Pipeline"} (Steps 1–${index + 1})`,
+        steps: steps.slice(0, index + 1),
+      };
+      const isPrivate = pipelineHasSensitiveStep(steps, privateIds);
+      const execResult: ExecutionResult = {
+        output: res.output,
+        warning: res.warning,
+        message: `${res.steps.length} active ${res.steps.length === 1 ? "step" : "steps"} (up to step ${index + 1})`,
+        ...(isPrivate
+          ? {}
+          : {
+              history: {
+                input,
+                stepIds: steps.map((step) => step.commandId),
+                isPipeline: true,
+              },
+            }),
+      };
+      push(
+        <ResultView
+          command={toSyntheticCommand(partialPipeline)}
+          result={execResult}
+          input={input}
+          chainSteps={steps.slice(0, index + 1)}
+        />,
+      );
+    } catch (err) {
+      await showFailureToast(err, { title: "Partial pipeline failed" });
+    }
   }
 
   function moveStep(index: number, delta: -1 | 1) {
@@ -300,7 +409,11 @@ function PipelineEditor({ mode, initialPipeline, commandsById, onSaved }: Pipeli
                     name,
                     description: (values.description ?? "").trim() || undefined,
                     builtIn: false,
-                    steps: steps.map((s) => ({ commandId: s.commandId, params: { ...s.params } })),
+                    steps: steps.map((s) => ({
+                      commandId: s.commandId,
+                      params: { ...s.params },
+                      ...(s.enabled === false ? { enabled: false } : {}),
+                    })),
                   });
                   await onSaved();
                   await showToast({
@@ -367,23 +480,39 @@ function PipelineEditor({ mode, initialPipeline, commandsById, onSaved }: Pipeli
         steps.map((step, index) => {
           const cmd = commandsById.get(step.commandId);
           const hasParams = Boolean(cmd?.parameters?.length);
+          const isDisabled = step.enabled === false;
+          const titleBase = cmd ? cmd.title : `Unknown: ${step.commandId}`;
+          const title = isDisabled ? `[Disabled] ${titleBase}` : titleBase;
           const paramSummary =
-            formatParamSummary(step.params) + (needsSigningKey(step) ? " · Key requested at run time" : "");
+            formatParamSummary(step.params) +
+            (!isDisabled && needsSigningKey(step) ? " · Key requested at run time" : "");
           return (
             <List.Item
               key={`${step.commandId}-${index}`}
-              title={cmd ? cmd.title : `Unknown: ${step.commandId}`}
+              title={title}
               subtitle={paramSummary || (cmd ? undefined : step.commandId)}
               icon={
-                cmd && COMMAND_ICONS[cmd.id]
-                  ? { source: COMMAND_ICONS[cmd.id] }
-                  : cmd
-                    ? Icon.Checkmark
-                    : Icon.ExclamationMark
+                isDisabled
+                  ? Icon.CircleDisabled
+                  : cmd && COMMAND_ICONS[cmd.id]
+                    ? { source: COMMAND_ICONS[cmd.id] }
+                    : cmd
+                      ? Icon.Checkmark
+                      : Icon.ExclamationMark
               }
-              accessories={[{ text: `Step ${index + 1}` }]}
+              accessories={[{ text: isDisabled ? `Step ${index + 1} (Off)` : `Step ${index + 1}` }]}
               actions={
                 <ActionPanel>
+                  <Action
+                    title="Run up to This Step"
+                    icon={Icon.Play}
+                    onAction={() => void runUpToStep(index)}
+                  />
+                  <Action
+                    title={isDisabled ? "Enable Step" : "Disable Step"}
+                    icon={isDisabled ? Icon.CheckCircle : Icon.CircleDisabled}
+                    onAction={() => toggleStepEnabled(index)}
+                  />
                   <Action
                     title="Add Step"
                     icon={Icon.Plus}
@@ -450,6 +579,7 @@ export function PipelineWorkbench() {
   const [clipboardText, setClipboardText] = useState<string>("");
   const [customText, setCustomText] = useState<string>("");
   const [savedPipelines, setSavedPipelines] = useState<PipelineDefinition[]>([]);
+  const [privateIds, setPrivateIds] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [showPreview, setShowPreview] = useState<boolean>(true);
 
@@ -461,7 +591,12 @@ export function PipelineWorkbench() {
 
   const loadSavedPipelines = useCallback(async () => {
     try {
-      setSavedPipelines(await getSavedPipelines());
+      const [loaded, priv] = await Promise.all([
+        getSavedPipelines(),
+        getPrivateIds().catch(() => [] as string[]),
+      ]);
+      setSavedPipelines(loaded);
+      setPrivateIds(priv);
     } catch {
       // Non-fatal
     }
@@ -514,7 +649,7 @@ export function PipelineWorkbench() {
     void revision;
     if (isLoading || !selected) return;
     const pipeline = selected;
-    if (pipeline.steps.some(needsSigningKey)) {
+    if (pipelineNeedsSigningKey(pipeline.steps)) {
       return { markdown: "Signing key required. Run the pipeline to enter it.", subtitle: "Requires key" };
     }
     if (effectiveInput.length > MAX_PREVIEW_INPUT_CHARS) {
@@ -558,7 +693,7 @@ export function PipelineWorkbench() {
     keys?: Record<string, string>,
   ) {
     if (isLoading) return;
-    if (!keys && pipeline.steps.some(needsSigningKey)) {
+    if (!keys && pipelineNeedsSigningKey(pipeline.steps)) {
       push(
         <Form
           navigationTitle="Run Pipeline"
@@ -567,7 +702,11 @@ export function PipelineWorkbench() {
               <Action.SubmitForm
                 title="Continue"
                 onSubmit={async (values: Record<string, string>) => {
-                  if (pipeline.steps.some((step, i) => needsSigningKey(step) && !values[String(i)])) {
+                  if (
+                    pipeline.steps.some(
+                      (step, i) => step.enabled !== false && needsSigningKey(step) && !values[String(i)],
+                    )
+                  ) {
                     await showFailureToast("Signing key required", { title: "Enter all signing keys" });
                     return;
                   }
@@ -579,7 +718,7 @@ export function PipelineWorkbench() {
           }
         >
           {pipeline.steps.map((step, i) =>
-            needsSigningKey(step) ? (
+            step.enabled !== false && needsSigningKey(step) ? (
               <Form.PasswordField key={i} id={String(i)} title={`Step ${i + 1} Signing Key`} />
             ) : null,
           )}
@@ -589,22 +728,27 @@ export function PipelineWorkbench() {
     }
     try {
       const steps = pipeline.steps.map((step, i) =>
-        needsSigningKey(step) ? { ...step, params: { ...step.params, secret: keys?.[String(i)] ?? "" } } : step,
+        step.enabled !== false && needsSigningKey(step)
+          ? { ...step, params: { ...step.params, secret: keys?.[String(i)] ?? "" } }
+          : step,
       );
       const cached = pipeline === selected ? activePreview?.result : undefined;
       const res =
         cached ?? runPipeline(steps, commandsById, effectiveInput, clipboardText, getTransformSettings(), false);
       const synthetic = toSyntheticCommand(pipeline);
+      const isPrivate = pipelineHasSensitiveStep(pipeline.steps, privateIds);
       const execResult: ExecutionResult = {
         output: res.output,
         warning: res.warning,
-        message: `${pipeline.steps.length} ${pipeline.steps.length === 1 ? "step" : "steps"}`,
+        message: `${res.steps.length} ${res.steps.length === 1 ? "step" : "steps"}`,
       };
-      execResult.history = {
-        input: effectiveInput,
-        stepIds: pipeline.steps.map((step) => step.commandId),
-        isPipeline: true,
-      };
+      if (!isPrivate) {
+        execResult.history = {
+          input: effectiveInput,
+          stepIds: pipeline.steps.map((step) => step.commandId),
+          isPipeline: true,
+        };
+      }
       if (mode === "paste" || mode === "copy") {
         await deliverResult(synthetic, execResult, mode, { useHUD: true });
       } else {
@@ -645,6 +789,7 @@ export function PipelineWorkbench() {
         mode="create"
         initialPipeline={{ id: newPipelineId(), name: "", description: "", builtIn: false, steps: [] }}
         commandsById={commandsById}
+        privateIds={privateIds}
         onSaved={loadSavedPipelines}
       />,
     );
@@ -656,6 +801,7 @@ export function PipelineWorkbench() {
         mode="edit"
         initialPipeline={pipeline}
         commandsById={commandsById}
+        privateIds={privateIds}
         onSaved={loadSavedPipelines}
       />,
     );
@@ -667,6 +813,7 @@ export function PipelineWorkbench() {
         mode="duplicate"
         initialPipeline={pipeline}
         commandsById={commandsById}
+        privateIds={privateIds}
         onSaved={loadSavedPipelines}
       />,
     );

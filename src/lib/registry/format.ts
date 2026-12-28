@@ -2,6 +2,7 @@ import { CommandDefinition } from "../types";
 import { affixLinesCommand } from "./format/affixLines";
 import { alignToSeparatorCommand } from "./format/alignToSeparator";
 import { commaizeNumbersCommand } from "./format/commaizeNumbers";
+import { csvColumnsCommand } from "./format/csvColumns";
 import { formatContentAsTableCommand } from "./format/formatContentAsTable";
 import { linesToListCommand } from "./format/linesToList";
 import { padEqualizeLinesCommand } from "./format/padEqualizeLines";
@@ -11,6 +12,7 @@ export {
   affixLinesCommand,
   alignToSeparatorCommand,
   commaizeNumbersCommand,
+  csvColumnsCommand,
   formatContentAsTableCommand,
   linesToListCommand,
   padEqualizeLinesCommand,
@@ -25,4 +27,5 @@ export const FORMAT_COMMANDS: CommandDefinition[] = [
   affixLinesCommand,
   alignToSeparatorCommand,
   linesToListCommand,
+  csvColumnsCommand,
 ];

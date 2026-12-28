@@ -76,7 +76,7 @@ describe("registry metadata", () => {
   });
 
   it("exports all EXTRACT_COMMANDS with explicit cmd-* cliName, category Extract, and preserved historyKeys", () => {
-    assert.equal(EXTRACT_COMMANDS.length, 3);
+    assert.equal(EXTRACT_COMMANDS.length, 4);
     assert.equal(extractInformationCommand.id, "textPowerTools.extractInformation");
     assert.equal(extractInformationCommand.cliName, "cmd-extract-information");
     assert.equal(extractInformationCommand.category, "Extract");
@@ -108,7 +108,13 @@ describe("registry metadata", () => {
     assert.equal(clearFilterHistoryCommand.cliName, "cmd-clear-filter-history");
     assert.equal(clearFilterHistoryCommand.category, "Filter");
     assert.equal(clearFilterHistoryCommand.kind, "clearHistory");
-    assert.equal(clearFilterHistoryCommand.parameters, undefined);
+    assert.deepEqual(
+      clearFilterHistoryCommand.parameters.map((p) => [p.name, p.inline, p.defaultValue]),
+      [
+        ["scope", false, "both"],
+        ["olderThanDays", false, "0"],
+      ],
+    );
     assert.deepEqual(clearFilterHistoryCommand.historyKeys, [
       "history.filterText-string",
       "history.extractInfo-filter",

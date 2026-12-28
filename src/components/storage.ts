@@ -6,7 +6,27 @@ import {
   prependOutputHistory,
 } from "../lib/outputHistory";
 import { PipelineDefinition, PipelineStep, savedStep } from "../lib/pipelines";
+import {
+  CreateToolPresetOptions,
+  DuplicateToolPresetOptions,
+  TOOL_PRESETS_KEY,
+  ToolPreset,
+  createToolPreset,
+  deleteToolPreset,
+  duplicateToolPreset,
+  getPresetsForCommand,
+  parseToolPresets,
+  renameToolPreset,
+} from "../lib/presets";
+import { SLOT_METADATA_KEY, SlotMetadataMap, parseSlotMetadataMap, updateSlotMetadata } from "../lib/slotMeta";
 import { SavedCommandParamsMap, filterPersistableParams, parseSavedCommandParamsMap } from "../lib/stickyParams";
+import {
+  HistoryClearScope,
+  HistoryEntry,
+  filterHistoryEntries,
+  getHistoryKeyCategory,
+  shouldClearHistoryKey,
+} from "../lib/transforms/historyFilter";
 import { CommandDefinition } from "../lib/types";
 import { CommandUsageMap } from "../lib/usage";
 
@@ -35,34 +55,108 @@ export async function togglePrivateId(id: string) {
 
 const PIPELINES_KEY = "pipelines.v1";
 const LAST_PARAMS_KEY = "lastParams.v1";
+const LAST_OPERATION_KEY = "lastOperation.v1";
 const OUTPUT_HISTORY_KEY = "outputHistory.v1";
 export const MIN_SLOT_ID = 1;
 export const MAX_SLOT_ID = 5;
 
-export async function getHistory(key: string): Promise<string[]> {
+export interface LastOperation {
+  commandId: string;
+  params: Record<string, string>;
+  timestamp: number;
+}
+
+export interface ClearHistoryOptions {
+  scope?: HistoryClearScope;
+  olderThanDays?: number;
+  now?: number;
+}
+
+function getHistoryEntryValue(entry: HistoryEntry): string {
+  return typeof entry === "string" ? entry : entry.value;
+}
+
+function isValidHistoryEntry(value: unknown): value is HistoryEntry {
+  if (typeof value === "string") {
+    return true;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const rec = value as { value?: unknown; createdAt?: unknown };
+  if (typeof rec.value !== "string") {
+    return false;
+  }
+  if (rec.createdAt !== undefined && typeof rec.createdAt !== "number" && typeof rec.createdAt !== "string") {
+    return false;
+  }
+  return true;
+}
+
+async function getRawHistoryEntries(key: string): Promise<HistoryEntry[]> {
   const raw = await LocalStorage.getItem<string>(key);
   if (!raw) {
     return [];
   }
   try {
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+    return Array.isArray(parsed) ? parsed.filter(isValidHistoryEntry) : [];
   } catch {
     return [];
   }
 }
 
-export async function pushHistory(key: string, value: string): Promise<void> {
+export async function getHistory(key: string): Promise<string[]> {
+  const entries = await getRawHistoryEntries(key);
+  return entries.map(getHistoryEntryValue);
+}
+
+export async function pushHistory(key: string, value: string, nowMs = Date.now()): Promise<void> {
   if (!value) {
     return;
   }
-  const existing = await getHistory(key);
-  const next = [value, ...existing.filter((x) => x !== value)].slice(0, MAX_HISTORY_ITEMS);
+  const existing = await getRawHistoryEntries(key);
+  const deduped = existing.filter((entry) => getHistoryEntryValue(entry) !== value);
+  const next: HistoryEntry[] = [{ value, createdAt: nowMs }, ...deduped].slice(0, MAX_HISTORY_ITEMS);
   await LocalStorage.setItem(key, JSON.stringify(next));
 }
 
-export async function clearHistory(keys: readonly string[]): Promise<void> {
-  await Promise.all(keys.map((k) => LocalStorage.removeItem(k)));
+export async function clearHistory(keys: readonly string[], options: ClearHistoryOptions = {}): Promise<void> {
+  const scope = options.scope ?? "both";
+  const olderThanDays = options.olderThanDays;
+  const hasAgeLimit = olderThanDays !== undefined && olderThanDays > 0;
+
+  if (olderThanDays !== undefined && (!Number.isFinite(olderThanDays) || olderThanDays < 0)) {
+    throw new Error("olderThanDays must be a non-negative number.");
+  }
+
+  await Promise.all(
+    keys.map(async (k) => {
+      if (!shouldClearHistoryKey(k, scope)) {
+        return;
+      }
+      if (!hasAgeLimit) {
+        await LocalStorage.removeItem(k);
+        return;
+      }
+      const entries = await getRawHistoryEntries(k);
+      if (entries.length === 0) {
+        return;
+      }
+      const entryCategory = getHistoryKeyCategory(k);
+      const { kept } = filterHistoryEntries(entries, {
+        scope,
+        entryCategory,
+        olderThanDays,
+        now: options.now,
+      });
+      if (kept.length === 0) {
+        await LocalStorage.removeItem(k);
+      } else {
+        await LocalStorage.setItem(k, JSON.stringify(kept));
+      }
+    }),
+  );
 }
 
 export function parseSlotId(raw: string | undefined): number {
@@ -82,8 +176,23 @@ export async function getTextSlot(slotId: number): Promise<string> {
   return (await LocalStorage.getItem<string>(slotKey(slotId))) ?? "";
 }
 
-export async function setTextSlot(slotId: number, content: string): Promise<void> {
+export async function getSlotMetadataMap(): Promise<SlotMetadataMap> {
+  const raw = await LocalStorage.getItem<string>(SLOT_METADATA_KEY);
+  return parseSlotMetadataMap(raw);
+}
+
+export async function setTextSlot(slotId: number, content: string, nowMs = Date.now()): Promise<void> {
   await LocalStorage.setItem(slotKey(slotId), content);
+  const meta = await getSlotMetadataMap();
+  const nextMeta = updateSlotMetadata(meta, slotId, { updatedAt: nowMs });
+  await LocalStorage.setItem(SLOT_METADATA_KEY, JSON.stringify(nextMeta));
+}
+
+export async function renameTextSlot(slotId: number, name: string): Promise<SlotMetadataMap> {
+  const meta = await getSlotMetadataMap();
+  const nextMeta = updateSlotMetadata(meta, slotId, { name });
+  await LocalStorage.setItem(SLOT_METADATA_KEY, JSON.stringify(nextMeta));
+  return nextMeta;
 }
 
 export async function getCommandUsage(): Promise<CommandUsageMap> {
@@ -176,8 +285,11 @@ function isValidPipelineStep(value: unknown): value is PipelineStep {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return false;
   }
-  const candidate = value as { commandId?: unknown; params?: unknown };
+  const candidate = value as { commandId?: unknown; params?: unknown; enabled?: unknown };
   if (typeof candidate.commandId !== "string" || candidate.commandId.length === 0) {
+    return false;
+  }
+  if (candidate.enabled !== undefined && typeof candidate.enabled !== "boolean") {
     return false;
   }
   if (!candidate.params || typeof candidate.params !== "object" || Array.isArray(candidate.params)) {
@@ -307,4 +419,109 @@ export async function deleteOutputHistoryEntry(id: string): Promise<OutputHistor
 
 export async function clearOutputHistory(): Promise<void> {
   await LocalStorage.removeItem(OUTPUT_HISTORY_KEY);
+}
+
+// --- Named Tool Presets ---
+
+export async function getToolPresets(commandId?: string): Promise<ToolPreset[]> {
+  const raw = await LocalStorage.getItem<string>(TOOL_PRESETS_KEY);
+  const all = parseToolPresets(raw);
+  return commandId ? getPresetsForCommand(all, commandId) : all;
+}
+
+export async function saveToolPreset(
+  command: CommandDefinition,
+  name: string,
+  params: Record<string, string>,
+  options?: CreateToolPresetOptions,
+): Promise<ToolPreset[]> {
+  const all = await getToolPresets();
+  const next = createToolPreset(all, command, name, params, options);
+  await LocalStorage.setItem(TOOL_PRESETS_KEY, JSON.stringify(next));
+  return getPresetsForCommand(next, command.id);
+}
+
+export async function renameToolPresetById(presetId: string, newName: string): Promise<ToolPreset[]> {
+  const all = await getToolPresets();
+  const next = renameToolPreset(all, presetId, newName);
+  await LocalStorage.setItem(TOOL_PRESETS_KEY, JSON.stringify(next));
+  return next;
+}
+
+export async function duplicateToolPresetById(
+  presetId: string,
+  options?: DuplicateToolPresetOptions,
+): Promise<ToolPreset[]> {
+  const all = await getToolPresets();
+  const next = duplicateToolPreset(all, presetId, options);
+  await LocalStorage.setItem(TOOL_PRESETS_KEY, JSON.stringify(next));
+  return next;
+}
+
+export async function deleteToolPresetById(presetId: string): Promise<ToolPreset[]> {
+  const all = await getToolPresets();
+  const next = deleteToolPreset(all, presetId);
+  await LocalStorage.setItem(TOOL_PRESETS_KEY, JSON.stringify(next));
+  return next;
+}
+
+// --- Last Operation (never stores input text or persist:false secrets) ---
+
+function isValidLastOperation(value: unknown): value is LastOperation {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const c = value as Record<string, unknown>;
+  if (typeof c.commandId !== "string" || c.commandId.length === 0) {
+    return false;
+  }
+  if (typeof c.timestamp !== "number" || !Number.isFinite(c.timestamp)) {
+    return false;
+  }
+  if (!c.params || typeof c.params !== "object" || Array.isArray(c.params)) {
+    return false;
+  }
+  return Object.values(c.params).every((v) => typeof v === "string");
+}
+
+export async function getLastOperation(): Promise<LastOperation | null> {
+  const raw = await LocalStorage.getItem<string>(LAST_OPERATION_KEY);
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isValidLastOperation(parsed)) {
+      return null;
+    }
+    return {
+      commandId: parsed.commandId,
+      params: savedStep({ commandId: parsed.commandId, params: parsed.params }).params,
+      timestamp: parsed.timestamp,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveLastOperation(
+  command: CommandDefinition,
+  params: Record<string, string>,
+  nowMs = Date.now(),
+): Promise<LastOperation> {
+  const filtered = savedStep({
+    commandId: command.id,
+    params: filterPersistableParams(command, params),
+  }).params;
+  const entry: LastOperation = {
+    commandId: command.id,
+    params: filtered,
+    timestamp: nowMs,
+  };
+  await LocalStorage.setItem(LAST_OPERATION_KEY, JSON.stringify(entry));
+  return entry;
+}
+
+export async function clearLastOperation(): Promise<void> {
+  await LocalStorage.removeItem(LAST_OPERATION_KEY);
 }

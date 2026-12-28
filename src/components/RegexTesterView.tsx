@@ -4,7 +4,7 @@ import { showFailureToast } from "@raycast/utils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PipelineStep } from "../lib/pipelines";
 import { getSafeFence } from "../lib/text";
-import { applyRegexReplacement, evaluateRegex } from "../lib/transforms/regexTest";
+import { applyRegexReplacement, evaluateRegex, evaluateRegexTestCases } from "../lib/transforms/regexTest";
 import { CommandDefinition } from "../lib/types";
 import { ResultView } from "./ResultView";
 import { readInputAndClipboard, deliverResult } from "./executor";
@@ -147,6 +147,82 @@ export function RegexTesterView({ command, initialInput, chainSteps, onUseAsInpu
     );
   }
 
+  function openMultiSampleTestCases() {
+    push(
+      <Form
+        navigationTitle="Run Multi-Sample Test Cases"
+        actions={
+          <ActionPanel>
+            <Action.SubmitForm
+              title="Run Test Cases"
+              icon={Icon.Checkmark}
+              onSubmit={async (values: { cases: string }) => {
+                if (!pattern) {
+                  await showFailureToast("Enter a regex pattern first.", { title: "Missing Pattern" });
+                  return;
+                }
+                const rawLines = (values.cases ?? "").split(/\r?\n/).filter((l) => l.trim().length > 0);
+                if (rawLines.length === 0) {
+                  await showFailureToast("Add at least one test case.", { title: "No Test Cases" });
+                  return;
+                }
+                const parsedCases = rawLines.map((raw) => {
+                  const match = /^(.*?)\s*(?:=>|\|)\s*(\d+)\s*$/.exec(raw);
+                  if (match) {
+                    return { input: match[1], expectedCount: Number(match[2]) };
+                  }
+                  return { input: raw };
+                });
+                const results = evaluateRegexTestCases(pattern, flags, parsedCases);
+                const passedCount = results.filter((r) => r.passed).length;
+                push(
+                  <List
+                    navigationTitle={`Test Cases (${passedCount}/${results.length} passed)`}
+                    isShowingDetail={true}
+                  >
+                    {results.map((r, idx) => {
+                      const expectedLabel = r.expectedCount !== undefined ? `expected ${r.expectedCount}` : "no expectation";
+                      const summary = `actual ${r.actualCount} (${expectedLabel})`;
+                      const matchLines = r.matches.map((m) => `- #${m.index}: \`${m.match.replace(/\r?\n/g, "↵") || "(empty)"}\``);
+                      const md = [
+                        `### Case #${idx + 1}: ${r.passed ? "PASS" : "FAIL"}`,
+                        `**Pattern:** \`/${pattern}/${flags}\``,
+                        `**Input:** \`${r.input.replace(/\r?\n/g, "↵")}\``,
+                        r.error
+                          ? `> **Error:** ${r.error}`
+                          : `**Matches:** ${r.actualCount} (${expectedLabel})`,
+                        matchLines.length > 0 ? matchLines.join("\n") : "",
+                      ]
+                        .filter(Boolean)
+                        .join("\n\n");
+                      return (
+                        <List.Item
+                          key={`case-${idx}`}
+                          title={`#${idx + 1} ${r.input || "(empty)"}`}
+                          subtitle={summary}
+                          icon={r.passed ? Icon.Checkmark : Icon.XMarkCircle}
+                          detail={<List.Item.Detail markdown={md} />}
+                        />
+                      );
+                    })}
+                  </List>,
+                );
+              }}
+            />
+          </ActionPanel>
+        }
+      >
+        <Form.Description title="Pattern" text={pattern ? `/${pattern}/${flags}` : "(enter a pattern first)"} />
+        <Form.TextArea
+          id="cases"
+          title="Test Cases (one per line)"
+          placeholder={"user@example.com => 1\nnot-an-email => 0\na@b.co and c@d.io => 2"}
+          info="Format: sample text => expected match count (count is optional)."
+        />
+      </Form>,
+    );
+  }
+
   function openCustomInputEditor() {
     push(
       <Form
@@ -212,6 +288,11 @@ export function RegexTesterView({ command, initialInput, chainSteps, onUseAsInpu
                 <ActionPanel>
                   <Action title="Use Example Pattern" icon={Icon.Play} onAction={() => setPattern(ex.pattern)} />
                   <Action
+                    title="Run Multi-Sample Test Cases"
+                    icon={Icon.CheckList}
+                    onAction={openMultiSampleTestCases}
+                  />
+                  <Action
                     title="Edit Input Text"
                     icon={Icon.Pencil}
                     shortcut={Keyboard.Shortcut.Common.Edit}
@@ -239,10 +320,21 @@ export function RegexTesterView({ command, initialInput, chainSteps, onUseAsInpu
           actions={
             <ActionPanel>
               <Action
+                title="Run Multi-Sample Test Cases"
+                icon={Icon.CheckList}
+                onAction={openMultiSampleTestCases}
+              />
+              <Action
                 title="Edit Input Text"
                 icon={Icon.Pencil}
                 shortcut={Keyboard.Shortcut.Common.Edit}
                 onAction={openCustomInputEditor}
+              />
+              <Action
+                title="Refresh Input"
+                icon={Icon.ArrowClockwise}
+                shortcut={Keyboard.Shortcut.Common.Refresh}
+                onAction={() => void loadInput()}
               />
             </ActionPanel>
           }
@@ -259,6 +351,11 @@ export function RegexTesterView({ command, initialInput, chainSteps, onUseAsInpu
           }
           actions={
             <ActionPanel>
+              <Action
+                title="Run Multi-Sample Test Cases"
+                icon={Icon.CheckList}
+                onAction={openMultiSampleTestCases}
+              />
               <Action
                 title="Edit Input Text"
                 icon={Icon.Pencil}
@@ -345,6 +442,11 @@ export function RegexTesterView({ command, initialInput, chainSteps, onUseAsInpu
                         Windows: { modifiers: ["ctrl", "shift"], key: "r" },
                       }}
                       onAction={openReplacementForm}
+                    />
+                    <Action
+                      title="Run Multi-Sample Test Cases"
+                      icon={Icon.CheckList}
+                      onAction={openMultiSampleTestCases}
                     />
                     <Action
                       title="Edit Input Text"

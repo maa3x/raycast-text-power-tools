@@ -31,13 +31,19 @@ import { SavePipelineForm } from "./SavePipelineForm";
 import { ResolvedInputSource, deliverResult, executeCommandDefinition, readInputAndClipboard } from "./executor";
 import { getBrowserLayout, getGridColumns, getTransformSettings } from "./settings";
 import {
+  LastOperation,
+  MAX_SLOT_ID,
+  MIN_SLOT_ID,
   clearCommandUsage,
-  getPrivateIds,
-  togglePrivateId,
   getAllSavedCommandParams,
   getCommandUsage,
   getFavoriteCommands,
+  getLastOperation,
+  getPrivateIds,
+  getSlotMetadataMap,
+  getTextSlot,
   toggleFavoriteCommand,
+  togglePrivateId,
 } from "./storage";
 
 type InputSource = "selection" | "clipboard" | "custom";
@@ -151,6 +157,7 @@ export function CommandBrowser({
   const [usage, setUsage] = useState<CommandUsageMap>({});
   const [favorites, setFavorites] = useState<string[]>([]);
   const [savedParamsMap, setSavedParamsMap] = useState<SavedCommandParamsMap>({});
+  const [lastOperation, setLastOperation] = useState<LastOperation | null>(null);
   const [chainSteps, setChainSteps] = useState<PipelineStep[]>(() =>
     hasInitialChain ? (initialChainSteps ?? []).map(savedStep) : [],
   );
@@ -220,13 +227,22 @@ export function CommandBrowser({
     }
   }, []);
 
+  const refreshLastOperation = useCallback(async () => {
+    try {
+      setLastOperation(await getLastOperation());
+    } catch {
+      // Non-fatal
+    }
+  }, []);
+
   useEffect(() => {
     void refreshFavorites();
     void refreshSavedParams();
+    void refreshLastOperation();
     if (isAllCommandsView) {
       void refreshUsage();
     }
-  }, [isAllCommandsView, refreshFavorites, refreshSavedParams, refreshUsage]);
+  }, [isAllCommandsView, refreshFavorites, refreshSavedParams, refreshLastOperation, refreshUsage]);
 
   const handleToggleFavorite = useCallback(async (commandId: string) => {
     try {
@@ -472,8 +488,136 @@ export function CommandBrowser({
 
   function afterCommandExecuted() {
     void refreshSavedParams();
+    void refreshLastOperation();
     if (isAllCommandsView) {
       void refreshUsage();
+    }
+  }
+
+  async function openCompareSecondInputPicker(
+    cmd: CommandDefinition,
+    params: Record<string, string>,
+    mode: "detail" | "paste" | "copy" | "optionList",
+  ) {
+    const slotIds = Array.from({ length: MAX_SLOT_ID - MIN_SLOT_ID + 1 }, (_, i) => MIN_SLOT_ID + i);
+    const [slotContents, slotMeta] = await Promise.all([
+      Promise.all(slotIds.map(async (id) => ({ id, content: await getTextSlot(id) }))),
+      getSlotMetadataMap().catch(() => ({})),
+    ]);
+    const nonEmptySlots = slotContents.filter((s) => s.content.length > 0);
+    push(
+      <List navigationTitle="Choose Second Input to Compare" searchBarPlaceholder="Pick a text slot or enter manually...">
+        <List.Item
+          title="Enter Second Input in Form"
+          subtitle="No active selection — type or paste the second text"
+          icon={Icon.Pencil}
+          actions={
+            <ActionPanel>
+              <Action
+                title="Open Form"
+                icon={Icon.Gear}
+                onAction={() => {
+                  pop();
+                  openParameterForm(cmd, params);
+                }}
+              />
+            </ActionPanel>
+          }
+        />
+        {nonEmptySlots.map((slot) => {
+          const metaName = (slotMeta as Record<string, { name?: string }>)[String(slot.id)]?.name;
+          const label = metaName ? `Slot ${slot.id} · ${metaName}` : `Slot ${slot.id}`;
+          return (
+            <List.Item
+              key={`cmp-slot-${slot.id}`}
+              title={`Compare with ${label}`}
+              subtitle={slot.content.split(/\r?\n/, 1)[0]?.slice(0, 60)}
+              icon={Icon.Tray}
+              actions={
+                <ActionPanel>
+                  <Action
+                    title={`Compare with ${label}`}
+                    icon={Icon.Switch}
+                    onAction={() => {
+                      pop();
+                      if (mode === "optionList" && customViews?.renderOptionList) {
+                        push(
+                          customViews.renderOptionList({
+                            command: cmd,
+                            initialInput: effectiveInput,
+                            clipboardText: slot.content,
+                            chainSteps,
+                            onExecuted: (p) => {
+                              lastExecutedStepRef.current = savedStep({ commandId: cmd.id, params: p ?? {} });
+                              afterCommandExecuted();
+                            },
+                            onUseAsInput: (text, p) => {
+                              handleUseAsInput(text, { commandId: cmd.id, params: p ? { ...p } : {} });
+                              pop();
+                            },
+                          }),
+                        );
+                      } else {
+                        void runWithParams(cmd, { ...params, secondInput: slot.content }, mode === "optionList" ? "detail" : mode);
+                      }
+                    }}
+                  />
+                </ActionPanel>
+              }
+            />
+          );
+        })}
+      </List>,
+    );
+  }
+
+  async function handleRepeatLastOperation() {
+    const op = lastOperation ?? (await getLastOperation());
+    if (!op) {
+      await showFailureToast("No previous operation recorded yet.", { title: "Nothing to Repeat" });
+      return;
+    }
+    let cmd = commandsById.get(op.commandId);
+    if (!cmd) {
+      const { ALL_COMMANDS } = await import("../lib/commands");
+      cmd = ALL_COMMANDS.find((c) => c.id === op.commandId);
+    }
+    if (!cmd) {
+      await showFailureToast(`Command "${op.commandId}" is no longer available.`, {
+        title: "Cannot Repeat Last Operation",
+      });
+      return;
+    }
+    const { input: freshInput, clipboard: freshClipboard, resolvedSource: freshSource } = await readInputAndClipboard();
+    setInputText(freshInput);
+    setClipboardText(freshClipboard);
+    setResolvedSource(freshSource);
+    const safeParams = savedStep({ commandId: cmd.id, params: op.params }).params;
+    if (needsSigningKey({ commandId: cmd.id, params: safeParams })) {
+      openParameterForm(cmd, safeParams, freshInput, freshClipboard);
+      return;
+    }
+    if (cmd.id === "textPowerTools.compareTextLists" && freshSource !== "selection" && !safeParams.secondInput) {
+      await openCompareSecondInputPicker(cmd, safeParams, "detail");
+      return;
+    }
+    try {
+      if (cmd.kind === "transform" && !freshInput) {
+        openCustomInputEditor();
+        return;
+      }
+      const res = await executeCommandDefinition(cmd, safeParams, freshInput, freshClipboard, {
+        chainSteps,
+      });
+      lastExecutedStepRef.current = savedStep({ commandId: cmd.id, params: safeParams });
+      afterCommandExecuted();
+      if (res.sideEffectOnly) {
+        await deliverResult(cmd, res, "copy", { useHUD: false });
+        return;
+      }
+      await deliverResult(cmd, res, "paste", { useHUD: true });
+    } catch (err) {
+      await showFailureToast(err, { title: `Failed to repeat ${cmd.title}` });
     }
   }
 
@@ -486,6 +630,15 @@ export function CommandBrowser({
     try {
       if (isLoading) return;
       if (cmd.kind === "transform" && !effectiveInput) return openCustomInputEditor();
+      if (
+        cmd.id === "textPowerTools.compareTextLists" &&
+        source === "selection" &&
+        resolvedSource !== "selection" &&
+        !(params.secondInput ?? "")
+      ) {
+        await openCompareSecondInputPicker(cmd, params, mode);
+        return;
+      }
       const res = await executeCommandDefinition(cmd, params, effectiveInput, clipboardText, { chainSteps, preview });
       const step = savedStep({ commandId: cmd.id, params });
       lastExecutedStepRef.current = step;
@@ -541,16 +694,24 @@ export function CommandBrowser({
     );
   }
 
-  function openParameterForm(cmd: CommandDefinition) {
+  function openParameterForm(
+    cmd: CommandDefinition,
+    initialParamsOverride?: Record<string, string>,
+    inputOverride?: string,
+    clipboardOverride?: string,
+  ) {
+    const targetInput = inputOverride ?? effectiveInput;
+    const targetClipboard = clipboardOverride ?? clipboardText;
     push(
       <ParameterForm
         command={cmd}
         navigationTitle={cmd.title}
-        initialInput={effectiveInput}
+        initialInput={targetInput}
+        initialParams={initialParamsOverride}
         chainSteps={chainSteps}
         onExecute={async (params, override) => {
           lastExecutedStepRef.current = savedStep({ commandId: cmd.id, params });
-          const res = await executeCommandDefinition(cmd, params, override ?? effectiveInput, clipboardText, {
+          const res = await executeCommandDefinition(cmd, params, override ?? targetInput, targetClipboard, {
             chainSteps,
           });
           afterCommandExecuted();
@@ -572,6 +733,10 @@ export function CommandBrowser({
   function openOptionList(cmd: CommandDefinition) {
     if (!isOptionListCommand(cmd) || !customViews?.renderOptionList) {
       openParameterForm(cmd);
+      return;
+    }
+    if (cmd.id === "textPowerTools.compareTextLists" && source === "selection" && resolvedSource !== "selection") {
+      void openCompareSecondInputPicker(cmd, {}, "optionList");
       return;
     }
     push(
@@ -728,12 +893,20 @@ export function CommandBrowser({
             />
           </>
         ) : cmd.kind === "clearHistory" ? (
-          <Action
-            title="Clear Filter and Extract History"
-            icon={Icon.Trash}
-            style={Action.Style.Destructive}
-            onAction={() => void runWithParams(cmd, {}, "paste")}
-          />
+          <>
+            <Action
+              title="Clear Filter and Extract History"
+              icon={Icon.Trash}
+              style={Action.Style.Destructive}
+              onAction={() => void runWithParams(cmd, {}, "paste")}
+            />
+            <Action
+              title="Configure Scope / Age"
+              shortcut={configureShortcut}
+              icon={Icon.Gear}
+              onAction={() => openParameterForm(cmd)}
+            />
+          </>
         ) : hasParams ? (
           <Action
             title="Configure & Run"
@@ -830,6 +1003,17 @@ export function CommandBrowser({
           </ActionPanel.Section>
         ) : null}
         <ActionPanel.Section title="Tools & History">
+          {lastOperation ? (
+            <Action
+              title="Repeat Last Operation"
+              icon={Icon.Repeat}
+              shortcut={{
+                macOS: { modifiers: ["cmd", "shift"], key: "l" },
+                Windows: { modifiers: ["ctrl", "shift"], key: "l" },
+              }}
+              onAction={() => void handleRepeatLastOperation()}
+            />
+          ) : null}
           {SENSITIVE_HISTORY_SKIP_IDS.has(cmd.id) ? (
             <Action
               title="Always Excluded from History"

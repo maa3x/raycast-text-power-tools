@@ -225,7 +225,19 @@ export default function Command() {
   const commandsDecl =
     matchingRegs.length === 1
       ? ""
-      : `\nconst COMMANDS = [${matchingRegs.map((e) => `...${e.exportName}`).join(", ")}];\n`;
+      : `\nconst COMMANDS = [${matchingRegs
+          .map((e) => {
+            const hasExtraCategory = e.categories.some((c) => !allowed.has(c));
+            if (!hasExtraCategory) {
+              return `...${e.exportName}`;
+            }
+            const cond =
+              categories.length === 1
+                ? `c.category === ${JSON.stringify(categories[0])}`
+                : `[${categories.map((c) => JSON.stringify(c)).join(", ")}].includes(c.category)`;
+            return `...${e.exportName}.filter((c) => ${cond})`;
+          })
+          .join(", ")}];\n`;
 
   const customViewsDecl = hasCustomViews
     ? `\nconst CUSTOM_VIEWS: CommandBrowserCustomViews = {\n${viewEntries.join("\n")}\n};\n`

@@ -277,4 +277,126 @@ describe("output history and private operations", () => {
     assert.equal(buildCommandPreview({ ...args, command: dummyCommand }).result, undefined);
     assert.equal(buildCommandPreview({ ...args, command: dummyCommand, input: "x".repeat(2001) }).result, undefined);
   });
+
+  it("supports setTextSlot append mode with custom and default separators without affecting other slots", async () => {
+    const { setTextSlotCommand } = require("../src/lib/registry/slots/setTextSlot.ts");
+    await storage.setTextSlot(2, "keep-me");
+    await executor.executeCommandDefinition(setTextSlotCommand, { slot: "1", mode: "replace" }, "a", "");
+    await executor.executeCommandDefinition(
+      setTextSlotCommand,
+      { slot: "1", mode: "append", separator: "-" },
+      "b",
+      "",
+    );
+    assert.equal(await storage.getTextSlot(1), "a-b");
+    await executor.executeCommandDefinition(setTextSlotCommand, { slot: "1", mode: "append" }, "c", "");
+    assert.equal(await storage.getTextSlot(1), "a-b\nc");
+    assert.equal(await storage.getTextSlot(2), "keep-me");
+
+    // Empty slot append avoids leading separator
+    await executor.executeCommandDefinition(
+      setTextSlotCommand,
+      { slot: "3", mode: "append", separator: "-" },
+      "first",
+      "",
+    );
+    assert.equal(await storage.getTextSlot(3), "first");
+
+    // Slot metadata updatedAt persisted alongside textSlot.N without altering slot string format
+    const meta = await storage.getSlotMetadataMap();
+    assert.equal(typeof meta["1"].updatedAt, "number");
+    assert.equal(data.get("textSlot.1"), "a-b\nc");
+  });
+
+  it("supports scoped and age-based clearFilterHistory while preserving unrelated keys", async () => {
+    const { clearFilterHistoryCommand } = require("../src/lib/registry/filter/clearFilterHistory.ts");
+    const nowMs = Date.now();
+    const oldMs = nowMs - 10 * 86_400_000;
+    const recentMs = nowMs - 1 * 86_400_000;
+
+    data.set(
+      "history.filterText-string",
+      JSON.stringify(["legacy-plain", { value: "old-filter", createdAt: oldMs }, { value: "new-filter", createdAt: recentMs }]),
+    );
+    data.set("history.extractInfo-filter", JSON.stringify([{ value: "old-ext", createdAt: oldMs }]));
+    data.set("history.extractInfo-replacement", JSON.stringify([{ value: "new-rep", createdAt: recentMs }]));
+    await storage.recordOutputHistoryEntry({
+      id: "keep-out",
+      commandId: "textPowerTools.dummy",
+      commandTitle: "Dummy",
+      timestamp: nowMs,
+      output: "safe-output",
+    });
+
+    // Clearing extract history leaves filter history and recent outputs untouched
+    await executor.executeCommandDefinition(
+      clearFilterHistoryCommand,
+      { scope: "extract", olderThanDays: "0" },
+      "",
+      "",
+    );
+    assert.deepEqual(await storage.getHistory("history.extractInfo-filter"), []);
+    assert.deepEqual(await storage.getHistory("history.extractInfo-replacement"), []);
+    assert.deepEqual(await storage.getHistory("history.filterText-string"), [
+      "legacy-plain",
+      "old-filter",
+      "new-filter",
+    ]);
+    assert.equal((await storage.getOutputHistory()).length, 1);
+
+    // Age-based clearing removes only old entries and preserves recent & legacy unknown-age plain strings
+    await executor.executeCommandDefinition(
+      clearFilterHistoryCommand,
+      { scope: "filter", olderThanDays: "5" },
+      "",
+      "",
+    );
+    assert.deepEqual(await storage.getHistory("history.filterText-string"), ["legacy-plain", "new-filter"]);
+    assert.equal((await storage.getOutputHistory()).length, 1);
+  });
+
+  it("records lastOperation without input text or persist:false secrets", async () => {
+    const { jwtCommand } = require("../src/lib/registry/encode/jwt.ts");
+    await executor.executeCommandDefinition(
+      jwtCommand,
+      { direction: "encodeHS256", secret: "super-secret-key" },
+      '{"sub":"alice"}',
+      "",
+    );
+    const lastOp = await storage.getLastOperation();
+    assert.ok(lastOp);
+    assert.equal(lastOp.commandId, "textPowerTools.jwt");
+    assert.equal(lastOp.params.direction, "encodeHS256");
+    assert.equal(lastOp.params.secret, undefined);
+    const raw = data.get("lastOperation.v1");
+    assert.ok(!raw.includes("super-secret-key"));
+    assert.ok(!raw.includes("alice"));
+  });
+
+  it("treats disabled sensitive pipeline steps as private while skipping their signing key prompt", async () => {
+    const { pipelineHasSensitiveStep, pipelineNeedsSigningKey } = require("../src/lib/pipelines.ts");
+    const steps = [
+      { commandId: "textPowerTools.trimLines", params: { direction: "both" } },
+      { commandId: "textPowerTools.jwt", params: { direction: "encodeHS256" }, enabled: false },
+    ];
+    assert.equal(pipelineHasSensitiveStep(steps, []), true);
+    assert.equal(pipelineNeedsSigningKey(steps), false);
+
+    // Storage accepts boolean enabled and rejects invalid non-boolean enabled
+    await storage.savePipeline({ id: "p-enabled", name: "With Disabled Step", steps });
+    const loaded = await storage.getSavedPipelines();
+    assert.equal(loaded[0].steps[1].enabled, false);
+
+    data.set(
+      "pipelines.v1",
+      JSON.stringify([
+        {
+          id: "bad-enabled",
+          name: "Bad",
+          steps: [{ commandId: "textPowerTools.trimLines", params: {}, enabled: "no" }],
+        },
+      ]),
+    );
+    assert.deepEqual(await storage.getSavedPipelines(), []);
+  });
 });

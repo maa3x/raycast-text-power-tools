@@ -104,4 +104,12 @@ export const COMMAND_ICONS: Record<string, string> = {
   "textPowerTools.pasteTextSlot": "icons/text-slots.png",
   "textPowerTools.setTextSlot": "icons/text-slots.png",
   "textPowerTools.spreadPaste": "icons/spread-paste.png",
+
+  // Phase 6 & 7 Commands
+  "textPowerTools.compareTextLists": "icons/match-grep.png",
+  "textPowerTools.multiFindReplace": "icons/find-replace.png",
+  "textPowerTools.applyTemplate": "icons/affix-lines.png",
+  "textPowerTools.csvColumns": "icons/format-table.png",
+  "textPowerTools.parseLogs": "icons/extract-info.png",
+  "textPowerTools.convertDataTypes": "icons/json-transform.png",
 };

@@ -49,6 +49,7 @@ describe("Registry metadata & exports", () => {
       ["affixLinesCommand", "textPowerTools.affixLines", "cmd-affix-lines"],
       ["alignToSeparatorCommand", "textPowerTools.alignToSeparator", "cmd-align-to-separator"],
       ["linesToListCommand", "textPowerTools.linesToList", "cmd-lines-to-list"],
+      ["csvColumnsCommand", "textPowerTools.csvColumns", "cmd-csv-columns"],
     ];
     assert.equal(formatRegistry.FORMAT_COMMANDS.length, expected.length);
     for (const [exportName, id, cliName] of expected) {

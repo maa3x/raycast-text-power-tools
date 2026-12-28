@@ -24,8 +24,8 @@ function run(def, input, params = {}, settings = {}) {
   });
 }
 
-test("registry: convert.ts has 13 commands, cron option, and optionList customView", () => {
-  assert.equal(CONVERT_COMMANDS.length, 13);
+test("registry: convert.ts has 14 commands, cron option, and optionList customView", () => {
+  assert.equal(CONVERT_COMMANDS.length, 14);
   assert.equal(jsonTransformCommand.id, "textPowerTools.jsonTransform");
   assert.equal(jsonTransformCommand.cliName, "cmd-json-transform");
   assert.equal(jsonTransformCommand.lineBased, false);

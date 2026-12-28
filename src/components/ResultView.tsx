@@ -14,6 +14,7 @@ interface ResultViewProps {
   command: CommandDefinition;
   result: ExecutionResult;
   input?: string;
+  statusLabel?: "Full Result" | "Sample" | "Source" | string;
   chainSteps?: PipelineStep[];
   onUseAsInput?: (text: string) => void | boolean | Promise<void | boolean>;
   onChangeParameters?: () => void;
@@ -194,7 +195,15 @@ function detectLanguage(command: CommandDefinition, output: string): HighlightLa
   return "text";
 }
 
-export function ResultView({ command, result, input, chainSteps, onUseAsInput, onChangeParameters }: ResultViewProps) {
+export function ResultView({
+  command,
+  result,
+  input,
+  statusLabel = "Full Result",
+  chainSteps,
+  onUseAsInput,
+  onChangeParameters,
+}: ResultViewProps) {
   const { push } = useNavigation();
   const display = result.output;
   const detectedLanguage = useMemo(() => detectLanguage(command, display), [command, display]);
@@ -244,6 +253,7 @@ export function ResultView({ command, result, input, chainSteps, onUseAsInput, o
       markdown={markdown}
       metadata={
         <Detail.Metadata>
+          <Detail.Metadata.Label title="Status" text={statusLabel} />
           <Detail.Metadata.Label title="Command ID" text={command.id} />
           <Detail.Metadata.Label title="Syntax" text={showDiff && diffResult ? "diff" : activeLanguage} />
           <Detail.Metadata.Separator />

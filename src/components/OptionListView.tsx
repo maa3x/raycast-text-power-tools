@@ -16,14 +16,18 @@ import { showFailureToast } from "@raycast/utils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { runDefinition } from "../lib/execute";
 import { PipelineStep, savedStep, needsSigningKey } from "../lib/pipelines";
+import { ToolPreset } from "../lib/presets";
 import { getSmartSampleInput } from "../lib/preview";
 import { getSafeFence } from "../lib/text";
+import { describeColorOnBackgrounds } from "../lib/transforms/convert";
+import { detectCodeLanguage } from "../lib/transforms/prettify";
 import { CommandDefinition, CommandParameterDef, ExecutionResult } from "../lib/types";
 import { ParameterForm } from "./ParameterForm";
+import { ManagePresetsList, SavePresetForm } from "./PresetForms";
 import { ResultView } from "./ResultView";
 import { commandNeedsInput, deliverResult, executeCommandDefinition, readInputAndClipboard } from "./executor";
 import { getTransformSettings } from "./settings";
-import { getSavedCommandParams, resetCommandParams } from "./storage";
+import { getSavedCommandParams, getToolPresets, resetCommandParams } from "./storage";
 
 const MAX_PREVIEW_INPUT_CHARS = 2000;
 const MAX_SUBTITLE_CHARS = 60;
@@ -112,9 +116,28 @@ export function OptionListView({
     return COUNT_OPTIONS.includes(def) ? def : "5";
   });
   const [savedExtraParams, setSavedExtraParams] = useState<Record<string, string>>({});
+  const [presets, setPresets] = useState<ToolPreset[]>([]);
   const [selectedItemId, setSelectedItemId] = useState<string | undefined>(undefined);
   const [regenNonce, setRegenNonce] = useState<number>(0);
   const restoredSelectionRef = useRef<boolean>(false);
+  const userChangedSelectionRef = useRef<boolean>(false);
+  const autoSelectedRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getToolPresets(command.id)
+      .then((loaded) => {
+        if (!cancelled) {
+          setPresets(loaded);
+        }
+      })
+      .catch(() => {
+        // Non-fatal
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [command.id]);
 
   const countOptions = useMemo(() => {
     if (COUNT_OPTIONS.includes(countVal)) {
@@ -176,6 +199,22 @@ export function OptionListView({
 
   const options = useMemo(() => primary?.options ?? [], [primary]);
 
+  // For prettifyMinify, pre-select detected language when user hasn't manually changed selection.
+  useEffect(() => {
+    if (command.id !== "textPowerTools.prettifyMinify" || isLoading || userChangedSelectionRef.current) {
+      return;
+    }
+    if (!inputText || !primary?.options) {
+      return;
+    }
+    const detected = detectCodeLanguage(inputText);
+    if (detected && primary.options.some((o) => o.value === detected)) {
+      autoSelectedRef.current = detected;
+      restoredSelectionRef.current = true;
+      setSelectedItemId(detected);
+    }
+  }, [command.id, inputText, isLoading, primary]);
+
   const loadInput = useCallback(async () => {
     const seq = ++refreshSeqRef.current;
     setIsLoading(true);
@@ -231,11 +270,36 @@ export function OptionListView({
         const def = getDefaultParamValue(countParam);
         setCountVal(COUNT_OPTIONS.includes(def) ? def : "5");
       }
+      userChangedSelectionRef.current = false;
       setSelectedItemId(primary ? (primary.defaultValue ?? primary.options?.[0]?.value) : undefined);
       await showToast({ style: Toast.Style.Success, title: "Reset to defaults" });
     } catch (err) {
       await showFailureToast(err, { title: "Failed to reset parameters" });
     }
+  }
+
+  function applyPreset(preset: ToolPreset) {
+    const extras: Record<string, string> = {};
+    for (const p of params) {
+      if (p !== primary && p !== secondary && p !== countParam && p.persist !== false) {
+        if (Object.prototype.hasOwnProperty.call(preset.params, p.name)) {
+          extras[p.name] = preset.params[p.name];
+        }
+      }
+    }
+    setSavedExtraParams(extras);
+    if (secondary && preset.params[secondary.name] && secondary.options?.some((o) => o.value === preset.params[secondary.name])) {
+      setSecondaryVal(preset.params[secondary.name]);
+    }
+    if (countParam && preset.params[countParam.name] && /^\d+$/.test(preset.params[countParam.name].trim())) {
+      setCountVal(preset.params[countParam.name].trim());
+    }
+    if (primary && preset.params[primary.name] && primary.options?.some((o) => o.value === preset.params[primary.name])) {
+      userChangedSelectionRef.current = true;
+      restoredSelectionRef.current = true;
+      setSelectedItemId(preset.params[primary.name]);
+    }
+    void showToast({ style: Toast.Style.Success, title: `Loaded preset: ${preset.name}` });
   }
 
   const activeOption = selectedItemId ?? options[0]?.value;
@@ -275,12 +339,32 @@ export function OptionListView({
         const outPreview = res.output.length > 600 ? `${res.output.slice(0, 600)}…` : res.output;
         const fence = getSafeFence(outPreview);
         const note = isSample
-          ? `_Sample input: \`${sampleText.replace(/\r?\n/g, " ")}\`_`
+          ? `_Sample — input: \`${sampleText.replace(/\r?\n/g, " ")}\`_`
           : isTruncated
-            ? `_Previewed first ${MAX_PREVIEW_INPUT_CHARS} chars_`
-            : "";
+            ? `_Preview (first ${MAX_PREVIEW_INPUT_CHARS} chars)_`
+            : "_Full Result_";
         const warningNote = res.warning ? `> **Warning:** ${res.warning}` : "";
-        const markdown = [`### ${opt.title}`, note, warningNote, `${fence}text\n${outPreview || "(empty)"}\n${fence}`]
+        let colorNote = "";
+        if (command.id === "textPowerTools.convertColor") {
+          const desc = describeColorOnBackgrounds(baseInput);
+          if (desc) {
+            const alphaLabel = desc.hasAlpha ? `${desc.alpha} (translucent)` : "1 (opaque)";
+            const lightWcag = desc.onLight.wcagAAA ? "AAA" : desc.onLight.wcagAA ? "AA" : "Below AA";
+            const darkWcag = desc.onDark.wcagAAA ? "AAA" : desc.onDark.wcagAA ? "AA" : "Below AA";
+            colorNote = [
+              `**Color Info (${desc.token}):** Alpha \`${alphaLabel}\``,
+              `- Light (\`#ffffff\`): \`${desc.onLight.compositedHex}\` · Contrast \`${desc.onLight.contrastRatio}:1\` (${lightWcag})`,
+              `- Dark (\`#000000\`): \`${desc.onDark.compositedHex}\` · Contrast \`${desc.onDark.contrastRatio}:1\` (${darkWcag})`,
+            ].join("\n");
+          }
+        }
+        const markdown = [
+          `### ${opt.title}`,
+          note,
+          warningNote,
+          `${fence}text\n${outPreview || "(empty)"}\n${fence}`,
+          colorNote,
+        ]
           .filter(Boolean)
           .join("\n\n");
         map.set(opt.value, { subtitle, markdown, result: isSample || isTruncated ? undefined : res });
@@ -454,6 +538,11 @@ export function OptionListView({
       onSelectionChange={(id) => {
         if (id) {
           restoredSelectionRef.current = true;
+          if (autoSelectedRef.current !== undefined && id !== autoSelectedRef.current) {
+            userChangedSelectionRef.current = true;
+          } else if (autoSelectedRef.current === undefined && selectedItemId !== undefined && id !== selectedItemId) {
+            userChangedSelectionRef.current = true;
+          }
           setSelectedItemId(id);
         }
       }}
@@ -535,6 +624,53 @@ export function OptionListView({
                   shortcut={configureShortcut}
                   onAction={() => openParameterForm(opt.value)}
                 />
+                {command.id === "textPowerTools.inspectText" ? (
+                  <Action
+                    title="Inspect Suspicious Positions"
+                    icon={Icon.MagnifyingGlass}
+                    onAction={() => void inspectLocations()}
+                  />
+                ) : null}
+                <ActionPanel.Submenu title="Named Presets" icon={Icon.Bookmark}>
+                  <Action
+                    title="Save Current as Preset"
+                    icon={Icon.Plus}
+                    onAction={() =>
+                      push(
+                        <SavePresetForm
+                          command={command}
+                          params={buildParams(opt.value)}
+                          onSaved={(updated) => setPresets(updated)}
+                        />,
+                      )
+                    }
+                  />
+                  {presets.length > 0 ? (
+                    <ActionPanel.Section title="Load Preset">
+                      {presets.map((preset) => (
+                        <Action
+                          key={preset.id}
+                          title={`Load: ${preset.name}`}
+                          icon={Icon.Download}
+                          onAction={() => applyPreset(preset)}
+                        />
+                      ))}
+                    </ActionPanel.Section>
+                  ) : null}
+                  <Action
+                    title="Manage Presets"
+                    icon={Icon.List}
+                    onAction={() =>
+                      push(
+                        <ManagePresetsList
+                          command={command}
+                          onLoadPreset={applyPreset}
+                          onPresetsChanged={(updated) => setPresets(updated)}
+                        />,
+                      )
+                    }
+                  />
+                </ActionPanel.Submenu>
                 <Action
                   title={showPreview ? "Hide Preview" : "Show Preview"}
                   icon={Icon.Sidebar}

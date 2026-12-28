@@ -3,17 +3,19 @@ import { showFailureToast } from "@raycast/utils";
 import { runDefinition } from "../lib/execute";
 import { buildOutputHistoryEntry, isSensitiveRun } from "../lib/outputHistory";
 import { filterPersistableParams } from "../lib/stickyParams";
+import { HistoryClearScope } from "../lib/transforms/historyFilter";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
 import { getRecordOutputHistory, getTransformSettings } from "./settings";
 import {
   clearHistory,
-  getTextSlot,
   getPrivateIds,
+  getTextSlot,
   parseSlotId,
   pushHistory,
   recordCommandUsage,
   recordOutputHistoryEntry,
   saveCommandParams,
+  saveLastOperation,
   setTextSlot,
 } from "./storage";
 
@@ -27,6 +29,7 @@ export interface DeliveryOptions {
 export interface ExecuteCommandOptions {
   saveStickyParams?: boolean;
   recordHistory?: boolean;
+  recordLastOperation?: boolean;
   chainSteps?: readonly { commandId: string }[];
   preview?: ExecutionResult;
 }
@@ -70,23 +73,47 @@ export async function executeCommandDefinition(
   let res: ExecutionResult;
 
   switch (definition.kind) {
-    case "clearHistory":
-      await clearHistory(definition.historyKeys);
+    case "clearHistory": {
+      const rawScope = params.scope;
+      const scope: HistoryClearScope =
+        rawScope === "filter" || rawScope === "extract" ? rawScope : "both";
+      const rawDays = params.olderThanDays?.trim();
+      const olderThanDays = rawDays ? Number(rawDays) : 0;
+      if (!Number.isFinite(olderThanDays) || olderThanDays < 0) {
+        throw new Error("Older Than Days must be a non-negative number.");
+      }
+      await clearHistory(definition.historyKeys, { scope, olderThanDays });
+      const scopeLabel =
+        scope === "filter" ? "filter" : scope === "extract" ? "extract" : "filter & extract";
+      const ageLabel = olderThanDays > 0 ? ` older than ${olderThanDays} day${olderThanDays === 1 ? "" : "s"}` : "";
       res = {
         output: "",
-        message: `Cleared history: ${definition.title}`,
+        message: `Cleared ${scopeLabel} history${ageLabel}`,
         sideEffectOnly: true,
       };
       break;
+    }
     case "setSlot": {
       const slotId = parseSlotId(params.slot);
-      const content = params.content || currentInput;
-      await setTextSlot(slotId, content);
-      res = {
-        output: content,
-        message: `Saved to Text Slot ${slotId}`,
-        sideEffectOnly: true,
-      };
+      const incoming = params.content || currentInput;
+      if (params.mode === "append") {
+        const existing = await getTextSlot(slotId);
+        const separator = params.separator !== undefined ? params.separator : "\n";
+        const content = existing ? `${existing}${separator}${incoming}` : incoming;
+        await setTextSlot(slotId, content);
+        res = {
+          output: content,
+          message: `Appended to Text Slot ${slotId}`,
+          sideEffectOnly: true,
+        };
+      } else {
+        await setTextSlot(slotId, incoming);
+        res = {
+          output: incoming,
+          message: `Saved to Text Slot ${slotId}`,
+          sideEffectOnly: true,
+        };
+      }
       break;
     }
     case "pasteSlot": {
@@ -144,6 +171,17 @@ export async function executeCommandDefinition(
     await recordCommandUsage(definition.id);
   } catch {
     // Non-fatal: usage tracking should never break command execution
+  }
+
+  if (
+    (definition.kind === "transform" || definition.kind === "generate") &&
+    options.recordLastOperation !== false
+  ) {
+    try {
+      await saveLastOperation(definition, persistable);
+    } catch {
+      // Non-fatal: never break execution if saving last operation fails
+    }
   }
 
   return res;

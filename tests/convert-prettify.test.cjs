@@ -27,7 +27,7 @@ function run(def, input, params = {}, settings = {}) {
 }
 
 test("registry exports: cliName and named exports match arrays", () => {
-  assert.equal(CONVERT_COMMANDS.length, 13);
+  assert.equal(CONVERT_COMMANDS.length, 14);
   assert.equal(PRETTIFY_COMMANDS.length, 1);
   for (const def of [...CONVERT_COMMANDS, ...PRETTIFY_COMMANDS]) {
     assert.ok(def.cliName && def.cliName.startsWith("cmd-"), `missing cliName on ${def.id}`);
@@ -51,6 +51,7 @@ test("registry exports: cliName and named exports match arrays", () => {
       "textPowerTools.relativeTime",
       "textPowerTools.jsonTransform",
       "textPowerTools.markdownTools",
+      "textPowerTools.convertDataTypes",
     ],
   );
   assert.equal(prettifyMinifyCommand.id, "textPowerTools.prettifyMinify");

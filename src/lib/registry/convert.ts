@@ -1,6 +1,7 @@
 import { CommandDefinition } from "../types";
 import { adjustNumbersCommand } from "./convert/adjustNumbers";
 import { convertColorCommand } from "./convert/convertColor";
+import { convertDataTypesCommand } from "./convert/convertDataTypes";
 import { convertDateTimeCommand } from "./convert/convertDateTime";
 import { convertEncodingCommand } from "./convert/convertEncoding";
 import { convertIndentationCommand } from "./convert/convertIndentation";
@@ -16,6 +17,7 @@ import { roundFloatsCommand } from "./convert/roundFloats";
 export {
   adjustNumbersCommand,
   convertColorCommand,
+  convertDataTypesCommand,
   convertDateTimeCommand,
   convertEncodingCommand,
   convertIndentationCommand,
@@ -43,4 +45,5 @@ export const CONVERT_COMMANDS: CommandDefinition[] = [
   relativeTimeCommand,
   jsonTransformCommand,
   markdownToolsCommand,
+  convertDataTypesCommand,
 ];

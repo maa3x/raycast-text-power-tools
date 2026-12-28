@@ -28,7 +28,6 @@ export const prettifyMinifyCommand: CommandDefinition = {
   lineBased: false,
   customView: "optionList",
   keywords: [
-    "prettify",
     "beautify",
     "format",
     "minify",
@@ -41,7 +40,6 @@ export const prettifyMinifyCommand: CommandDefinition = {
     "css",
     "xml",
     "auto",
-    "detect",
   ],
   parameters: [
     {

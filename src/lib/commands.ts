@@ -1,3 +1,4 @@
+import { ADVANCED_COMMANDS } from "./registry/advanced";
 import { CASE_COMMANDS } from "./registry/case";
 import { CONVERT_COMMANDS } from "./registry/convert";
 import { COUNT_COMMANDS } from "./registry/count";
@@ -31,6 +32,7 @@ export const ALL_COMMANDS: CommandDefinition[] = [
   ...GENERATE_COMMANDS,
   ...GENERATE_FAKE_COMMANDS,
   ...SLOT_COMMANDS,
+  ...ADVANCED_COMMANDS,
 ];
 
 export function getCommandsByCategories(categories: CommandCategoryId[]): CommandDefinition[] {

@@ -27,7 +27,15 @@ describe("manifest and registry parity", () => {
   it("matches every cmd-* entry in package.json with ALL_COMMANDS and COMMAND_ICONS", () => {
     const cmdById = new Map(ALL_COMMANDS.map((c) => [c.id, c]));
     const flatCommands = pkg.commands.filter((c) => c.name.startsWith("cmd-"));
+    assert.equal(ALL_COMMANDS.length, 84);
+    assert.equal(pkg.commands.length, 100);
     assert.equal(flatCommands.length, ALL_COMMANDS.length);
+
+    const noViewNames = pkg.commands
+      .filter((c) => c.mode === "no-view")
+      .map((c) => c.name)
+      .sort();
+    assert.deepEqual(noViewNames, ["cmd-reverse-lines", "cmd-reverse-text", "cmd-shuffle-lines", "cmd-slugify"]);
 
     for (const pc of flatCommands) {
       const idMatch = /\((textPowerTools\.[^)]+)\)/.exec(pc.description);
