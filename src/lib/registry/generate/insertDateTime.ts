@@ -1,4 +1,4 @@
-import { insertFact } from "../../transforms/generate/dateTime";
+import { DateTimeFactKind, insertFact } from "../../transforms/generate/dateTime";
 import { CommandDefinition } from "../../types";
 
 export const insertDateTimeCommand: CommandDefinition = {
@@ -8,7 +8,7 @@ export const insertDateTimeCommand: CommandDefinition = {
   category: "Generate",
   kind: "generate",
   customView: "optionList",
-  keywords: ["date", "time", "timestamp", "utc", "unix", "iso"],
+  keywords: ["date", "time", "timestamp", "utc", "unix", "iso", "timezone", "format"],
   parameters: [
     {
       name: "kind",
@@ -27,19 +27,29 @@ export const insertDateTimeCommand: CommandDefinition = {
         { title: "Local timestamp", value: "localTimestamp" },
       ],
     },
+    {
+      name: "customFormat",
+      label: "Custom Format (optional)",
+      type: "text",
+      placeholder: "YYYY-MM-DD HH:mm:ss",
+      defaultValue: "",
+      required: false,
+      inline: false,
+    },
+    {
+      name: "timezone",
+      label: "Timezone (IANA, optional)",
+      type: "text",
+      placeholder: "Asia/Tehran or UTC",
+      defaultValue: "",
+      required: false,
+      inline: false,
+    },
   ],
   execute: (ctx) => ({
-    output: insertFact(
-      (ctx.params.kind as
-        | "date"
-        | "localDate"
-        | "time"
-        | "localTime"
-        | "timestamp"
-        | "localTimestamp"
-        | "utcTimestamp"
-        | "unixTimestamp") || "utcTimestamp",
-      ctx.settings,
-    ),
+    output: insertFact((ctx.params.kind as DateTimeFactKind) || "utcTimestamp", ctx.settings, {
+      customFormat: ctx.params.customFormat,
+      timezone: ctx.params.timezone,
+    }),
   }),
 };

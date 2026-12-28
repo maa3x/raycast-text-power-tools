@@ -27,13 +27,17 @@ export const urlEncodeDecodeCommand: CommandDefinition = {
       options: [
         { title: "Component (encodeURIComponent)", value: "url" },
         { title: "Full URI (encodeURI)", value: "urlFull" },
+        { title: "Path & Query (preserve structure)", value: "urlPathAndQuery" },
         { title: "Form (x-www-form-urlencoded)", value: "formUrlEncoded" },
       ],
     },
     { name: "scope", label: "Scope", type: "select", defaultValue: "whole", options: SCOPE_OPTIONS_WHOLE_DEFAULT },
   ],
   execute: (ctx) => {
-    const mode = ctx.params.mode === "urlFull" || ctx.params.mode === "formUrlEncoded" ? ctx.params.mode : "url";
+    const mode =
+      ctx.params.mode === "urlFull" || ctx.params.mode === "urlPathAndQuery" || ctx.params.mode === "formUrlEncoded"
+        ? ctx.params.mode
+        : "url";
     return {
       output: transformUrlEncoding(
         ctx.input,

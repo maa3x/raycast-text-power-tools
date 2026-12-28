@@ -59,6 +59,12 @@ describe("humanize", () => {
     assert.equal(humanizeText("183,174,713 B", "bytesBinary", 2).output, "174.69 MiB");
     assert.equal(humanizeText("1.5 GiB", "bytesDecimal", 2).output, "1.61 GB");
     assert.equal(humanizeText("-512 bytes", "bytesBinary", 2).output, "-512 B");
+    assert.equal(humanizeText("1024", "bytesBinary", 2).output, "1 KiB");
+    assert.equal(humanizeText("1024", "bytesDecimal", 3).output, "1.024 KB");
+    assert.equal(
+      humanizeText("1024", "bytesCompare", 2).output,
+      "1 KiB (binary) / 1.024 kB (decimal)",
+    );
   });
 
   it("formats long and compact durations accurately", () => {
@@ -280,5 +286,33 @@ describe("relativeTime", () => {
     );
     assert.equal(relativeTimeCommand.id, "textPowerTools.relativeTime");
     assert.equal(relativeTimeCommand.cliName, "cmd-relative-time");
+  });
+
+  it("supports referenceDate parameter for deterministic calculations", () => {
+    const res = relativeTimeCommand.execute({
+      input: "3 days ago",
+      clipboard: "",
+      params: { direction: "toAbsolute", format: "datetime", referenceDate: "2025-01-10" },
+      settings: DEFAULT_SETTINGS,
+    });
+    assert.equal(res.output, "2025-01-07 00:00:00");
+
+    const smart = relativeTimeCommand.execute({
+      input: "3 days ago",
+      clipboard: "",
+      params: { direction: "toAbsolute", format: "date", referenceDate: "2025-01-10" },
+      settings: DEFAULT_SETTINGS,
+    });
+    assert.equal(smart.output, "Jan 7, 2025");
+
+    assert.throws(() =>
+      relativeTimeCommand.execute({
+        input: "3 days ago",
+        clipboard: "",
+        params: { direction: "toAbsolute", referenceDate: "not-a-date" },
+        settings: DEFAULT_SETTINGS,
+      }),
+    );
+    assert.equal(relativeTimeCommand.parameters.find((p) => p.name === "referenceDate").inline, false);
   });
 });

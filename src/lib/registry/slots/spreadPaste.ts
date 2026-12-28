@@ -1,4 +1,4 @@
-import { spreadPaste } from "../../transforms/spreadPaste";
+import { SpreadPastePlacement, spreadPasteWithWarning } from "../../transforms/spreadPaste";
 import { CommandDefinition } from "../../types";
 
 export const spreadPasteCommand: CommandDefinition = {
@@ -9,7 +9,7 @@ export const spreadPasteCommand: CommandDefinition = {
   kind: "transform",
   lineBased: true,
   customView: "optionList",
-  keywords: ["spread", "paste", "clipboard", "lines"],
+  keywords: ["spread", "paste", "clipboard", "lines", "prefix", "suffix"],
   parameters: [
     {
       name: "mode",
@@ -31,11 +31,39 @@ export const spreadPasteCommand: CommandDefinition = {
         { title: "Skip empty lines", value: "skip" },
       ],
     },
+    {
+      name: "placement",
+      label: "Placement",
+      type: "select",
+      defaultValue: "replace",
+      inline: false,
+      options: [
+        { title: "Replace line", value: "replace" },
+        { title: "Prefix line", value: "prefix" },
+        { title: "Suffix line", value: "suffix" },
+      ],
+    },
+    {
+      name: "placementSeparator",
+      label: "Placement Separator",
+      type: "text",
+      defaultValue: "",
+      required: false,
+      inline: false,
+    },
   ],
-  execute: (ctx) => ({
-    output: spreadPaste(ctx.input, ctx.clipboard, {
+  execute: (ctx) => {
+    const placement: SpreadPastePlacement =
+      ctx.params.placement === "prefix" || ctx.params.placement === "suffix" ? ctx.params.placement : "replace";
+    const res = spreadPasteWithWarning(ctx.input, ctx.clipboard, {
       repeat: ctx.params.mode === "repeat",
       skipEmpty: ctx.params.emptyLines === "skip",
-    }),
-  }),
+      placement,
+      placementSeparator: ctx.params.placementSeparator ?? "",
+    });
+    return {
+      output: res.output,
+      warning: res.warning,
+    };
+  },
 };

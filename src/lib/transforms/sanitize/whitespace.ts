@@ -41,23 +41,42 @@ export function replaceNewLinesAndWhitespaceWithSingleSpace(input: string): stri
 
 export function removeEmptyOrBlankLines(
   input: string,
-  options: { type: "empty" | "blank"; onlySurplus: boolean },
+  options: { type: "empty" | "blank"; onlySurplus: boolean; maxBlankLines?: number },
 ): string {
+  if (
+    options.maxBlankLines !== undefined &&
+    (!Number.isInteger(options.maxBlankLines) || options.maxBlankLines < 0)
+  ) {
+    throw new Error("Max blank lines must be a non-negative integer.");
+  }
+
+  // maxBlankLines represents the maximum consecutive newline characters (e.g. 2 => 1 blank line kept).
+  const keepCount = !options.onlySurplus
+    ? 0
+    : options.maxBlankLines === undefined
+      ? 1
+      : Math.max(0, options.maxBlankLines - 1);
+
   const result: string[] = [];
-  let prevRemoved = false;
+  let blankRun = 0;
 
   for (const line of splitLinesPreserveEmpty(input)) {
     const shouldRemove = options.type === "blank" ? !line || /^\s+$/.test(line) : !line;
-    if (!shouldRemove || (shouldRemove && !prevRemoved && options.onlySurplus)) {
+    if (shouldRemove) {
+      blankRun += 1;
+      if (blankRun <= keepCount) {
+        result.push(line);
+      }
+    } else {
+      blankRun = 0;
       result.push(line);
     }
-    prevRemoved = shouldRemove;
   }
 
   return joinLines(result);
 }
 
-export function cleanWhitespace(input: string, mode: CleanWhitespaceMode): string {
+export function cleanWhitespace(input: string, mode: CleanWhitespaceMode, maxBlankLines?: number): string {
   switch (mode) {
     case "removeWhitespace":
       return input.replace(/\s+/g, "");
@@ -70,11 +89,15 @@ export function cleanWhitespace(input: string, mode: CleanWhitespaceMode): strin
     case "removeEmptyAll":
       return withLineEndingPreserved(input, (t) => removeEmptyOrBlankLines(t, { type: "empty", onlySurplus: false }));
     case "removeEmptySurplus":
-      return withLineEndingPreserved(input, (t) => removeEmptyOrBlankLines(t, { type: "empty", onlySurplus: true }));
+      return withLineEndingPreserved(input, (t) =>
+        removeEmptyOrBlankLines(t, { type: "empty", onlySurplus: true, maxBlankLines }),
+      );
     case "removeBlankAll":
       return withLineEndingPreserved(input, (t) => removeEmptyOrBlankLines(t, { type: "blank", onlySurplus: false }));
     case "removeBlankSurplus":
-      return withLineEndingPreserved(input, (t) => removeEmptyOrBlankLines(t, { type: "blank", onlySurplus: true }));
+      return withLineEndingPreserved(input, (t) =>
+        removeEmptyOrBlankLines(t, { type: "blank", onlySurplus: true, maxBlankLines }),
+      );
     case "collapseSpaces":
       return withLineEndingPreserved(input, replaceWhitespaceWithSingleSpace);
   }

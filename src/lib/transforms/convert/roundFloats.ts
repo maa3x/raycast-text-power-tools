@@ -1,12 +1,16 @@
 import { ExecutionResult } from "../../types";
 
-export type RoundMode = "round" | "floor" | "ceil" | "trunc" | "fixed";
+export type RoundMode = "round" | "floor" | "ceil" | "trunc" | "fixed" | "sigFigs";
 
 function formatRoundedNumber(value: number, decimals: number, mode: RoundMode): string {
   if (!Number.isFinite(value)) {
     return String(value);
   }
   const normalized = Object.is(value, -0) ? 0 : value;
+
+  if (mode === "sigFigs") {
+    return normalized.toPrecision(decimals);
+  }
 
   if (mode === "fixed") {
     const fixed = normalized.toFixed(decimals);
@@ -68,7 +72,11 @@ function formatRoundedNumber(value: number, decimals: number, mode: RoundMode): 
 const FLOAT_TOKEN_REGEX = /(?<![\w.])(?:(?<![\w.)])-)?\d+(?:\.\d+)?(?![\w.])/g;
 
 export function roundFloats(input: string, decimals: number, mode: RoundMode): ExecutionResult {
-  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 100) {
+  if (mode === "sigFigs") {
+    if (!Number.isInteger(decimals) || decimals < 1 || decimals > 100) {
+      throw new Error("Significant figures must be an integer between 1 and 100.");
+    }
+  } else if (!Number.isInteger(decimals) || decimals < 0 || decimals > 100) {
     throw new Error("Decimals must be an integer between 0 and 100.");
   }
   const output = input.replace(FLOAT_TOKEN_REGEX, (token) => {

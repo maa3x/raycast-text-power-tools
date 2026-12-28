@@ -152,10 +152,64 @@ export function getMonthNames(locale: string | undefined, format: "long" | "shor
   return Array.from({ length: 12 }, (_, i) => formatter.format(new Date(Date.UTC(2024, i, 1))));
 }
 
-export function repeatSequence(items: readonly string[], count: number): string {
+export type SequenceOverflow = "wrap" | "stop" | "clamp";
+
+export interface RepeatSequenceOptions {
+  startAt?: string;
+  overflow?: SequenceOverflow;
+}
+
+function resolveStartIndex(items: readonly string[], startAt: string | undefined): number {
+  const trimmed = startAt?.trim() ?? "";
+  if (trimmed === "") {
+    return 0;
+  }
+  const exactIdx = items.indexOf(trimmed);
+  if (exactIdx !== -1) {
+    return exactIdx;
+  }
+  if (/^\d+$/.test(trimmed)) {
+    const oneBased = Number(trimmed);
+    if (!Number.isSafeInteger(oneBased) || oneBased < 1 || oneBased > items.length) {
+      throw new Error(`Start position ${trimmed} is out of range (1–${items.length}).`);
+    }
+    return oneBased - 1;
+  }
+  const lower = trimmed.toLowerCase();
+  const ciIdx = items.findIndex((item) => item.toLowerCase() === lower);
+  if (ciIdx !== -1) {
+    return ciIdx;
+  }
+  throw new Error(
+    `Start value "${trimmed}" was not found in the selected sequence (use an item value or a 1-based index 1–${items.length}).`,
+  );
+}
+
+export function repeatSequence(
+  items: readonly string[],
+  count: number,
+  options: RepeatSequenceOptions = {},
+): string {
   if (items.length === 0) {
     throw new Error("Sequence cannot be empty.");
   }
   const n = normalizeCount(count);
-  return joinLines(Array.from({ length: n }, (_, i) => items[i % items.length]));
+  const startIndex = resolveStartIndex(items, options.startAt);
+  const overflow: SequenceOverflow = options.overflow ?? "wrap";
+  const out: string[] = [];
+
+  for (let i = 0; i < n; i++) {
+    const idx = startIndex + i;
+    if (overflow === "stop") {
+      if (idx >= items.length) {
+        break;
+      }
+      out.push(items[idx]);
+    } else if (overflow === "clamp") {
+      out.push(items[Math.min(idx, items.length - 1)]);
+    } else {
+      out.push(items[idx % items.length]);
+    }
+  }
+  return joinLines(out);
 }

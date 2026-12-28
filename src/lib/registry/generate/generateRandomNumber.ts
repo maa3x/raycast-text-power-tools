@@ -25,10 +25,22 @@ export const generateRandomNumberCommand: CommandDefinition = {
     { name: "min", label: "Min", type: "text", defaultValue: "1", required: false },
     { name: "max", label: "Max", type: "text", defaultValue: "100", required: false },
     { name: "count", label: "Count", type: "number", defaultValue: "5", required: false, inline: false },
+    {
+      name: "unique",
+      label: "Unique (integers/hex)",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No (allow duplicates)", value: "no" },
+        { title: "Yes (distinct values)", value: "yes" },
+      ],
+    },
   ],
   execute: (ctx) => {
     const type = ctx.params.type || "int";
     const count = parseCount(ctx.params.count, 5);
+    const unique = ctx.params.unique === "yes";
     if (type === "hex") {
       return {
         output: generateRandomIntegerFromRange(
@@ -37,6 +49,7 @@ export const generateRandomNumberCommand: CommandDefinition = {
           parseStrictHexBigInt(ctx.params.max, "ff", "Max"),
           count,
           ctx.settings,
+          { unique },
         ),
       };
     }
@@ -56,6 +69,7 @@ export const generateRandomNumberCommand: CommandDefinition = {
         parseStrictDecimalBigInt(ctx.params.max, "100", "Max"),
         count,
         ctx.settings,
+        { unique },
       ),
     };
   },

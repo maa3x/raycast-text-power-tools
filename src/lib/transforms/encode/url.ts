@@ -1,7 +1,7 @@
 import { joinLines, splitLinesPreserveEmpty } from "../../types";
 import { isPlainObject, mapEachLinePreserveEol, previewText } from "./shared";
 
-export type UrlEncodingType = "url" | "urlFull" | "formUrlEncoded";
+export type UrlEncodingType = "url" | "urlFull" | "urlPathAndQuery" | "formUrlEncoded";
 
 function encodeFormComponent(value: string): string {
   return new URLSearchParams([["", value]]).toString().slice(1);
@@ -92,12 +92,67 @@ function decodeFormUrlEncoded(text: string): string {
   return decodeFormComponent(text);
 }
 
+function encodeComponentSafe(value: string): string {
+  return encodeURIComponent(value);
+}
+
+function decodeComponentSafe(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    throw new Error(`Invalid URL-encoded text: "${previewText(value)}"`);
+  }
+}
+
+function transformUrlPathAndQuery(text: string, direction: "encode" | "decode"): string {
+  if (text === "") {
+    return "";
+  }
+  const fn = direction === "encode" ? encodeComponentSafe : decodeComponentSafe;
+
+  const hashIndex = text.indexOf("#");
+  const beforeHash = hashIndex >= 0 ? text.slice(0, hashIndex) : text;
+  const hashPart = hashIndex >= 0 ? `#${fn(text.slice(hashIndex + 1))}` : "";
+
+  const queryIndex = beforeHash.indexOf("?");
+  const beforeQuery = queryIndex >= 0 ? beforeHash.slice(0, queryIndex) : beforeHash;
+  let queryPart = "";
+  if (queryIndex >= 0) {
+    const rawQuery = beforeHash.slice(queryIndex + 1);
+    const transformedQuery = rawQuery
+      .split("&")
+      .map((pair) => {
+        if (pair === "") {
+          return "";
+        }
+        const eqIndex = pair.indexOf("=");
+        if (eqIndex < 0) {
+          return fn(pair);
+        }
+        const key = fn(pair.slice(0, eqIndex));
+        const val = fn(pair.slice(eqIndex + 1));
+        return `${key}=${val}`;
+      })
+      .join("&");
+    queryPart = `?${transformedQuery}`;
+  }
+
+  const originMatch = /^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^/]*)(.*)$/.exec(beforeQuery);
+  const origin = originMatch ? originMatch[1] : "";
+  const rawPath = originMatch ? originMatch[2] : beforeQuery;
+  const transformedPath = rawPath.split("/").map(fn).join("/");
+
+  return `${origin}${transformedPath}${queryPart}${hashPart}`;
+}
+
 function encodeUrlSingle(text: string, type: UrlEncodingType): string {
   switch (type) {
     case "url":
       return encodeURIComponent(text);
     case "urlFull":
       return encodeURI(text);
+    case "urlPathAndQuery":
+      return transformUrlPathAndQuery(text, "encode");
     case "formUrlEncoded":
       return encodeFormUrlEncoded(text);
   }
@@ -117,6 +172,8 @@ function decodeUrlSingle(text: string, type: UrlEncodingType): string {
       } catch {
         throw new Error(`Invalid URI-encoded text: "${previewText(text)}"`);
       }
+    case "urlPathAndQuery":
+      return transformUrlPathAndQuery(text, "decode");
     case "formUrlEncoded":
       return decodeFormUrlEncoded(text);
   }

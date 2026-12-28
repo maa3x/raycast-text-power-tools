@@ -3,7 +3,7 @@ import { RoundMode, roundFloats } from "../../transforms/convert/roundFloats";
 import { CommandDefinition } from "../../types";
 
 function parseRoundMode(raw: string | undefined): RoundMode {
-  if (raw === "floor" || raw === "ceil" || raw === "trunc" || raw === "fixed") {
+  if (raw === "floor" || raw === "ceil" || raw === "trunc" || raw === "fixed" || raw === "sigFigs") {
     return raw;
   }
   return "round";
@@ -15,7 +15,7 @@ export const roundFloatsCommand: CommandDefinition = {
   title: "Round Floating-Point Numbers",
   category: "Convert",
   kind: "transform",
-  keywords: ["round", "floor", "ceil", "trunc", "fixed", "float", "decimal", "precision", "number"],
+  keywords: ["round", "floor", "ceil", "trunc", "fixed", "sigfigs", "significant", "float", "decimal", "precision", "number"],
   parameters: [
     { name: "decimals", label: "Decimal Places", type: "number", defaultValue: "2", required: false },
     {
@@ -29,6 +29,7 @@ export const roundFloatsCommand: CommandDefinition = {
         { title: "Ceil", value: "ceil" },
         { title: "Truncate", value: "trunc" },
         { title: "Fixed (pad zeros)", value: "fixed" },
+        { title: "Significant Figures", value: "sigFigs" },
       ],
     },
   ],

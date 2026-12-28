@@ -1,6 +1,27 @@
-import { ExecutionResult, TransformSettings } from "../../types";
+import { DEFAULT_SETTINGS, ExecutionResult, TransformSettings } from "../../types";
 
 export type ColorTarget = "hex6" | "hex8" | "hex3" | "hex4" | "rgb" | "rgba" | "hsl" | "hsla";
+
+export interface ColorBackgroundContrast {
+  background: string;
+  compositedHex: string;
+  contrastRatio: number;
+  wcagAA: boolean;
+  wcagAAA: boolean;
+}
+
+export interface ColorPreviewDescription {
+  token: string;
+  hex6: string;
+  hex8: string;
+  rgba: string;
+  hsla: string;
+  alpha: number;
+  hasAlpha: boolean;
+  onLight: ColorBackgroundContrast;
+  onDark: ColorBackgroundContrast;
+  summary: string;
+}
 
 interface RgbaColor {
   r: number;
@@ -257,12 +278,109 @@ function formatColorToken(color: RgbaColor, target: ColorTarget, settings: Trans
 const COLOR_TOKEN_REGEX =
   /(?<![\w#])#[0-9a-f]{8}(?![0-9a-f\w])|(?<![\w#])#[0-9a-f]{6}(?![0-9a-f\w])|(?<![\w#])#[0-9a-f]{4}(?![0-9a-f\w])|(?<![\w#])#[0-9a-f]{3}(?![0-9a-f\w])|\b(?:rgba?|hsla?)\([^)]+\)/gi;
 
+function srgbChannelToLinear(channel: number): number {
+  const s = clamp(channel, 0, 255) / 255;
+  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+}
+
+function relativeLuminance(rgb: { r: number; g: number; b: number }): number {
+  return (
+    0.2126 * srgbChannelToLinear(rgb.r) +
+    0.7152 * srgbChannelToLinear(rgb.g) +
+    0.0722 * srgbChannelToLinear(rgb.b)
+  );
+}
+
+function contrastRatio(lumA: number, lumB: number): number {
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return Math.round(((lighter + 0.05) / (darker + 0.05)) * 100) / 100;
+}
+
+function compositeOver(fg: RgbaColor, bg: { r: number; g: number; b: number }): { r: number; g: number; b: number } {
+  const a = clamp(fg.a, 0, 1);
+  return {
+    r: fg.r * a + bg.r * (1 - a),
+    g: fg.g * a + bg.g * (1 - a),
+    b: fg.b * a + bg.b * (1 - a),
+  };
+}
+
+function formatHex6(rgb: { r: number; g: number; b: number }, upper = false): string {
+  return `#${toHexByte(rgb.r, upper)}${toHexByte(rgb.g, upper)}${toHexByte(rgb.b, upper)}`;
+}
+
+function computeBackgroundContrast(
+  fg: RgbaColor,
+  bg: { r: number; g: number; b: number },
+  bgHex: string,
+): ColorBackgroundContrast {
+  const composited = compositeOver(fg, bg);
+  const ratio = contrastRatio(relativeLuminance(composited), relativeLuminance(bg));
+  return {
+    background: bgHex,
+    compositedHex: formatHex6(composited, false),
+    contrastRatio: ratio,
+    wcagAA: ratio >= 4.5,
+    wcagAAA: ratio >= 7,
+  };
+}
+
+export function describeColorOnBackgrounds(input: string): ColorPreviewDescription | null {
+  const regex = new RegExp(COLOR_TOKEN_REGEX.source, COLOR_TOKEN_REGEX.flags);
+  const match = regex.exec(input);
+  if (!match) {
+    return null;
+  }
+  const token = match[0];
+  const parsed = parseColorToken(token);
+  if (!parsed) {
+    return null;
+  }
+
+  const alpha = Math.round(clamp(parsed.a, 0, 1) * 1000) / 1000;
+  const hasAlpha = alpha < 1;
+  const onLight = computeBackgroundContrast(parsed, { r: 255, g: 255, b: 255 }, "#ffffff");
+  const onDark = computeBackgroundContrast(parsed, { r: 0, g: 0, b: 0 }, "#000000");
+
+  const hex6 = formatColorToken(parsed, "hex6", DEFAULT_SETTINGS);
+  const hex8 = formatColorToken(parsed, "hex8", DEFAULT_SETTINGS);
+  const rgba = formatColorToken(parsed, "rgba", DEFAULT_SETTINGS);
+  const hsla = formatColorToken(parsed, "hsla", DEFAULT_SETTINGS);
+
+  const summary = `Alpha: ${alpha} | Light (#ffffff): ${onLight.contrastRatio}:1 (${onLight.compositedHex}) | Dark (#000000): ${onDark.contrastRatio}:1 (${onDark.compositedHex})`;
+
+  return {
+    token,
+    hex6,
+    hex8,
+    rgba,
+    hsla,
+    alpha,
+    hasAlpha,
+    onLight,
+    onDark,
+    summary,
+  };
+}
+
+const OPAQUE_ONLY_TARGETS = new Set<ColorTarget>(["hex6", "hex3", "rgb", "hsl"]);
+
 export function convertColor(input: string, target: ColorTarget, settings: TransformSettings): ExecutionResult {
   let matchedCount = 0;
+  let firstToken: string | null = null;
+  let droppedAlpha = false;
+
   const output = input.replace(COLOR_TOKEN_REGEX, (token) => {
     const parsed = parseColorToken(token);
     if (!parsed) {
       return token;
+    }
+    if (firstToken === null) {
+      firstToken = token;
+    }
+    if (parsed.a < 1 && OPAQUE_ONLY_TARGETS.has(target)) {
+      droppedAlpha = true;
     }
     matchedCount++;
     return formatColorToken(parsed, target, settings);
@@ -272,5 +390,14 @@ export function convertColor(input: string, target: ColorTarget, settings: Trans
     return { output, warning: "No supported color values found." };
   }
 
-  return { output };
+  const preview = firstToken ? describeColorOnBackgrounds(firstToken) : null;
+  const warning = droppedAlpha
+    ? `Target format "${target}" drops alpha; use hex8, hex4, rgba, or hsla to preserve transparency.`
+    : undefined;
+
+  return {
+    output,
+    message: preview ? preview.summary : undefined,
+    warning,
+  };
 }

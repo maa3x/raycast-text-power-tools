@@ -1,6 +1,6 @@
-export type QuoteType = "all" | "double" | "single" | "backtick";
+export type QuoteType = "all" | "double" | "single" | "backtick" | "sql";
 
-function getTargetQuotes(quoteType: QuoteType): Set<string> {
+function getTargetQuotes(quoteType: Exclude<QuoteType, "sql">): Set<string> {
   switch (quoteType) {
     case "double":
       return new Set(['"']);
@@ -14,6 +14,9 @@ function getTargetQuotes(quoteType: QuoteType): Set<string> {
 }
 
 export function escapeQuotes(input: string, direction: "escape" | "unescape", quoteType: QuoteType): string {
+  if (quoteType === "sql") {
+    return direction === "escape" ? input.replace(/'/g, "''") : input.replace(/''/g, "'");
+  }
   const targets = getTargetQuotes(quoteType);
   let result = "";
   let i = 0;

@@ -1,4 +1,4 @@
-import { JwtDirection, transformJwt } from "../../transforms/encode/jwt";
+import { JwtDirection, decodeJwtWithStatus, transformJwt } from "../../transforms/encode/jwt";
 import { CommandDefinition } from "../../types";
 
 export const jwtCommand: CommandDefinition = {
@@ -27,7 +27,7 @@ export const jwtCommand: CommandDefinition = {
       name: "secret",
       label: "Secret",
       type: "text",
-      placeholder: "Signing secret (required for HS256)",
+      placeholder: "Signing secret (optional for HS256 verify, required to encode)",
       persist: false,
       inline: false,
     },
@@ -37,9 +37,15 @@ export const jwtCommand: CommandDefinition = {
       ctx.params.direction === "encodeHS256" || ctx.params.direction === "encodeUnsigned"
         ? ctx.params.direction
         : "decode";
+    if (direction === "decode") {
+      const { output, signatureStatus } = decodeJwtWithStatus(ctx.input, ctx.params.secret);
+      return {
+        output,
+        message: signatureStatus,
+      };
+    }
     return {
       output: transformJwt(ctx.input, direction, ctx.params.secret),
-      message: direction === "decode" ? "Decoded only. Signature has not been verified." : undefined,
     };
   },
 };

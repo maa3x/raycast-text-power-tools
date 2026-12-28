@@ -384,3 +384,238 @@ test("prettifyMinify: HTML prettify/minify stripping comments and preserving raw
   assert.ok(mini.includes("<textarea>  keep\n  me  </textarea>"));
   assert.ok(!mini.includes("</p>  <pre>"));
 });
+
+test("Phase 5: convertNumberBase prefix and groupDigits independent of bit width", () => {
+  assert.equal(
+    run(convertNumberBaseCommand, "10", {
+      fromBase: "dec",
+      toBase: "bin",
+      arithmetic: "8",
+      prefix: "auto",
+      groupDigits: "4",
+    }).output,
+    "0b0000_1010",
+  );
+  assert.equal(
+    run(convertNumberBaseCommand, "10", {
+      fromBase: "dec",
+      toBase: "bin",
+      prefix: "auto",
+      groupDigits: "4",
+    }).output,
+    "0b1010",
+  );
+  assert.equal(
+    run(convertNumberBaseCommand, "65535", {
+      fromBase: "dec",
+      toBase: "hex",
+      prefix: "auto",
+      groupDigits: "4",
+    }).output,
+    "0xffff",
+  );
+  assert.equal(
+    run(convertNumberBaseCommand, "305419896", {
+      fromBase: "dec",
+      toBase: "hex",
+      prefix: "auto",
+      groupDigits: "4",
+    }).output,
+    "0x1234_5678",
+  );
+  assert.equal(
+    run(convertNumberBaseCommand, "255", {
+      fromBase: "dec",
+      toBase: "bin",
+      arithmetic: "16",
+      prefix: "auto",
+      groupDigits: "8",
+    }).output,
+    "0b00000000_11111111",
+  );
+  assert.equal(
+    run(convertNumberBaseCommand, "8", {
+      fromBase: "dec",
+      toBase: "oct",
+      prefix: "auto",
+    }).output,
+    "0o10",
+  );
+  assert.equal(
+    convertNumberBaseCommand.parameters.find((p) => p.name === "prefix").inline,
+    false,
+  );
+  assert.equal(
+    convertNumberBaseCommand.parameters.find((p) => p.name === "groupDigits").inline,
+    false,
+  );
+});
+
+test("Phase 5: adjustNumbers occurrence targeting", () => {
+  assert.equal(
+    run(adjustNumbersCommand, "v2 build 9", {
+      base: "decimal",
+      increment: "1",
+      occurrence: "2",
+    }).output,
+    "v2 build 10",
+  );
+  assert.equal(
+    run(adjustNumbersCommand, "v2 build 9", {
+      base: "decimal",
+      increment: "1",
+      occurrence: "1",
+    }).output,
+    "v3 build 9",
+  );
+  assert.equal(
+    run(adjustNumbersCommand, "a=0x0a b=0x0f", {
+      base: "hex",
+      increment: "1",
+      occurrence: "2",
+    }).output,
+    "a=0x0a b=0x10",
+  );
+  const oob = run(adjustNumbersCommand, "v2 build 9", {
+    base: "decimal",
+    increment: "1",
+    occurrence: "5",
+  });
+  assert.equal(oob.output, "v2 build 9");
+  assert.ok(oob.warning);
+  assert.throws(() =>
+    run(adjustNumbersCommand, "v2 build 9", { base: "decimal", increment: "1", occurrence: "0" }),
+  );
+  assert.equal(
+    adjustNumbersCommand.parameters.find((p) => p.name === "occurrence").inline,
+    false,
+  );
+});
+
+test("Phase 5: roundFloats sigFigs mode", () => {
+  assert.equal(
+    run(roundFloatsCommand, "0.012345", { decimals: "3", mode: "sigFigs" }).output,
+    "0.0123",
+  );
+  assert.equal(
+    run(roundFloatsCommand, "-0.012345 1.2345 0", { decimals: "3", mode: "sigFigs" }).output,
+    "-0.0123 1.23 0.00",
+  );
+  assert.throws(() => run(roundFloatsCommand, "1.23", { decimals: "0", mode: "sigFigs" }));
+});
+
+test("Phase 5: convertScientific toEngineering mode", () => {
+  assert.equal(run(convertScientificCommand, "12345", { direction: "toEngineering" }).output, "12.345e3");
+  assert.equal(run(convertScientificCommand, "1000", { direction: "toEngineering" }).output, "1e3");
+  assert.equal(run(convertScientificCommand, "0.0001", { direction: "toEngineering" }).output, "100e-6");
+  assert.equal(run(convertScientificCommand, "0.00123", { direction: "toEngineering" }).output, "1.23e-3");
+  assert.equal(
+    run(convertScientificCommand, "12345", { direction: "toEngineering", precision: "3" }).output,
+    "12.3e3",
+  );
+  assert.equal(run(convertScientificCommand, "0", { direction: "toEngineering" }).output, "0e0");
+});
+
+test("Phase 5: convertDateTime sourceTimezone, targetTimezone, and Persian calendar", () => {
+  const persian = run(convertDateTimeCommand, "2024-01-01T00:00:00Z", {
+    target: "datetime",
+    sourceTimezone: "UTC",
+    targetTimezone: "Asia/Tehran",
+    calendar: "persian",
+  });
+  assert.ok(persian.output.includes("1402-10-11 03:30"), `got: ${persian.output}`);
+  assert.ok(persian.output.includes("۱۱ دی ۱۴۰۲"), `got: ${persian.output}`);
+
+  const tehranToUtc = run(convertDateTimeCommand, "2024-01-01 03:30:00", {
+    target: "iso",
+    sourceTimezone: "Asia/Tehran",
+    targetTimezone: "UTC",
+    calendar: "gregorian",
+  });
+  assert.equal(tehranToUtc.output, "2024-01-01T00:00:00Z");
+
+  assert.throws(() =>
+    run(convertDateTimeCommand, "2024-01-01T00:00:00Z", { target: "iso", targetTimezone: "Invalid/Zone" }),
+  );
+  assert.equal(convertDateTimeCommand.parameters.find((p) => p.name === "sourceTimezone").inline, false);
+  assert.equal(convertDateTimeCommand.parameters.find((p) => p.name === "targetTimezone").inline, false);
+  assert.equal(convertDateTimeCommand.parameters.find((p) => p.name === "calendar").inline, false);
+});
+
+test("Phase 5: convertColor preserves alpha and reports light/dark contrast preview", () => {
+  const { describeColorOnBackgrounds } = require("../src/lib/transforms/convert/color.ts");
+  const hex8 = run(convertColorCommand, "rgba(59, 130, 246, 0.5)", { target: "hex8" });
+  assert.equal(hex8.output, "#3b82f680");
+  assert.match(hex8.message, /Alpha:\s*0\.5/i);
+  assert.match(hex8.message, /Light\s*\(#ffffff\):/i);
+  assert.match(hex8.message, /Dark\s*\(#000000\):/i);
+
+  const hsla = run(convertColorCommand, "rgba(59, 130, 246, 0.5)", { target: "hsla" });
+  assert.match(hsla.output, /0\.5\)$/);
+
+  const hex6 = run(convertColorCommand, "rgba(59, 130, 246, 0.5)", { target: "hex6" });
+  assert.equal(hex6.output, "#3b82f6");
+  assert.ok(hex6.warning);
+
+  const desc = describeColorOnBackgrounds("rgba(59, 130, 246, 0.5)");
+  assert.ok(desc);
+  assert.equal(desc.alpha, 0.5);
+  assert.equal(desc.hasAlpha, true);
+  assert.equal(desc.hex8, "#3b82f680");
+  assert.ok(desc.onLight.contrastRatio > 1);
+  assert.ok(desc.onDark.contrastRatio > 1);
+});
+
+test("Phase 5: convertIndentation dedentCommon", () => {
+  assert.equal(
+    run(convertIndentationCommand, "  a\n    b", { mode: "dedentCommon" }).output,
+    "a\n  b",
+  );
+  assert.equal(
+    run(convertIndentationCommand, "    a\n\n      b\n    c", { mode: "dedentCommon" }).output,
+    "a\n\n  b\nc",
+  );
+  assert.equal(
+    run(convertIndentationCommand, "\ta\n\t  b", { mode: "dedentCommon", fromSize: "4" }).output,
+    "a\n  b",
+  );
+});
+
+test("Phase 5: convertLineEndings trailingNewline preserve/ensure/strip", () => {
+  const stripped = run(convertLineEndingsCommand, "line1\r\nline2\r\n", {
+    target: "lf",
+    trailingNewline: "strip",
+  });
+  assert.equal(stripped.output, "line1\nline2");
+  assert.equal((stripped.output.match(/\n/g) ?? []).length, 1);
+
+  const ensured = run(convertLineEndingsCommand, "line1\nline2", {
+    target: "lf",
+    trailingNewline: "ensure",
+  });
+  assert.equal(ensured.output, "line1\nline2\n");
+
+  const ensuredCrlf = run(convertLineEndingsCommand, "line1\nline2", {
+    target: "crlf",
+    trailingNewline: "ensure",
+  });
+  assert.equal(ensuredCrlf.output, "line1\r\nline2\r\n");
+
+  const preserved = run(convertLineEndingsCommand, "line1\nline2\n", {
+    target: "lf",
+    trailingNewline: "preserve",
+  });
+  assert.equal(preserved.output, "line1\nline2\n");
+  assert.equal(convertLineEndingsCommand.parameters.find((p) => p.name === "trailingNewline").inline, false);
+});
+
+test("Phase 5: convertEncoding reports 1-based position on lossy Latin-1 character", () => {
+  assert.throws(
+    () => run(convertEncodingCommand, "aب", { mode: "toLatin1Hex" }),
+    /position 2/,
+  );
+  assert.throws(
+    () => run(convertEncodingCommand, "a🚀", { mode: "toLatin1Hex" }),
+    /U\+1F680.*position 2/,
+  );
+});

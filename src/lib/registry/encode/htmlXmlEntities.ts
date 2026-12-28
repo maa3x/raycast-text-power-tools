@@ -32,6 +32,17 @@ export const htmlXmlEntitiesCommand: CommandDefinition = {
       ],
     },
     { name: "scope", label: "Scope", type: "select", defaultValue: "whole", options: SCOPE_OPTIONS_WHOLE_DEFAULT },
+    {
+      name: "preserveEntities",
+      label: "Preserve Entities",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No (encode all)", value: "no" },
+        { title: "Yes (skip valid entities)", value: "yes" },
+      ],
+    },
   ],
   execute: (ctx) => {
     const allowed: HtmlXmlEncodingType[] = ["html", "htmlNonAscii", "htmlAllNamed", "xml"];
@@ -44,6 +55,7 @@ export const htmlXmlEntitiesCommand: CommandDefinition = {
         format,
         ctx.params.direction === "decode" ? "decode" : "encode",
         ctx.params.scope === "eachLine",
+        ctx.params.preserveEntities === "yes",
       ),
     };
   },

@@ -1,4 +1,4 @@
-import { SanitizeTextMode, sanitizeText } from "../../transforms/sanitize/sanitizeText";
+import { SanitizeTextMode, parseAllowedControlChars, sanitizeText } from "../../transforms/sanitize/sanitizeText";
 import { CommandDefinition } from "../../types";
 
 export const sanitizeTextCommand: CommandDefinition = {
@@ -24,8 +24,25 @@ export const sanitizeTextCommand: CommandDefinition = {
         { title: "Remove diacritics / accents", value: "diacritics" },
       ],
     },
+    {
+      name: "allowedControl",
+      label: "Allowed Control Characters",
+      type: "text",
+      defaultValue: "tab,newline",
+      placeholder: "tab,newline,cr or none",
+      required: false,
+      inline: false,
+    },
   ],
-  execute: (ctx) => ({
-    output: sanitizeText(ctx.input, (ctx.params.mode as SanitizeTextMode) || "ansiAndControl"),
-  }),
+  execute: (ctx) => {
+    const mode = (ctx.params.mode as SanitizeTextMode) || "ansiAndControl";
+    const allowedControl = ctx.params.allowedControl ?? "tab,newline";
+    const output = sanitizeText(ctx.input, mode, allowedControl);
+    if (mode === "control" || mode === "ansiAndControl") {
+      const { labels } = parseAllowedControlChars(allowedControl);
+      const allowedSummary = labels.length > 0 ? labels.join(", ") : "none";
+      return { output, message: `Allowed control chars preserved: ${allowedSummary}` };
+    }
+    return { output };
+  },
 };

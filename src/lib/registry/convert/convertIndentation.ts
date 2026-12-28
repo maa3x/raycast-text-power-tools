@@ -3,7 +3,7 @@ import { IndentationMode, convertIndentation } from "../../transforms/convert/in
 import { CommandDefinition } from "../../types";
 
 function parseIndentationMode(raw: string | undefined): IndentationMode {
-  if (raw === "spacesToTabs" || raw === "reindent") {
+  if (raw === "spacesToTabs" || raw === "reindent" || raw === "dedentCommon") {
     return raw;
   }
   return "tabsToSpaces";
@@ -16,7 +16,7 @@ export const convertIndentationCommand: CommandDefinition = {
   category: "Convert",
   kind: "transform",
   customView: "optionList",
-  keywords: ["indent", "indentation", "tabs", "spaces", "reindent", "whitespace", "convert"],
+  keywords: ["indent", "indentation", "dedent", "tabs", "spaces", "reindent", "whitespace", "convert"],
   parameters: [
     {
       name: "mode",
@@ -27,6 +27,7 @@ export const convertIndentationCommand: CommandDefinition = {
         { title: "Tabs → Spaces", value: "tabsToSpaces" },
         { title: "Spaces → Tabs", value: "spacesToTabs" },
         { title: "Re-indent Spaces", value: "reindent" },
+        { title: "Dedent Common Indent", value: "dedentCommon" },
       ],
     },
     { name: "fromSize", label: "From Size", type: "number", defaultValue: "2", required: false },

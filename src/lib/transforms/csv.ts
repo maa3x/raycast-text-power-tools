@@ -87,6 +87,104 @@ export function columnValues(rows: CsvRow[], column: number): string[] {
   });
 }
 
+export type CsvColumnOperation = "selectReorder" | "remove" | "rename";
+
+export function serializeCsvField(value: string): string {
+  if (/[",\r\n]/.test(value)) {
+    return `"${value.replace(/"/g, '""')}"`;
+  }
+  return value;
+}
+
+export function serializeCsvRows(rows: string[][], lineEnding: "\n" | "\r\n" = "\n"): string {
+  return rows.map((row) => row.map(serializeCsvField).join(",")).join(lineEnding);
+}
+
+function resolveColumnIndex(header: string[], rawSpec: string): number {
+  const spec = rawSpec.trim();
+  if (!spec) {
+    throw new Error("Column specification cannot be empty.");
+  }
+  if (/^\d+$/.test(spec)) {
+    const number = Number(spec);
+    if (number < 1 || number > header.length) {
+      throw new Error("Unknown CSV column: " + spec);
+    }
+    return number - 1;
+  }
+  const index = header.indexOf(spec);
+  if (index === -1) {
+    throw new Error("Unknown CSV column: " + spec);
+  }
+  if (header.lastIndexOf(spec) !== index) {
+    throw new Error("Duplicate column name. Use a column number.");
+  }
+  return index;
+}
+
+function parseColumnSpecList(raw: string): string[] {
+  if (!raw.trim()) {
+    throw new Error("Column specification cannot be empty.");
+  }
+  const parsed = parseCsvRows(raw);
+  const fields = parsed[0]?.fields.map((f) => f.trim()) ?? [];
+  if (fields.length === 0 || fields.some((f) => f === "")) {
+    throw new Error("Column specification cannot contain empty entries.");
+  }
+  return fields;
+}
+
+export function transformCsvColumns(input: string, operation: CsvColumnOperation, spec: string): string {
+  const rows = parseCsvRows(input);
+  if (rows.length === 0) {
+    return "";
+  }
+  const header = rows[0].fields;
+
+  if (operation === "selectReorder") {
+    const targets = parseColumnSpecList(spec);
+    const indices = targets.map((t) => resolveColumnIndex(header, t));
+    const result = rows.map(({ fields }, rowIndex) =>
+      indices.map((colIndex) => {
+        if (colIndex >= fields.length) {
+          throw new Error("Missing column " + (colIndex + 1) + " in record " + (rowIndex + 1));
+        }
+        return fields[colIndex];
+      }),
+    );
+    return serializeCsvRows(result);
+  }
+
+  if (operation === "remove") {
+    const targets = parseColumnSpecList(spec);
+    const removeSet = new Set(targets.map((t) => resolveColumnIndex(header, t)));
+    if (removeSet.size >= header.length) {
+      throw new Error("Cannot remove all CSV columns.");
+    }
+    const result = rows.map(({ fields }) => fields.filter((_, index) => !removeSet.has(index)));
+    return serializeCsvRows(result);
+  }
+
+  // rename
+  const mappings = parseColumnSpecList(spec);
+  const nextHeader = [...header];
+  for (const mapping of mappings) {
+    const eqIndex = mapping.indexOf("=");
+    const sepIndex = eqIndex !== -1 ? eqIndex : mapping.indexOf(":");
+    if (sepIndex === -1) {
+      throw new Error(`Invalid rename mapping "${mapping}". Use old=new.`);
+    }
+    const oldSpec = mapping.slice(0, sepIndex).trim();
+    const newName = mapping.slice(sepIndex + 1).trim();
+    if (!newName) {
+      throw new Error(`New column name cannot be empty in "${mapping}".`);
+    }
+    const colIndex = resolveColumnIndex(header, oldSpec);
+    nextHeader[colIndex] = newName;
+  }
+  return serializeCsvRows([nextHeader, ...rows.slice(1).map((row) => row.fields)]);
+}
+
 export function sortCsv(input: string, by: string, ascending: boolean, sensitive: boolean, locale?: string) {
   const rows = parseCsvRows(input);
   const header = rows.shift();

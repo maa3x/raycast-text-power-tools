@@ -1,5 +1,5 @@
 import { parseIntParam } from "../../params";
-import { insertLineNumbers } from "../../transforms/generate/lineNumbers";
+import { LineNumberScope, insertLineNumbers } from "../../transforms/generate/lineNumbers";
 import { CommandDefinition } from "../../types";
 
 export const insertLineNumbersCommand: CommandDefinition = {
@@ -9,7 +9,7 @@ export const insertLineNumbersCommand: CommandDefinition = {
   category: "Generate",
   kind: "transform",
   lineBased: true,
-  keywords: ["line", "numbers", "pad", "prefix", "start", "step"],
+  keywords: ["line", "numbers", "pad", "prefix", "start", "step", "paragraph", "skip", "empty"],
   parameters: [
     {
       name: "style",
@@ -23,6 +23,28 @@ export const insertLineNumbersCommand: CommandDefinition = {
     },
     { name: "start", label: "Start", type: "number", defaultValue: "1", required: false },
     { name: "step", label: "Step", type: "number", defaultValue: "1", required: false },
+    {
+      name: "scope",
+      label: "Scope",
+      type: "select",
+      defaultValue: "all",
+      inline: false,
+      options: [
+        { title: "All lines", value: "all" },
+        { title: "Per paragraph", value: "perParagraph" },
+      ],
+    },
+    {
+      name: "skipEmpty",
+      label: "Skip Empty Lines",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No", value: "no" },
+        { title: "Yes", value: "yes" },
+      ],
+    },
   ],
   execute: (ctx) => ({
     output: insertLineNumbers(
@@ -30,6 +52,10 @@ export const insertLineNumbersCommand: CommandDefinition = {
       ctx.params.style === "padded",
       parseIntParam(ctx.params.start, 1, "Start"),
       parseIntParam(ctx.params.step, 1, "Step"),
+      {
+        scope: ctx.params.scope === "perParagraph" ? ("perParagraph" as LineNumberScope) : "all",
+        skipEmpty: ctx.params.skipEmpty === "yes",
+      },
     ),
   }),
 };

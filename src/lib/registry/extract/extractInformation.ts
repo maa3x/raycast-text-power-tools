@@ -25,6 +25,20 @@ export const extractInformationCommand: CommandDefinition = {
       required: true,
       historyKey: "history.extractInfo-replacement",
     },
+    {
+      name: "includePosition",
+      label: "Include Position (line:col)",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No", value: "no" },
+        { title: "Yes (1-based line:col)", value: "yes" },
+      ],
+    },
   ],
-  execute: (ctx) => extractInformation(ctx.input, ctx.params.filter ?? "", ctx.params.replacement ?? "", ctx.settings),
+  execute: (ctx) =>
+    extractInformation(ctx.input, ctx.params.filter ?? "", ctx.params.replacement ?? "", ctx.settings, {
+      includePosition: ctx.params.includePosition === "yes",
+    }),
 };

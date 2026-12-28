@@ -1,4 +1,4 @@
-import { parseCount, parseStrictDecimalBigInt, parseStrictHexBigInt } from "../../params";
+import { parseCount, parseIntParam, parseStrictDecimalBigInt, parseStrictHexBigInt } from "../../params";
 import { generateNumberSequence } from "../../transforms/generate/numberSequence";
 import { NumeralSystem } from "../../transforms/numbers";
 import { CommandDefinition } from "../../types";
@@ -9,7 +9,7 @@ export const insertNumberSequenceCommand: CommandDefinition = {
   title: "Insert Number Sequence",
   category: "Generate",
   kind: "generate",
-  keywords: ["numbers", "sequence", "decimal", "hex", "hexadecimal", "roman", "counter"],
+  keywords: ["numbers", "sequence", "decimal", "hex", "hexadecimal", "roman", "counter", "pad"],
   parameters: [
     {
       name: "base",
@@ -26,6 +26,14 @@ export const insertNumberSequenceCommand: CommandDefinition = {
     { name: "start", label: "Start", type: "number", defaultValue: "1", required: false },
     { name: "count", label: "Count", type: "number", defaultValue: "10", required: false },
     { name: "step", label: "Step", type: "number", defaultValue: "1", required: false, inline: false },
+    {
+      name: "padWidth",
+      label: "Pad Width (0 = none)",
+      type: "number",
+      defaultValue: "0",
+      required: false,
+      inline: false,
+    },
   ],
   execute: (ctx) => {
     const base = ctx.params.base || "decimal";
@@ -36,8 +44,16 @@ export const insertNumberSequenceCommand: CommandDefinition = {
     if (step === 0n) {
       throw new Error("Increment must be a non-zero number.");
     }
+    const padWidth = parseIntParam(ctx.params.padWidth, 0, "Pad Width");
     return {
-      output: generateNumberSequence(numeralSystem, start, step, parseCount(ctx.params.count, 10), ctx.settings),
+      output: generateNumberSequence(
+        numeralSystem,
+        start,
+        step,
+        parseCount(ctx.params.count, 10),
+        ctx.settings,
+        padWidth,
+      ),
     };
   },
 };

@@ -1,5 +1,5 @@
 import { parseIntParam } from "../../params";
-import { PadEqualizeMode, padEqualizeLines } from "../../transforms/format/padEqualize";
+import { PadEqualizeMode, WidthMetric, padEqualizeLines } from "../../transforms/format/padEqualize";
 import { CommandDefinition } from "../../types";
 
 export const padEqualizeLinesCommand: CommandDefinition = {
@@ -38,6 +38,17 @@ export const padEqualizeLinesCommand: CommandDefinition = {
       required: false,
       placeholder: "Default pad char",
     },
+    {
+      name: "widthMetric",
+      label: "Width Metric",
+      type: "select",
+      defaultValue: "grapheme",
+      inline: false,
+      options: [
+        { title: "Grapheme count", value: "grapheme" },
+        { title: "Display column width (CJK / emoji)", value: "display" },
+      ],
+    },
   ],
   execute: (ctx) => {
     const mode = (ctx.params.mode || "padStart") as PadEqualizeMode;
@@ -48,8 +59,15 @@ export const padEqualizeLinesCommand: CommandDefinition = {
       }
       length = parseIntParam(ctx.params.length, 0, "Target length");
     }
+    const widthMetric: WidthMetric = ctx.params.widthMetric === "display" ? "display" : "grapheme";
     return {
-      output: padEqualizeLines(ctx.input, mode, length, ctx.params.padString || ctx.settings.defaultPadString || " "),
+      output: padEqualizeLines(
+        ctx.input,
+        mode,
+        length,
+        ctx.params.padString || ctx.settings.defaultPadString || " ",
+        widthMetric,
+      ),
     };
   },
 };

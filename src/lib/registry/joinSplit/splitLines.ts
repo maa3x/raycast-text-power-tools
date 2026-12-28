@@ -30,8 +30,24 @@ export const splitLinesCommand: CommandDefinition = {
       placeholder: ", ; | or max length / N",
       required: false,
     },
+    {
+      name: "respectQuotes",
+      label: "Respect Quotes",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No (plain split)", value: "no" },
+        { title: "Yes (ignore separator inside quotes)", value: "yes" },
+      ],
+    },
   ],
   execute: (ctx) => ({
-    output: splitLines(ctx.input, (ctx.params.mode || "bySeparator") as SplitLinesMode, ctx.params.value ?? ","),
+    output: splitLines(
+      ctx.input,
+      (ctx.params.mode || "bySeparator") as SplitLinesMode,
+      ctx.params.value ?? ",",
+      ctx.params.respectQuotes === "yes",
+    ),
   }),
 };

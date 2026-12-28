@@ -1,7 +1,13 @@
 import { parseCsvRows } from "./csv";
 import { ExecutionResult } from "../types";
 
-export type JsonTransformMode = "flatten" | "unflatten" | "jsonToCsv" | "csvToJson" | "jsonToTypeScript";
+export type JsonTransformMode = "flatten" | "unflatten" | "jsonToCsv" | "csvToJson" | "jsonToTypeScript" | "extractPath";
+export type MissingBehavior = "skip" | "strict";
+
+export interface JsonTransformOptions {
+  path?: string;
+  missingBehavior?: MissingBehavior;
+}
 
 const UNSAFE_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
 const ARRAY_INDEX_RE = /^(0|[1-9]\d*)$/;
@@ -581,7 +587,244 @@ function jsonToTypeScript(input: string): ExecutionResult {
   };
 }
 
-export function transformJsonTools(input: string, mode: JsonTransformMode): ExecutionResult {
+type JsonPathSegment =
+  | { kind: "key"; key: string }
+  | { kind: "index"; index: number }
+  | { kind: "wildcard" };
+
+function parseJsonPath(rawPath: string): JsonPathSegment[] {
+  const path = rawPath.trim();
+  if (path === "") {
+    throw new Error("JSON Path cannot be empty.");
+  }
+
+  const segments: JsonPathSegment[] = [];
+  let i = 0;
+  const len = path.length;
+
+  // Optional leading root token "$"
+  if (path[i] === "$") {
+    i += 1;
+    if (i === len) {
+      return segments;
+    }
+    if (path[i] === ".") {
+      if (path[i + 1] === ".") {
+        throw new Error("Unsupported JSON Path syntax: recursive descent '..' is not supported.");
+      }
+      i += 1;
+      if (i === len) {
+        throw new Error("Invalid JSON Path: trailing dot '.'.");
+      }
+    } else if (path[i] !== "[") {
+      throw new Error(`Invalid JSON Path near "${path.slice(i)}": expected '.' or '[' after '$'.`);
+    }
+  } else if (path[i] === ".") {
+    if (path[i + 1] === ".") {
+      throw new Error("Unsupported JSON Path syntax: recursive descent '..' is not supported.");
+    }
+    throw new Error("Invalid JSON Path: leading dot '.' is not allowed (use '$.foo' or 'foo').");
+  }
+
+  while (i < len) {
+    const ch = path[i];
+
+    if (ch === ".") {
+      if (path[i + 1] === ".") {
+        throw new Error("Unsupported JSON Path syntax: recursive descent '..' is not supported.");
+      }
+      i += 1;
+      if (i === len) {
+        throw new Error("Invalid JSON Path: trailing dot '.'.");
+      }
+      if (path[i] === "[") {
+        throw new Error("Invalid JSON Path: unexpected '.[' sequence.");
+      }
+      continue;
+    }
+
+    if (ch === "[") {
+      i += 1;
+      if (i >= len) {
+        throw new Error("Invalid JSON Path: unclosed '[' bracket.");
+      }
+      const next = path[i];
+      if (next === "?") {
+        throw new Error("Unsupported JSON Path syntax: filter expressions '[?...]' are not supported.");
+      }
+      if (next === "*") {
+        if (path[i + 1] !== "]") {
+          throw new Error("Invalid JSON Path: expected ']' after '*'.");
+        }
+        segments.push({ kind: "wildcard" });
+        i += 2;
+        continue;
+      }
+      if (next === '"' || next === "'") {
+        const quote = next;
+        i += 1;
+        let key = "";
+        let closed = false;
+        while (i < len) {
+          const c = path[i];
+          if (c === "\\") {
+            if (i + 1 >= len) {
+              throw new Error("Invalid JSON Path: trailing backslash in quoted key.");
+            }
+            key += path[i + 1];
+            i += 2;
+            continue;
+          }
+          if (c === quote) {
+            closed = true;
+            i += 1;
+            break;
+          }
+          key += c;
+          i += 1;
+        }
+        if (!closed) {
+          throw new Error("Invalid JSON Path: unclosed quoted key inside brackets.");
+        }
+        if (path[i] !== "]") {
+          throw new Error("Invalid JSON Path: expected ']' after quoted key.");
+        }
+        segments.push({ kind: "key", key });
+        i += 1;
+        continue;
+      }
+
+      const closeIdx = path.indexOf("]", i);
+      if (closeIdx === -1) {
+        throw new Error("Invalid JSON Path: unclosed '[' bracket.");
+      }
+      const inner = path.slice(i, closeIdx);
+      if (inner === "") {
+        throw new Error("Invalid JSON Path: empty brackets '[]'.");
+      }
+      if (!/^(0|[1-9]\d*)$/.test(inner)) {
+        if (inner.includes(":")) {
+          throw new Error(`Unsupported JSON Path syntax: array slice '[${inner}]' is not supported.`);
+        }
+        throw new Error(`Invalid JSON Path: expected non-negative integer index, '*', or quoted key in '[${inner}]'.`);
+      }
+      const index = Number(inner);
+      if (!Number.isSafeInteger(index)) {
+        throw new Error(`Invalid JSON Path: array index '[${inner}]' is out of range.`);
+      }
+      segments.push({ kind: "index", index });
+      i = closeIdx + 1;
+      continue;
+    }
+
+    // Bare dot key segment
+    const start = i;
+    while (i < len && path[i] !== "." && path[i] !== "[") {
+      if (path[i] === "]" || path[i] === "?" || path[i] === "*") {
+        throw new Error(`Invalid JSON Path: unexpected character '${path[i]}' in key segment.`);
+      }
+      i += 1;
+    }
+    const key = path.slice(start, i);
+    if (key === "") {
+      throw new Error(`Invalid JSON Path near "${path.slice(start)}".`);
+    }
+    segments.push({ kind: "key", key });
+  }
+
+  return segments;
+}
+
+function formatSegmentLabel(segment: JsonPathSegment): string {
+  switch (segment.kind) {
+    case "key":
+      return segment.key;
+    case "index":
+      return `[${segment.index}]`;
+    case "wildcard":
+      return "[*]";
+  }
+}
+
+function extractByPath(input: string, rawPath: string, missingBehavior: MissingBehavior): ExecutionResult {
+  const segments = parseJsonPath(rawPath);
+  const parsed = parseJsonInput(input);
+
+  const values: unknown[] = [];
+  let skipped = 0;
+
+  function visit(current: unknown, segIndex: number, elementIndex: number): void {
+    if (segIndex >= segments.length) {
+      values.push(current);
+      return;
+    }
+
+    const seg = segments[segIndex];
+
+    if (seg.kind === "wildcard") {
+      if (!Array.isArray(current)) {
+        if (missingBehavior === "strict") {
+          throw new Error(`Expected array for "${formatSegmentLabel(seg)}" at element ${elementIndex}.`);
+        }
+        skipped += 1;
+        return;
+      }
+      for (let idx = 0; idx < current.length; idx += 1) {
+        visit(current[idx], segIndex + 1, idx + 1);
+      }
+      return;
+    }
+
+    if (seg.kind === "index") {
+      if (!Array.isArray(current) || seg.index >= current.length) {
+        if (missingBehavior === "strict") {
+          throw new Error(`Missing index ${formatSegmentLabel(seg)} at element ${elementIndex}.`);
+        }
+        skipped += 1;
+        return;
+      }
+      visit(current[seg.index], segIndex + 1, seg.index + 1);
+      return;
+    }
+
+    // seg.kind === "key"
+    if (current === null || typeof current !== "object" || Array.isArray(current) || !hasOwn(current, seg.key)) {
+      if (missingBehavior === "strict") {
+        throw new Error(`Missing path segment "${seg.key}" at element ${elementIndex}.`);
+      }
+      skipped += 1;
+      return;
+    }
+    visit((current as Record<string, unknown>)[seg.key], segIndex + 1, elementIndex);
+  }
+
+  visit(parsed, 0, 1);
+
+  const lines = values.map((val) => {
+    if (val === null) {
+      return "null";
+    }
+    if (typeof val === "object") {
+      return JSON.stringify(val);
+    }
+    return String(val);
+  });
+
+  const warning =
+    skipped > 0 ? `Skipped ${skipped} missing value${skipped === 1 ? "" : "s"}.` : undefined;
+
+  return {
+    output: lines.join("\n"),
+    message: `Extracted ${values.length} value${values.length === 1 ? "" : "s"}${skipped > 0 ? ` (skipped ${skipped})` : ""}`,
+    warning,
+  };
+}
+
+export function transformJsonTools(
+  input: string,
+  mode: JsonTransformMode,
+  options: JsonTransformOptions = {},
+): ExecutionResult {
   if (input.trim() === "") {
     return { output: "", message: "Empty input" };
   }
@@ -597,5 +840,7 @@ export function transformJsonTools(input: string, mode: JsonTransformMode): Exec
       return csvToJson(input);
     case "jsonToTypeScript":
       return jsonToTypeScript(input);
+    case "extractPath":
+      return extractByPath(input, options.path ?? "", options.missingBehavior ?? "skip");
   }
 }

@@ -31,13 +31,17 @@ export const escapeQuotesCommand: CommandDefinition = {
         { title: 'Double quotes (")', value: "double" },
         { title: "Single quotes (')", value: "single" },
         { title: "Backticks (`)", value: "backtick" },
+        { title: "SQL single quotes (' -> '')", value: "sql" },
       ],
     },
   ],
   execute: (ctx) => {
     const direction = ctx.params.direction === "unescape" ? "unescape" : "escape";
     const quoteType: QuoteType =
-      ctx.params.quoteType === "double" || ctx.params.quoteType === "single" || ctx.params.quoteType === "backtick"
+      ctx.params.quoteType === "double" ||
+      ctx.params.quoteType === "single" ||
+      ctx.params.quoteType === "backtick" ||
+      ctx.params.quoteType === "sql"
         ? ctx.params.quoteType
         : "all";
     return {

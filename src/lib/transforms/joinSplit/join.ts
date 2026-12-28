@@ -2,7 +2,7 @@ import { parseIntParam } from "../../params";
 import { countGraphemes } from "../../text";
 import { joinLines, splitLinesPreserveEmpty } from "../../types";
 
-export type JoinLinesMode = "withSeparator" | "everyNthLine" | "forMinLength";
+export type JoinLinesMode = "withSeparator" | "everyNthLine" | "forMinLength" | "withinParagraphs";
 
 function parsePositiveIntValue(raw: string | undefined, label: string): number {
   const trimmed = raw?.trim() ?? "";
@@ -57,6 +57,28 @@ export function joinLinesTransform(
         }
       }
       result.push(current);
+      return joinLines(result);
+    }
+    case "withinParagraphs": {
+      if (input === "") {
+        return "";
+      }
+      const result: string[] = [];
+      let paragraph: string[] = [];
+      for (const line of lines) {
+        if (line.trim() === "") {
+          if (paragraph.length > 0) {
+            result.push(paragraph.join(separator));
+            paragraph = [];
+          }
+          result.push(line);
+        } else {
+          paragraph.push(line);
+        }
+      }
+      if (paragraph.length > 0) {
+        result.push(paragraph.join(separator));
+      }
       return joinLines(result);
     }
   }

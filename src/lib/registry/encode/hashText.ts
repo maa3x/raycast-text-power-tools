@@ -1,4 +1,4 @@
-import { HashAlgorithm, HashMode, hashText } from "../../transforms/encode/hash";
+import { HashAlgorithm, HashMode, HashOutputFormat, hashText } from "../../transforms/encode/hash";
 import { CommandDefinition } from "../../types";
 
 export const hashTextCommand: CommandDefinition = {
@@ -44,6 +44,18 @@ export const hashTextCommand: CommandDefinition = {
       defaultValue: "5",
       placeholder: "5",
     },
+    {
+      name: "outputFormat",
+      label: "Output Format",
+      type: "select",
+      defaultValue: "hexLower",
+      inline: false,
+      options: [
+        { title: "Hex (lowercase)", value: "hexLower" },
+        { title: "Hex (uppercase)", value: "hexUpper" },
+        { title: "Base64", value: "base64" },
+      ],
+    },
   ],
   execute: (ctx) => {
     const allowed: HashAlgorithm[] = ["md5", "sha1", "sha224", "sha256", "sha384", "sha512"];
@@ -51,8 +63,12 @@ export const hashTextCommand: CommandDefinition = {
       ? (ctx.params.algorithm as HashAlgorithm)
       : "sha256";
     const mode: HashMode = ctx.params.mode === "eachLine" || ctx.params.mode === "random" ? ctx.params.mode : "whole";
+    const outputFormat: HashOutputFormat =
+      ctx.params.outputFormat === "hexUpper" || ctx.params.outputFormat === "base64"
+        ? ctx.params.outputFormat
+        : "hexLower";
     return {
-      output: hashText(ctx.input, algorithm, mode, ctx.params.count),
+      output: hashText(ctx.input, algorithm, mode, ctx.params.count, outputFormat),
     };
   },
 };

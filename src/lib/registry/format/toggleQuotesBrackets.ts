@@ -8,7 +8,19 @@ export const toggleQuotesBracketsCommand: CommandDefinition = {
   category: "Format",
   kind: "transform",
   customView: "optionList",
-  keywords: ["quotes", "single", "double", "backtick", "brackets", "parentheses", "curly", "square", "angle", "toggle"],
+  keywords: [
+    "quotes",
+    "single",
+    "double",
+    "backtick",
+    "guillemets",
+    "brackets",
+    "parentheses",
+    "curly",
+    "square",
+    "angle",
+    "toggle",
+  ],
   parameters: [
     {
       name: "mode",
@@ -19,6 +31,7 @@ export const toggleQuotesBracketsCommand: CommandDefinition = {
       options: [
         { title: "Quotes: ' ↔ \"", value: "quotesSingleDouble" },
         { title: "Quotes cycle: ' → \" → ` → '", value: "quotesCycle" },
+        { title: "Quotes: \"/' ↔ «» (Guillemets)", value: "quotesGuillemets" },
         { title: "Brackets: () ↔ []", value: "bracketsRoundSquare" },
         { title: "Brackets: [] ↔ {}", value: "bracketsSquareCurly" },
         { title: "Brackets: () ↔ {}", value: "bracketsRoundCurly" },

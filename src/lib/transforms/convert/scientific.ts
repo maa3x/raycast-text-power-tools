@@ -1,6 +1,6 @@
 import { ExecutionResult } from "../../types";
 
-export type ScientificDirection = "toDecimal" | "toScientific";
+export type ScientificDirection = "toDecimal" | "toScientific" | "toEngineering";
 
 const MAX_EXPONENT = 100_000;
 
@@ -119,6 +119,39 @@ function decimalToScientificString(token: string, precision?: number): string {
   return `${parsed.sign}${mantissa}e${expSign}${sciExp}`;
 }
 
+function decimalToEngineeringString(token: string, precision?: number): string {
+  const parsed = parseDecimalComponents(token);
+  if (!parsed) {
+    return token;
+  }
+  if (parsed.isZero) {
+    if (precision !== undefined && precision > 1) {
+      return `0.${"0".repeat(precision - 1)}e0`;
+    }
+    return "0e0";
+  }
+
+  let { digits, exponent: dotPos } = parsed;
+  if (precision !== undefined) {
+    const rounded = roundDigitString(digits, precision);
+    digits = rounded.digits;
+    if (rounded.carry) {
+      dotPos += 1;
+    }
+    const engExp = Math.floor((dotPos - 1) / 3) * 3;
+    const intDigits = dotPos - engExp;
+    digits = digits.padEnd(Math.max(precision, intDigits), "0");
+    const mantissa = digits.length > intDigits ? `${digits.slice(0, intDigits)}.${digits.slice(intDigits)}` : digits;
+    return `${parsed.sign}${mantissa}e${engExp}`;
+  }
+
+  const engExp = Math.floor((dotPos - 1) / 3) * 3;
+  const intDigits = dotPos - engExp;
+  digits = digits.replace(/0+$/, "").padEnd(intDigits, "0");
+  const mantissa = digits.length > intDigits ? `${digits.slice(0, intDigits)}.${digits.slice(intDigits)}` : digits;
+  return `${parsed.sign}${mantissa}e${engExp}`;
+}
+
 const SCIENTIFIC_TOKEN_REGEX = /(?<![\w.])(?:(?<![\w.)])[+-])?\d+(?:\.\d+)?[eE][+-]?\d+(?![\w.])/g;
 const DECIMAL_OR_SCI_TOKEN_REGEX = /(?<![\w.])(?:(?<![\w.)])[+-])?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?![\w.])/g;
 
@@ -130,7 +163,9 @@ export function convertScientific(input: string, direction: ScientificDirection,
   const output =
     direction === "toDecimal"
       ? input.replace(SCIENTIFIC_TOKEN_REGEX, (token) => scientificToDecimalString(token, precision))
-      : input.replace(DECIMAL_OR_SCI_TOKEN_REGEX, (token) => decimalToScientificString(token, precision));
+      : direction === "toEngineering"
+        ? input.replace(DECIMAL_OR_SCI_TOKEN_REGEX, (token) => decimalToEngineeringString(token, precision))
+        : input.replace(DECIMAL_OR_SCI_TOKEN_REGEX, (token) => decimalToScientificString(token, precision));
 
   return { output };
 }

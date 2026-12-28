@@ -1,10 +1,24 @@
 import { joinLines, splitLinesPreserveEmpty } from "../types";
 
-export function spreadPaste(
+export type SpreadPastePlacement = "replace" | "prefix" | "suffix";
+
+export interface SpreadPasteOptions {
+  repeat: boolean;
+  skipEmpty: boolean;
+  placement?: SpreadPastePlacement;
+  placementSeparator?: string;
+}
+
+export interface SpreadPasteResult {
+  output: string;
+  warning?: string;
+}
+
+export function spreadPasteWithWarning(
   input: string,
   clipboard: string,
-  options: { repeat: boolean; skipEmpty: boolean },
-): string {
+  options: SpreadPasteOptions,
+): SpreadPasteResult {
   const targetLines = splitLinesPreserveEmpty(input);
   let normalizedClipboard = clipboard.replace(/\r\n/g, "\n");
   if (normalizedClipboard.endsWith("\n")) {
@@ -13,14 +27,47 @@ export function spreadPaste(
   const rawClipLines = splitLinesPreserveEmpty(normalizedClipboard);
   const clipLines = options.skipEmpty ? rawClipLines.filter((l) => l !== "") : rawClipLines;
   if (clipLines.length === 0) {
-    return input;
+    return {
+      output: input,
+      warning: targetLines.length > 0 ? "Clipboard has no lines to paste; input was left unchanged." : undefined,
+    };
   }
-  return joinLines(
+
+  const placement: SpreadPastePlacement = options.placement ?? "replace";
+  const sep = options.placementSeparator ?? "";
+
+  const output = joinLines(
     targetLines.map((line, i) => {
       if (!options.repeat && i >= clipLines.length) {
         return line;
       }
-      return clipLines[i % clipLines.length];
+      const clip = clipLines[i % clipLines.length];
+      if (placement === "prefix") {
+        return `${clip}${sep}${line}`;
+      }
+      if (placement === "suffix") {
+        return `${line}${sep}${clip}`;
+      }
+      return clip;
     }),
   );
+
+  let warning: string | undefined;
+  if (targetLines.length !== clipLines.length) {
+    if (options.repeat) {
+      warning = `Line count mismatch: ${targetLines.length} input line(s) vs ${clipLines.length} clipboard line(s). Clipboard lines were repeated.`;
+    } else if (targetLines.length > clipLines.length) {
+      const untouched = targetLines.length - clipLines.length;
+      warning = `Line count mismatch: ${targetLines.length} input line(s) vs ${clipLines.length} clipboard line(s). Kept ${untouched} trailing line(s) unchanged.`;
+    } else {
+      const unused = clipLines.length - targetLines.length;
+      warning = `Line count mismatch: ${targetLines.length} input line(s) vs ${clipLines.length} clipboard line(s). Ignored ${unused} extra clipboard line(s).`;
+    }
+  }
+
+  return { output, warning };
+}
+
+export function spreadPaste(input: string, clipboard: string, options: SpreadPasteOptions): string {
+  return spreadPasteWithWarning(input, clipboard, options).output;
 }

@@ -31,12 +31,24 @@ export const redactObfuscateCommand: CommandDefinition = {
       placeholder: "[REDACTED]",
       required: false,
     },
+    {
+      name: "consistent",
+      label: "Consistent Pseudonym Labels",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No (use replacement text)", value: "no" },
+        { title: "Yes (stable labels per run)", value: "yes" },
+      ],
+    },
   ],
   execute: (ctx) => ({
     output: redactObfuscate(
       ctx.input,
       (ctx.params.mode as RedactObfuscateMode) || "redactAll",
       ctx.params.replacement ?? "[REDACTED]",
+      ctx.params.consistent === "yes",
     ),
   }),
 };

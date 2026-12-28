@@ -1,8 +1,13 @@
 import { ExecutionResult } from "../../types";
 
 export type LineEndingTarget = "lf" | "crlf" | "cr";
+export type TrailingNewlineMode = "preserve" | "ensure" | "strip";
 
-export function convertLineEndings(input: string, target: LineEndingTarget): ExecutionResult {
+export function convertLineEndings(
+  input: string,
+  target: LineEndingTarget,
+  trailingNewline: TrailingNewlineMode = "preserve",
+): ExecutionResult {
   const eol = target === "crlf" ? "\r\n" : target === "cr" ? "\r" : "\n";
   const label = target.toUpperCase();
   let converted = 0;
@@ -14,7 +19,16 @@ export function convertLineEndings(input: string, target: LineEndingTarget): Exe
     return "\n";
   });
 
-  const output = target === "lf" ? normalized : normalized.replace(/\n/g, eol);
+  let output = target === "lf" ? normalized : normalized.replace(/\n/g, eol);
+
+  if (trailingNewline === "ensure" && output.length > 0 && !output.endsWith(eol)) {
+    output += eol;
+  } else if (trailingNewline === "strip") {
+    while (output.endsWith(eol)) {
+      output = output.slice(0, -eol.length);
+    }
+  }
+
   const message =
     converted === 0
       ? `No line endings needed conversion (already ${label}).`
