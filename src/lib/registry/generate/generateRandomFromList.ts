@@ -14,6 +14,7 @@ export const generateRandomFromListCommand: CommandDefinition = {
       name: "items",
       label: "Items",
       type: "text",
+      multiline: true,
       placeholder: "foo, bar, baz",
       required: true,
       historyKey: "history.generateItems-fromRandomUserInput",

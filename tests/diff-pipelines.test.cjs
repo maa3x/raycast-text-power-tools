@@ -290,4 +290,35 @@ describe("pipelines", () => {
     assert.equal(saved.enabled, false);
     assert.deepEqual(saved.params, { direction: "encodeHS256" });
   });
+
+  it("savedStep strips every persist:false parameter according to the registry", () => {
+    const commandsById = makeCommandsById();
+    for (const cmd of ALL_COMMANDS) {
+      const secretParams = {};
+      for (const p of cmd.parameters ?? []) {
+        if (p.persist === false) secretParams[p.name] = "secret-value";
+      }
+      if (Object.keys(secretParams).length === 0) continue;
+      const saved = savedStep({ commandId: cmd.id, params: { ...secretParams, keep: "yes" } });
+      for (const name of Object.keys(secretParams)) {
+        assert.equal(saved.params[name], undefined, `${cmd.id}.${name} should be stripped`);
+      }
+      assert.equal(saved.params.keep, "yes");
+    }
+    assert.ok(commandsById.has("textPowerTools.compareTextLists"));
+    assert.deepEqual(
+      savedStep({
+        commandId: "textPowerTools.compareTextLists",
+        params: { mode: "intersection", secondInput: "private second input" },
+      }).params,
+      { mode: "intersection" },
+    );
+    assert.deepEqual(
+      savedStep({
+        commandId: "textPowerTools.convertCaseToCase",
+        params: { fromCase: "snakeCase", toCase: "camelCase", occurrences: "1,2" },
+      }).params,
+      { fromCase: "snakeCase", toCase: "camelCase" },
+    );
+  });
 });

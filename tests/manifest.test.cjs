@@ -228,7 +228,7 @@ describe("manifest and registry parity", () => {
     );
   });
 
-  it("includes the recent-outputs entry point and icon", () => {
+  it("includes the recent-outputs entry point, icon, and repeat-last view entry", () => {
     const recentCmd = pkg.commands.find((c) => c.name === "recent-outputs");
     assert.ok(recentCmd, "Missing recent-outputs command in package.json");
     assert.equal(recentCmd.mode, "view", "recent-outputs command must be view mode");
@@ -242,5 +242,7 @@ describe("manifest and registry parity", () => {
       fs.existsSync(path.join(ASSETS_ICONS_DIR, "recent-outputs@dark.png")),
       "Missing assets/icons/recent-outputs@dark.png",
     );
+    const recentViewSource = fs.readFileSync(path.join(SRC_DIR, "components", "RecentOutputsView.tsx"), "utf8");
+    assert.ok(recentViewSource.includes("RepeatLastView"), "Recent Outputs must expose Repeat Last Operation");
   });
 });

@@ -1,4 +1,11 @@
-import { pasteShortcut, viewShortcut } from "./shortcuts";
+import {
+  pasteShortcut,
+  repeatLastShortcut,
+  toggleDiffShortcut,
+  togglePreviewShortcut,
+  useAsInputShortcut,
+  viewShortcut,
+} from "./shortcuts";
 import {
   Action,
   ActionPanel,
@@ -22,6 +29,7 @@ import { OutputHistoryEntry, formatRelativeTimestamp } from "../lib/outputHistor
 import { formatLineCharStats } from "../lib/preview";
 import { getSafeFence } from "../lib/text";
 import { CommandDefinition } from "../lib/types";
+import { RepeatLastView } from "./RepeatLastView";
 import { ResultView } from "./ResultView";
 import { showDeliveryHUD } from "./executor";
 import { clearOutputHistory, deleteOutputHistoryEntry, getOutputHistory } from "./storage";
@@ -193,6 +201,12 @@ export function RecentOutputsView({ onUseAsInput }: RecentOutputsViewProps) {
           actions={
             <ActionPanel>
               <Action
+                title="Repeat Last Operation"
+                icon={Icon.Repeat}
+                shortcut={repeatLastShortcut}
+                onAction={() => push(<RepeatLastView />)}
+              />
+              <Action
                 title="Refresh History"
                 icon={Icon.ArrowClockwise}
                 shortcut={Keyboard.Shortcut.Common.Refresh}
@@ -253,10 +267,7 @@ export function RecentOutputsView({ onUseAsInput }: RecentOutputsViewProps) {
                   <Action
                     title="Use Output as Input"
                     icon={Icon.ArrowClockwise}
-                    shortcut={{
-                      macOS: { modifiers: ["cmd", "shift"], key: "u" },
-                      Windows: { modifiers: ["ctrl", "shift"], key: "u" },
-                    }}
+                    shortcut={useAsInputShortcut}
                     onAction={() => void handleUseAsInput(entry.output, false)}
                   />
                   {hasInput ? (
@@ -264,10 +275,7 @@ export function RecentOutputsView({ onUseAsInput }: RecentOutputsViewProps) {
                       <Action
                         title={showDiff ? "Show Output Preview" : "Toggle Diff Preview"}
                         icon={Icon.Switch}
-                        shortcut={{
-                          macOS: { modifiers: ["cmd"], key: "d" },
-                          Windows: { modifiers: ["ctrl"], key: "d" },
-                        }}
+                        shortcut={toggleDiffShortcut}
                         onAction={() => setShowDiff((prev) => !prev)}
                       />
                       <Action
@@ -289,12 +297,15 @@ export function RecentOutputsView({ onUseAsInput }: RecentOutputsViewProps) {
                   ) : null}
                   <ActionPanel.Section title="Manage History">
                     <Action
+                      title="Repeat Last Operation"
+                      icon={Icon.Repeat}
+                      shortcut={repeatLastShortcut}
+                      onAction={() => push(<RepeatLastView />)}
+                    />
+                    <Action
                       title={showPreview ? "Hide Preview" : "Show Preview"}
                       icon={Icon.Sidebar}
-                      shortcut={{
-                        macOS: { modifiers: ["cmd", "shift"], key: "p" },
-                        Windows: { modifiers: ["ctrl", "shift"], key: "p" },
-                      }}
+                      shortcut={togglePreviewShortcut}
                       onAction={() => setShowPreview((prev) => !prev)}
                     />
                     <Action

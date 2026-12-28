@@ -135,29 +135,40 @@ function utf8HexBytes(ch: string): string {
   return Array.from(buf, (b) => b.toString(16).toUpperCase().padStart(2, "0")).join(" ");
 }
 
-export function suspiciousLocations(input: string) {
+export interface SuspiciousLocation {
+  location: string;
+  label: string;
+  context: string;
+}
+
+export function suspiciousLocations(input: string): SuspiciousLocation[] {
   const hasLatin = /[a-z]/i.test(input);
-  const hits: { location: string; label: string }[] = [];
-  let line = 1,
-    column = 1;
-  for (const ch of input.replace(/\r\n?/g, "\n")) {
-    const cp = ch.codePointAt(0) ?? 0;
-    if (
-      isInvisibleOrBidi(cp) ||
-      isControlChar(cp) ||
-      isSmartQuote(cp) ||
-      isDashChar(cp) ||
-      (hasLatin && HOMOGLYPH_CONFUSABLES[cp])
-    ) {
+  const hits: SuspiciousLocation[] = [];
+  const lines = input.replace(/\r\n?/g, "\n").split("\n");
+
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const chars = Array.from(lines[lineIndex]);
+    for (let colIndex = 0; colIndex < chars.length; colIndex++) {
+      const ch = chars[colIndex];
+      const cp = ch.codePointAt(0) ?? 0;
+      const isHomoglyph = Boolean(hasLatin && HOMOGLYPH_CONFUSABLES[cp]);
+      if (!isInvisibleOrBidi(cp) && !isControlChar(cp) && !isSmartQuote(cp) && !isDashChar(cp) && !isHomoglyph) {
+        continue;
+      }
+      const labelText = isHomoglyph
+        ? `Homoglyph (${HOMOGLYPH_CONFUSABLES[cp]})`
+        : (NAMED_SPECIAL_CHARS[cp]?.label ?? "Suspicious character");
+      const start = Math.max(0, colIndex - 10);
+      const end = Math.min(chars.length, colIndex + 11);
+      const context = `${start > 0 ? "…" : ""}${chars.slice(start, colIndex).join("")}⟦${ch}⟧${chars
+        .slice(colIndex + 1, end)
+        .join("")}${end < chars.length ? "…" : ""}`;
       hits.push({
-        location: `${line}:${column}`,
-        label: formatCodePoint(cp) + " " + (NAMED_SPECIAL_CHARS[cp]?.label ?? "Suspicious character"),
+        location: `${lineIndex + 1}:${colIndex + 1}`,
+        label: `${formatCodePoint(cp)} ${labelText}`,
+        context,
       });
     }
-    if (ch === "\n") {
-      line++;
-      column = 1;
-    } else column++;
   }
   return hits;
 }

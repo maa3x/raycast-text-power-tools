@@ -195,6 +195,7 @@ export interface CommandPreviewOptions {
   inputSourceLabel: string;
   savedParams?: Record<string, string>;
   settings: TransformSettings;
+  secondInputRequired?: boolean;
   maxPreviewInputChars?: number;
   maxPreviewOutputChars?: number;
 }
@@ -243,6 +244,18 @@ export function buildCommandPreview(options: CommandPreviewOptions): CommandPrev
   const hasParams = (command.parameters?.length ?? 0) > 0;
   const { params: resolvedParams, usedSaved, missingRequired } = resolveEffectiveParams(command, savedParams);
 
+  if (options.secondInputRequired) {
+    lines.push(
+      "**Second input required:** Clipboard is also the first input. Choose a text slot or enter a second input in the form before comparing.",
+    );
+    return {
+      markdown: lines.join("\n\n"),
+      canQuickRun: false,
+      resolvedParams,
+      usedSample: false,
+    };
+  }
+
   if (!hasParams) {
     lines.push("**Parameters:** None (runs immediately)");
   } else {
@@ -282,14 +295,17 @@ export function buildCommandPreview(options: CommandPreviewOptions): CommandPrev
       params: resolvedParams,
       settings,
     });
-    const outPreview =
-      res.output.length > maxPreviewOutputChars ? `${res.output.slice(0, maxPreviewOutputChars)}…` : res.output;
+    const isOutputTruncated = res.output.length > maxPreviewOutputChars;
+    const outPreview = isOutputTruncated ? `${res.output.slice(0, maxPreviewOutputChars)}…` : res.output;
     const fence = getSafeFence(outPreview);
     const notes: string[] = [];
     if (isSample) {
       notes.push(`_Sample input: \`${sampleText.replace(/\r?\n/g, " ")}\`_`);
     } else if (isTruncated) {
       notes.push(`_Previewed first ${maxPreviewInputChars.toLocaleString("en-US")} chars_`);
+    }
+    if (isOutputTruncated) {
+      notes.push(`_Output preview limited to first ${maxPreviewOutputChars.toLocaleString("en-US")} chars_`);
     }
     if (res.warning) {
       lines.push(`> **Warning:** ${res.warning}`);

@@ -138,7 +138,7 @@
     {
       "name": "generate",
       "title": "Generate & Insert",
-      "subtitle": "Text Power Tools",
+      "subtitle": "Generate fake data, UUIDs, passwords, random values, Lorem Ipsum, coordinates, dates, and number or word sequences.",
       "description": "Generate fake data, UUIDs, passwords, random values, Lorem Ipsum, coordinates, dates, and number or word sequences.",
       "mode": "view",
       "icon": "icons/fake-names.png"
@@ -5033,6 +5033,7 @@
     "lint": "ray lint",
     "typecheck": "tsc --noEmit",
     "test": "node --require ./tests/ts-hook.cjs --test tests/*.test.cjs",
+    "benchmark": "node --expose-gc scripts/benchmark.cjs",
     "sync-manifest": "node scripts/sync-manifest.cjs",
     "generate-icons": "python3 scripts/generate-icons.py",
     "publish": "npx @raycast/api@latest publish"

@@ -15,6 +15,7 @@ export const filterLinesExcludeCommand: CommandDefinition = {
       type: "text",
       placeholder: "Text or regex to exclude...",
       required: false,
+      requireExplicitValue: true,
       historyKey: "history.filterText-string",
     },
     {

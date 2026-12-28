@@ -1,4 +1,13 @@
-import { pasteShortcut, viewShortcut, configureShortcut } from "./shortcuts";
+import {
+  configureShortcut,
+  getShortcutAvailability,
+  pasteShortcut,
+  regenerateShortcut,
+  resetOptionListShortcut,
+  togglePreviewShortcut,
+  useAsInputShortcut,
+  viewShortcut,
+} from "./shortcuts";
 import {
   Action,
   ActionPanel,
@@ -15,19 +24,35 @@ import {
 import { showFailureToast } from "@raycast/utils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { runDefinition } from "../lib/execute";
+import {
+  describeInputSource,
+  requiresCompareSecondInput,
+  resolveInputSourceKind,
+  ResolvedInputSource,
+  SelectedInputSource,
+} from "../lib/inputSource";
 import { PipelineStep, savedStep, needsSigningKey } from "../lib/pipelines";
 import { ToolPreset } from "../lib/presets";
-import { getSmartSampleInput } from "../lib/preview";
+import { formatLineCharStats, getSmartSampleInput } from "../lib/preview";
 import { getSafeFence } from "../lib/text";
-import { describeColorOnBackgrounds } from "../lib/transforms/convert";
+import { buildColorPreviewMarkdown, describeColorOnBackgrounds } from "../lib/transforms/convert";
 import { detectCodeLanguage } from "../lib/transforms/prettify";
 import { CommandDefinition, CommandParameterDef, ExecutionResult } from "../lib/types";
 import { ParameterForm } from "./ParameterForm";
 import { ManagePresetsList, SavePresetForm } from "./PresetForms";
 import { ResultView } from "./ResultView";
+import { SuspiciousPositionsView } from "./SuspiciousPositionsView";
 import { commandNeedsInput, deliverResult, executeCommandDefinition, readInputAndClipboard } from "./executor";
 import { getTransformSettings } from "./settings";
-import { getSavedCommandParams, getToolPresets, resetCommandParams } from "./storage";
+import {
+  MAX_SLOT_ID,
+  MIN_SLOT_ID,
+  getSavedCommandParams,
+  getSlotMetadataMap,
+  getTextSlot,
+  getToolPresets,
+  resetCommandParams,
+} from "./storage";
 
 const MAX_PREVIEW_INPUT_CHARS = 2000;
 const MAX_SUBTITLE_CHARS = 60;
@@ -37,6 +62,9 @@ interface OptionListViewProps {
   command: CommandDefinition;
   initialInput?: string;
   clipboardText?: string;
+  inputSource?: SelectedInputSource;
+  resolvedSource?: ResolvedInputSource;
+  initialParams?: Record<string, string>;
   chainSteps?: PipelineStep[];
   onUseAsInput?: (text: string, params?: Record<string, string>) => void | boolean | Promise<void | boolean>;
   onExecuted?: (params?: Record<string, string>) => void;
@@ -69,6 +97,9 @@ export function OptionListView({
   command,
   initialInput,
   clipboardText,
+  inputSource,
+  resolvedSource,
+  initialParams,
   chainSteps,
   onUseAsInput,
   onExecuted,
@@ -78,9 +109,16 @@ export function OptionListView({
 
   const [inputText, setInputText] = useState<string>(initialInput ?? "");
   const [clipText, setClipText] = useState<string>(clipboardText ?? "");
+  const [localResolvedSource, setLocalResolvedSource] = useState<ResolvedInputSource>(
+    resolvedSource ?? (hasInitialInput ? "selection" : "empty"),
+  );
   const [isLoading, setIsLoading] = useState<boolean>(!hasInitialInput);
   const [showPreview, setShowPreview] = useState<boolean>(true);
   const refreshSeqRef = useRef<number>(0);
+
+  const effectiveResolvedSource = resolvedSource ?? localResolvedSource;
+  const inputSourceKind = resolveInputSourceKind(inputSource, effectiveResolvedSource);
+  const inputSourceLabel = describeInputSource(inputSourceKind, effectiveResolvedSource);
 
   const params = useMemo(() => command.parameters ?? [], [command]);
   const primary = useMemo(() => params.find((p) => p.type === "select" && (p.options?.length ?? 0) > 0), [params]);
@@ -219,14 +257,19 @@ export function OptionListView({
     const seq = ++refreshSeqRef.current;
     setIsLoading(true);
     try {
-      const { input, clipboard } = commandNeedsInput(command)
+      const {
+        input,
+        clipboard,
+        resolvedSource: nextResolved,
+      } = commandNeedsInput(command)
         ? await readInputAndClipboard()
-        : { input: "", clipboard: "" };
+        : { input: "", clipboard: "", resolvedSource: "empty" as const };
       if (seq !== refreshSeqRef.current) {
         return;
       }
       setInputText(input);
       setClipText(clipboard);
+      setLocalResolvedSource(nextResolved);
     } finally {
       if (seq === refreshSeqRef.current) {
         setIsLoading(false);
@@ -246,7 +289,7 @@ export function OptionListView({
 
   const buildParams = useCallback(
     (optValue: string): Record<string, string> => {
-      const next: Record<string, string> = { ...defaultExtraParams, ...savedExtraParams };
+      const next: Record<string, string> = { ...defaultExtraParams, ...savedExtraParams, ...initialParams };
       if (primary) {
         next[primary.name] = optValue;
       }
@@ -258,7 +301,16 @@ export function OptionListView({
       }
       return next;
     },
-    [defaultExtraParams, savedExtraParams, primary, secondary, effectiveSecondaryVal, countParam, countVal],
+    [
+      defaultExtraParams,
+      savedExtraParams,
+      initialParams,
+      primary,
+      secondary,
+      effectiveSecondaryVal,
+      countParam,
+      countVal,
+    ],
   );
 
   async function handleResetToDefaults() {
@@ -318,7 +370,15 @@ export function OptionListView({
 
     for (const opt of options) {
       if (isLoading || opt.value !== activeOption) continue;
-      if (needsSigningKey({ commandId: command.id, params: buildParams(opt.value) })) {
+      const optParams = buildParams(opt.value);
+      if (requiresCompareSecondInput(command.id, optParams, inputSourceKind, effectiveResolvedSource)) {
+        map.set(opt.value, {
+          subtitle: "Second input required",
+          markdown: `### ${opt.title}\n\n**Second input required.** Clipboard is also the first input — choose a text slot or enter a second input in the form before comparing.`,
+        });
+        continue;
+      }
+      if (needsSigningKey({ commandId: command.id, params: optParams })) {
         map.set(opt.value, { subtitle: "Signing key required", markdown: "Run this option to enter the signing key." });
         continue;
       }
@@ -335,21 +395,32 @@ export function OptionListView({
       const baseInput = isSample ? sampleText : inputText;
       const isTruncated = command.kind === "transform" && baseInput.length > MAX_PREVIEW_INPUT_CHARS;
       const previewInput = isTruncated ? baseInput.slice(0, MAX_PREVIEW_INPUT_CHARS) : baseInput;
+      const sourceLine =
+        command.kind === "transform"
+          ? `**Input Source:** ${isSample ? "Sample" : inputSourceLabel} (${formatLineCharStats(baseInput)})`
+          : "";
 
       try {
         const res = runDefinition(command, {
           input: previewInput,
           clipboard: clipText,
-          params: buildParams(opt.value),
+          params: optParams,
           settings,
         });
         const subtitle = formatSingleLineSubtitle(res.output, isSample);
-        const outPreview = res.output.length > 600 ? `${res.output.slice(0, 600)}…` : res.output;
+        const isOutputTruncated = res.output.length > 600;
+        const outPreview = isOutputTruncated ? `${res.output.slice(0, 600)}…` : res.output;
         const fence = getSafeFence(outPreview);
+        const truncatedLabel = [
+          isTruncated ? `input first ${MAX_PREVIEW_INPUT_CHARS} chars` : "",
+          isOutputTruncated ? `output first 600 chars` : "",
+        ]
+          .filter(Boolean)
+          .join(", ");
         const note = isSample
-          ? `_Sample — input: \`${sampleText.replace(/\r?\n/g, " ")}\`_`
-          : isTruncated
-            ? `_Preview (first ${MAX_PREVIEW_INPUT_CHARS} chars)_`
+          ? `_Sample — input: \`${sampleText.replace(/\r?\n/g, " ")}\`${truncatedLabel ? ` (${truncatedLabel})` : ""}_`
+          : truncatedLabel
+            ? `_Preview (${truncatedLabel})_`
             : "_Full Result_";
         const warningNote = res.warning ? `> **Warning:** ${res.warning}` : "";
         let colorNote = "";
@@ -360,17 +431,23 @@ export function OptionListView({
             const lightWcag = desc.onLight.wcagAAA ? "AAA" : desc.onLight.wcagAA ? "AA" : "Below AA";
             const darkWcag = desc.onDark.wcagAAA ? "AAA" : desc.onDark.wcagAA ? "AA" : "Below AA";
             colorNote = [
+              buildColorPreviewMarkdown(baseInput),
               `**Color Info (${desc.token}):** Alpha \`${alphaLabel}\``,
               `- Light (\`#ffffff\`): \`${desc.onLight.compositedHex}\` · Contrast \`${desc.onLight.contrastRatio}:1\` (${lightWcag})`,
               `- Dark (\`#000000\`): \`${desc.onDark.compositedHex}\` · Contrast \`${desc.onDark.contrastRatio}:1\` (${darkWcag})`,
-            ].join("\n");
+            ]
+              .filter(Boolean)
+              .join("\n\n");
           }
         }
+        const reportNote = res.report ? `**Changes before applying:**\n\`\`\`text\n${res.report}\n\`\`\`` : "";
         const markdown = [
           `### ${opt.title}`,
+          sourceLine,
           note,
           warningNote,
           `${fence}text\n${outPreview || "(empty)"}\n${fence}`,
+          reportNote,
           colorNote,
         ]
           .filter(Boolean)
@@ -389,7 +466,20 @@ export function OptionListView({
       }
     }
     return map;
-  }, [command, options, inputText, clipText, effectiveSecondaryVal, buildParams, regenNonce, activeOption, isLoading]);
+  }, [
+    command,
+    options,
+    inputText,
+    clipText,
+    effectiveSecondaryVal,
+    buildParams,
+    regenNonce,
+    activeOption,
+    isLoading,
+    inputSourceKind,
+    effectiveResolvedSource,
+    inputSourceLabel,
+  ]);
 
   const handleUseAsInput = async (
     text: string,
@@ -420,51 +510,84 @@ export function OptionListView({
     }
   };
 
-  async function inspectLocations() {
-    const { suspiciousLocations } = await import("../lib/transforms/inspectText");
-    const hits = suspiciousLocations(inputText);
+  function inspectLocations() {
+    push(<SuspiciousPositionsView command={command} input={inputText} chainSteps={chainSteps} />);
+  }
+
+  async function openCompareSecondInputPicker(optValue: string, mode: "detail" | "paste" | "copy" | "useAsInput") {
+    const slotIds = Array.from({ length: MAX_SLOT_ID - MIN_SLOT_ID + 1 }, (_, i) => MIN_SLOT_ID + i);
+    const [slotContents, slotMeta] = await Promise.all([
+      Promise.all(slotIds.map(async (id) => ({ id, content: await getTextSlot(id) }))),
+      getSlotMetadataMap().catch(() => ({})),
+    ]);
+    const nonEmptySlots = slotContents.filter((s) => s.content.length > 0);
     push(
-      <List navigationTitle="Suspicious Characters">
-        {!hits.length ? <List.EmptyView title="No Suspicious Characters" /> : null}
-        {hits.map((hit) => (
-          <List.Item
-            key={hit.location}
-            title={hit.label}
-            subtitle={hit.location}
-            actions={
-              <ActionPanel>
-                <Action
-                  title="Copy Line and Column"
-                  icon={Icon.Clipboard}
-                  shortcut={Keyboard.Shortcut.Common.Copy}
-                  onAction={() =>
-                    deliverResult(
-                      command,
-                      {
-                        output: hit.location,
-                        history: { input: inputText, stepIds: chainSteps?.map((s) => s.commandId) },
-                      },
-                      "copy",
-                    ).catch((error) => showFailureToast(error, { title: "Cannot copy position" }))
-                  }
-                />
-              </ActionPanel>
-            }
-          />
-        ))}
+      <List
+        navigationTitle="Choose Second Input to Compare"
+        searchBarPlaceholder="Pick a text slot or enter manually..."
+      >
+        <List.Item
+          title="Enter Second Input in Form"
+          subtitle="Clipboard is also the first input — type or paste the second text"
+          icon={Icon.Pencil}
+          actions={
+            <ActionPanel>
+              <Action
+                title="Open Form"
+                icon={Icon.Gear}
+                onAction={() => {
+                  pop();
+                  openParameterForm(optValue);
+                }}
+              />
+            </ActionPanel>
+          }
+        />
+        {nonEmptySlots.map((slot) => {
+          const metaName = (slotMeta as Record<string, { name?: string }>)[String(slot.id)]?.name;
+          const label = metaName ? `Slot ${slot.id} · ${metaName}` : `Slot ${slot.id}`;
+          return (
+            <List.Item
+              key={`cmp-slot-${slot.id}`}
+              title={`Compare with ${label}`}
+              subtitle={slot.content.split(/\r?\n/, 1)[0]?.slice(0, 60)}
+              icon={Icon.Tray}
+              actions={
+                <ActionPanel>
+                  <Action
+                    title={`Compare with ${label}`}
+                    icon={Icon.Switch}
+                    onAction={() => {
+                      pop();
+                      void runOption(optValue, mode, { secondInput: slot.content });
+                    }}
+                  />
+                </ActionPanel>
+              }
+            />
+          );
+        })}
       </List>,
     );
   }
 
-  async function runOption(optValue: string, mode: "detail" | "paste" | "copy" | "useAsInput") {
+  async function runOption(
+    optValue: string,
+    mode: "detail" | "paste" | "copy" | "useAsInput",
+    extraParams?: Record<string, string>,
+  ) {
     if (isLoading) return;
-    const execParams = buildParams(optValue);
+    const execParams = { ...buildParams(optValue), ...(extraParams ?? {}) };
+    if (requiresCompareSecondInput(command.id, execParams, inputSourceKind, effectiveResolvedSource)) {
+      await openCompareSecondInputPicker(optValue, mode);
+      return;
+    }
     if (needsSigningKey({ commandId: command.id, params: execParams })) return openParameterForm(optValue);
     if (command.kind === "transform" && !inputText) return openCustomInputEditor();
     try {
       const res = await executeCommandDefinition(command, execParams, inputText, clipText, {
         chainSteps,
-        preview: previews.get(optValue)?.result,
+        preview: extraParams ? undefined : previews.get(optValue)?.result,
       });
       onExecuted?.(execParams);
       if (mode === "useAsInput") {
@@ -484,6 +607,7 @@ export function OptionListView({
             command={command}
             result={res}
             input={command.kind === "generate" ? undefined : inputText}
+            inputSourceLabel={command.kind === "generate" ? undefined : inputSourceLabel}
             chainSteps={nextChain}
             onUseAsInput={(text) => handleUseAsInput(text, execParams, 1)}
           />,
@@ -502,9 +626,13 @@ export function OptionListView({
         command={command}
         navigationTitle={command.title}
         initialInput={inputText}
+        inputSourceLabel={inputSourceLabel}
         initialParams={prefilled}
         chainSteps={chainSteps}
         onExecute={async (formParams, override) => {
+          if (requiresCompareSecondInput(command.id, formParams, inputSourceKind, effectiveResolvedSource)) {
+            throw new Error("Enter a second input or choose a text slot; clipboard is also the first input.");
+          }
           lastFormParams = savedStep({ commandId: command.id, params: formParams }).params;
           const res = await executeCommandDefinition(command, formParams, override ?? inputText, clipText, {
             chainSteps,
@@ -549,8 +677,12 @@ export function OptionListView({
         command={command}
         navigationTitle={command.title}
         initialInput={inputText}
+        inputSourceLabel={inputSourceLabel}
         chainSteps={chainSteps}
         onExecute={async (formParams, override) => {
+          if (requiresCompareSecondInput(command.id, formParams, inputSourceKind, effectiveResolvedSource)) {
+            throw new Error("Enter a second input or choose a text slot; clipboard is also the first input.");
+          }
           const res = await executeCommandDefinition(command, formParams, override ?? inputText, clipText, {
             chainSteps,
           });
@@ -564,7 +696,7 @@ export function OptionListView({
 
   return (
     <List
-      navigationTitle={command.title}
+      navigationTitle={`${command.title} · ${inputSourceLabel}`}
       isLoading={isLoading}
       isShowingDetail={showPreview}
       selectedItemId={selectedItemId}
@@ -603,11 +735,16 @@ export function OptionListView({
       {options.map((opt) => {
         const preview = previews.get(opt.value);
         const values = buildParams(opt.value);
-        const canRun =
-          !isLoading &&
-          (command.kind !== "transform" || !!inputText) &&
-          !needsSigningKey({ commandId: command.id, params: values }) &&
-          !params.some((p) => p.required && !values[p.name]);
+        const requiresSigningKey = needsSigningKey({ commandId: command.id, params: values });
+        const availability = getShortcutAvailability({
+          requiresSigningKey,
+          copyOnly: preview?.result?.copyOnly,
+          copyTarget: values.target === "copy",
+          missingRequired: params.some((p) => p.required && !values[p.name]),
+          hasInput: command.kind !== "transform" || !!inputText,
+          isTransform: command.kind === "transform",
+        });
+        const canRun = !isLoading && availability.canCopy;
         return (
           <List.Item
             key={opt.value}
@@ -620,7 +757,7 @@ export function OptionListView({
               <ActionPanel>
                 {canRun ? (
                   <>
-                    {values.target !== "copy" && !preview?.result?.copyOnly && (
+                    {availability.canPaste && (
                       <Action
                         title="Paste Result"
                         shortcut={pasteShortcut}
@@ -643,10 +780,7 @@ export function OptionListView({
                     <Action
                       title="Use Result as Input"
                       icon={Icon.ArrowClockwise}
-                      shortcut={{
-                        macOS: { modifiers: ["cmd", "shift"], key: "u" },
-                        Windows: { modifiers: ["ctrl", "shift"], key: "u" },
-                      }}
+                      shortcut={useAsInputShortcut}
                       onAction={() => void runOption(opt.value, "useAsInput")}
                     />
                   </>
@@ -661,7 +795,7 @@ export function OptionListView({
                   <Action
                     title="Inspect Suspicious Positions"
                     icon={Icon.MagnifyingGlass}
-                    onAction={() => void inspectLocations()}
+                    onAction={inspectLocations}
                   />
                 ) : null}
                 <ActionPanel.Submenu title="Named Presets" icon={Icon.Bookmark}>
@@ -707,20 +841,14 @@ export function OptionListView({
                 <Action
                   title={showPreview ? "Hide Preview" : "Show Preview"}
                   icon={Icon.Sidebar}
-                  shortcut={{
-                    macOS: { modifiers: ["cmd", "shift"], key: "p" },
-                    Windows: { modifiers: ["ctrl", "shift"], key: "p" },
-                  }}
+                  shortcut={togglePreviewShortcut}
                   onAction={() => setShowPreview((prev) => !prev)}
                 />
                 {command.kind === "generate" ? (
                   <Action
                     title="Regenerate Preview"
                     icon={Icon.ArrowClockwise}
-                    shortcut={{
-                      macOS: { modifiers: ["cmd", "shift"], key: "r" },
-                      Windows: { modifiers: ["ctrl", "shift"], key: "r" },
-                    }}
+                    shortcut={regenerateShortcut}
                     onAction={() => setRegenNonce((n) => n + 1)}
                   />
                 ) : null}
@@ -733,10 +861,7 @@ export function OptionListView({
                 <Action
                   title="Reset to Defaults"
                   icon={Icon.RotateAntiClockwise}
-                  shortcut={{
-                    macOS: { modifiers: ["cmd", "opt"], key: "r" },
-                    Windows: { modifiers: ["ctrl", "alt"], key: "r" },
-                  }}
+                  shortcut={resetOptionListShortcut}
                   onAction={() => void handleResetToDefaults()}
                 />
                 <Action

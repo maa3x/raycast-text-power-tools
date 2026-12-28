@@ -47,12 +47,8 @@ export function removeEmptyOrBlankLines(
     throw new Error("Max blank lines must be a non-negative integer.");
   }
 
-  // maxBlankLines represents the maximum consecutive newline characters (e.g. 2 => 1 blank line kept).
-  const keepCount = !options.onlySurplus
-    ? 0
-    : options.maxBlankLines === undefined
-      ? 1
-      : Math.max(0, options.maxBlankLines - 1);
+  // maxBlankLines is the maximum number of consecutive blank lines kept (default: 1).
+  const keepCount = !options.onlySurplus ? 0 : (options.maxBlankLines ?? 1);
 
   const result: string[] = [];
   let blankRun = 0;

@@ -89,6 +89,29 @@ export function resolveEffectiveParams(
   return { params, usedSaved, missingRequired };
 }
 
+/**
+ * Lightweight command/persist:false lookup used by storage and direct commands without importing the whole registry.
+ * Keep in sync with parameters marked `persist: false` (a registry parity test guards drift).
+ */
+const NON_PERSISTABLE_PARAM_NAMES: Readonly<Record<string, readonly string[]>> = {
+  "textPowerTools.jwt": ["secret"],
+  "textPowerTools.setTextSlot": ["content"],
+  "textPowerTools.compareTextLists": ["secondInput"],
+  "textPowerTools.convertCaseToCase": ["occurrences"],
+  "textPowerTools.prettifyMinify": ["autoDetect"],
+};
+
+export function stripNonPersistableParams(commandId: string, params: Record<string, string>): Record<string, string> {
+  const blocked = NON_PERSISTABLE_PARAM_NAMES[commandId];
+  const filtered: Record<string, string> = { ...params };
+  if (blocked) {
+    for (const name of blocked) {
+      delete filtered[name];
+    }
+  }
+  return filtered;
+}
+
 export function parseSavedCommandParamsMap(raw: string | undefined): SavedCommandParamsMap {
   if (!raw) {
     return {};

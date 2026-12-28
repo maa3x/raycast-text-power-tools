@@ -46,10 +46,33 @@ export function SavePresetForm({ command, params, onSaved }: SavePresetFormProps
       await showFailureToast("Preset name is required.", { title: "Missing Name" });
       return;
     }
+    let overwrite = false;
     try {
-      const updated = await saveToolPreset(command, name, params);
+      let updated: ToolPreset[];
+      try {
+        updated = await saveToolPreset(command, name, params);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (!/already exists/i.test(message)) {
+          throw err;
+        }
+        const confirmed = await confirmAlert({
+          title: `Overwrite preset "${name}"?`,
+          message: "A preset with this name already exists for this command. Replace its saved parameters?",
+          primaryAction: { title: "Overwrite", style: Alert.ActionStyle.Destructive },
+        });
+        if (!confirmed) {
+          return;
+        }
+        overwrite = true;
+        updated = await saveToolPreset(command, name, params, { overwrite: true });
+      }
       onSaved?.(updated);
-      await showToast({ style: Toast.Style.Success, title: "Preset saved", message: name });
+      await showToast({
+        style: Toast.Style.Success,
+        title: overwrite ? "Preset overwritten" : "Preset saved",
+        message: name,
+      });
       pop();
     } catch (err) {
       await showFailureToast(err, { title: "Failed to save preset" });

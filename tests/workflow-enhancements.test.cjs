@@ -320,10 +320,28 @@ describe("local suggestions", () => {
   const { suggestTools } = require("../src/lib/suggestions.ts");
   it("limits valid commands, skips pins and rejects ambiguous inputs", () => {
     const pins = new Set(["textPowerTools.sortJsonKeys"]);
-    for (const input of ['{"a":1}', "a\nb", "https://example.test/a", "#ffffff", "1700000000"]) {
+    for (const input of [
+      '{"a":1}',
+      "a\nb",
+      "https://example.test/a",
+      "#ffffff",
+      "rgb(255, 0, 0)",
+      "hsl(120, 100%, 50%)",
+      "1700000000",
+      "2024-01-15",
+      "2024-02-20T10:30:00Z",
+    ]) {
       const ids = suggestTools(input, pins);
       assert.ok(ids.length > 0 && ids.length <= 3);
       assert.ok(ids.every((id) => !pins.has(id) && ALL_COMMANDS.some((cmd) => cmd.id === id)));
+    }
+    for (const color of ["rgb(255, 0, 0)", "rgba(0, 0, 0, 0.5)", "hsl(120, 100%, 50%)", "hsla(120, 100%, 50%, 0.5)"]) {
+      assert.ok(suggestTools(color, new Set()).includes("textPowerTools.convertColor"), color);
+    }
+    for (const date of ["2024-01-15", "2024-02-20T10:30:00Z", "2024-01-15T10:30:00.123+03:30"]) {
+      const ids = suggestTools(date, new Set());
+      assert.ok(ids.includes("textPowerTools.convertDateTime"), date);
+      assert.ok(ids.includes("textPowerTools.relativeTime"), date);
     }
     for (const input of ["", "hello", "{not valid", "123"]) assert.deepEqual(suggestTools(input, pins), []);
   });

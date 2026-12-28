@@ -1,4 +1,4 @@
-import { pasteShortcut, viewShortcut } from "./shortcuts";
+import { pasteShortcut, resetShortcut, togglePreviewShortcut, useAsInputShortcut, viewShortcut } from "./shortcuts";
 import {
   Action,
   ActionPanel,
@@ -15,6 +15,7 @@ import {
 import { showFailureToast } from "@raycast/utils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { runDefinition } from "../lib/execute";
+import { describeResolvedInputSource, ResolvedInputSource } from "../lib/inputSource";
 import { PipelineStep } from "../lib/pipelines";
 import { getSafeFence } from "../lib/text";
 import {
@@ -58,6 +59,9 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
 
   const [inputText, setInputText] = useState<string>(initialInput ?? "");
   const [clipboardText, setClipboardText] = useState<string>("");
+  const [resolvedSource, setResolvedSource] = useState<ResolvedInputSource>(hasInitialInput ? "selection" : "empty");
+  const [isCustomInput, setIsCustomInput] = useState(false);
+  const inputSourceLabel = isCustomInput ? "Custom" : describeResolvedInputSource(resolvedSource);
   const [isLoading, setIsLoading] = useState<boolean>(!hasInitialInput);
   const [fromCase, setFromCase] = useState<SelectiveCaseType>(() =>
     detectSourceSelectiveCase(initialInput ?? "", "snakeCase"),
@@ -72,12 +76,14 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
     const seq = ++refreshSeqRef.current;
     setIsLoading(true);
     try {
-      const { input, clipboard } = await readInputAndClipboard();
+      const { input, clipboard, resolvedSource: nextSource } = await readInputAndClipboard();
       if (seq !== refreshSeqRef.current) {
         return;
       }
       setInputText(input);
       setClipboardText(clipboard);
+      setResolvedSource(nextSource);
+      setIsCustomInput(false);
       if (!userChangedSourceRef.current) {
         setFromCase(detectSourceSelectiveCase(input, "snakeCase"));
       }
@@ -241,7 +247,12 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
           </ActionPanel>
         }
       >
-        <Form.TagPicker id="indices" title="Occurrences" placeholder="Choose by line and occurrence number">
+        <Form.TagPicker
+          id="indices"
+          title="Occurrences"
+          placeholder="Choose by line and occurrence number"
+          defaultValue={matches.map((_, i) => String(i + 1))}
+        >
           {matches.map(({ word, line }, i) => (
             <Form.TagPicker.Item key={i} value={String(i + 1)} title={`#${i + 1} · Line ${line} · ${word}`} />
           ))}
@@ -276,6 +287,7 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
             command={command}
             result={res}
             input={inputText}
+            inputSourceLabel={inputSourceLabel}
             chainSteps={nextChain}
             onUseAsInput={(text) => handleUseAsInput(text, true, execParams)}
           />,
@@ -297,6 +309,7 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
               onSubmit={(values: { text: string }) => {
                 const next = values.text ?? "";
                 setInputText(next);
+                setIsCustomInput(true);
                 if (!userChangedSourceRef.current) {
                   setFromCase(detectSourceSelectiveCase(next, "snakeCase"));
                 }
@@ -318,7 +331,7 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
 
   return (
     <List
-      navigationTitle={command.title}
+      navigationTitle={`${command.title} · ${inputSourceLabel}`}
       isLoading={isLoading}
       isShowingDetail={showPreview}
       selectedItemId={selectedItemId}
@@ -386,10 +399,7 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
                     <Action
                       title="Use Result as Input"
                       icon={Icon.ArrowClockwise}
-                      shortcut={{
-                        macOS: { modifiers: ["cmd", "shift"], key: "u" },
-                        Windows: { modifiers: ["ctrl", "shift"], key: "u" },
-                      }}
+                      shortcut={useAsInputShortcut}
                       onAction={() => void runTarget(opt.value, "useAsInput")}
                     />
                   </>
@@ -399,10 +409,7 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
                 <Action
                   title={showPreview ? "Hide Preview" : "Show Preview"}
                   icon={Icon.Sidebar}
-                  shortcut={{
-                    macOS: { modifiers: ["cmd", "shift"], key: "p" },
-                    Windows: { modifiers: ["ctrl", "shift"], key: "p" },
-                  }}
+                  shortcut={togglePreviewShortcut}
                   onAction={() => setShowPreview((prev) => !prev)}
                 />
                 <Action
@@ -414,10 +421,7 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
                 <Action
                   title="Reset to Defaults"
                   icon={Icon.RotateAntiClockwise}
-                  shortcut={{
-                    macOS: { modifiers: ["cmd", "shift"], key: "r" },
-                    Windows: { modifiers: ["ctrl", "shift"], key: "r" },
-                  }}
+                  shortcut={resetShortcut}
                   onAction={() => void handleResetToDefaults()}
                 />
                 <Action

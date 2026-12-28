@@ -1,4 +1,4 @@
-import { pasteShortcut, viewShortcut } from "./shortcuts";
+import { pasteShortcut, togglePreviewShortcut, viewShortcut } from "./shortcuts";
 import { Action, ActionPanel, Detail, Form, Icon, Keyboard, List, Toast, showToast, useNavigation } from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
 import { useCallback, useEffect, useState } from "react";
@@ -243,7 +243,7 @@ export function TextSlotsView({ initialInput }: TextSlotsViewProps) {
             .filter(Boolean)
             .join(" · ");
           const markdown = isEmpty
-            ? `### ${displayTitle}\n\n_(empty — press ⌘S to save selection/clipboard or ⌘E to edit)_${updatedLabel ? `\n\n_Updated ${updatedLabel}_` : ""}`
+            ? `### ${displayTitle}\n\n_(empty — use Save Selection / Clipboard or Edit Slot Content from Actions)_${updatedLabel ? `\n\n_Updated ${updatedLabel}_` : ""}`
             : `### ${displayTitle}\n\n_${metaLine}_\n\n${fence}text\n${preview}\n${fence}`;
 
           const accessories: List.Item.Accessory[] = [];
@@ -328,10 +328,7 @@ export function TextSlotsView({ initialInput }: TextSlotsViewProps) {
                   <Action
                     title={showPreview ? "Hide Preview" : "Show Preview"}
                     icon={Icon.Sidebar}
-                    shortcut={{
-                      macOS: { modifiers: ["cmd", "shift"], key: "p" },
-                      Windows: { modifiers: ["ctrl", "shift"], key: "p" },
-                    }}
+                    shortcut={togglePreviewShortcut}
                     onAction={() => setShowPreview((prev) => !prev)}
                   />
                   <Action

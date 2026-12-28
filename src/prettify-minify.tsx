@@ -2,10 +2,18 @@ import { CommandBrowser, CommandBrowserCustomViews } from "./components/CommandB
 import { OptionListView } from "./components/OptionListView";
 import { PRETTIFY_COMMANDS } from "./lib/registry/prettify";
 
+const COMMAND_SECTIONS = [
+  {
+    key: "PrettifyMinify",
+    title: "Prettify & Minify",
+    commands: PRETTIFY_COMMANDS.filter((c) => c.category === "PrettifyMinify"),
+  },
+];
+
 const CUSTOM_VIEWS: CommandBrowserCustomViews = {
   renderOptionList: (props) => <OptionListView {...props} />,
 };
 
 export default function Command() {
-  return <CommandBrowser commands={PRETTIFY_COMMANDS} customViews={CUSTOM_VIEWS} />;
+  return <CommandBrowser commands={COMMAND_SECTIONS} customViews={CUSTOM_VIEWS} />;
 }

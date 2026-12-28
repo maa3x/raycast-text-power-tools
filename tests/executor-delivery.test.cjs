@@ -373,6 +373,181 @@ describe("output history and private operations", () => {
     assert.ok(!raw.includes("alice"));
   });
 
+  it("refuses to overwrite corrupt JSON storage values with empty defaults", async () => {
+    const { sortLinesCommand } = require("../src/lib/registry/sort/sortLines.ts");
+    const cases = [
+      [
+        "outputHistory.v1",
+        () =>
+          storage.recordOutputHistoryEntry({
+            id: "new",
+            commandId: dummyCommand.id,
+            commandTitle: dummyCommand.title,
+            timestamp: 1,
+            output: "x",
+          }),
+      ],
+      [
+        "outputHistory.v1",
+        () => storage.deleteOutputHistoryEntry("gone"),
+      ],
+      [
+        "lastParams.v1",
+        () => storage.saveCommandParams(sortLinesCommand, { method: "natural" }),
+      ],
+      ["lastParams.v1", () => storage.resetCommandParams("textPowerTools.sortLines")],
+      [
+        "pipelines.v1",
+        () => storage.savePipeline({ id: "p", name: "P", steps: [{ commandId: dummyCommand.id, params: {} }] }),
+      ],
+      ["pipelines.v1", () => storage.deletePipeline("p")],
+      [
+        "toolPresets.v1",
+        () => storage.saveToolPreset(sortLinesCommand, "Preset", { method: "natural" }),
+      ],
+      ["slotMeta.v1", () => storage.setTextSlot(1, "new content")],
+      ["slotMeta.v1", () => storage.renameTextSlot(1, "Name")],
+      ["commandUsage.v1", () => storage.recordCommandUsage(dummyCommand.id)],
+      ["commandFavorites.v1", () => storage.toggleFavoriteCommand(dummyCommand.id)],
+      ["history.filterText-string", () => storage.pushHistory("history.filterText-string", "query")],
+      [
+        "history.filterText-string",
+        () => storage.clearHistory(["history.filterText-string"], { olderThanDays: 1 }),
+      ],
+      ["lastOperation.v1", () => storage.saveLastOperation(dummyCommand, {})],
+    ];
+
+    for (const [key, write] of cases) {
+      data.clear();
+      const corrupt = "{definitely not valid json";
+      data.set(key, corrupt);
+      await assert.rejects(write(), `expected ${key} write to reject on corrupt data`);
+      assert.equal(data.get(key), corrupt, `corrupt value for ${key} must be preserved`);
+    }
+
+    for (const key of ["outputHistory.v1", "pipelines.v1", "toolPresets.v1", "commandUsage.v1"]) {
+      data.clear();
+      const wrongShape = key === "commandUsage.v1" ? "[]" : "{}";
+      data.set(key, wrongShape);
+      const writer =
+        key === "outputHistory.v1"
+          ? () =>
+              storage.recordOutputHistoryEntry({
+                id: "new",
+                commandId: dummyCommand.id,
+                commandTitle: dummyCommand.title,
+                timestamp: 1,
+                output: "x",
+              })
+          : key === "pipelines.v1"
+            ? () => storage.savePipeline({ id: "p", name: "P", steps: [] })
+            : key === "toolPresets.v1"
+              ? () => storage.saveToolPreset(sortLinesCommand, "Preset", { method: "natural" })
+              : () => storage.recordCommandUsage(dummyCommand.id);
+      await assert.rejects(writer(), `expected ${key} write to reject wrong top-level shape`);
+      assert.equal(data.get(key), wrongShape, `wrong-shaped value for ${key} must be preserved`);
+    }
+
+    data.clear();
+    data.set("slotMeta.v1", "{bad");
+    await assert.rejects(storage.setTextSlot(1, "new content"));
+    assert.equal(data.get("textSlot.1"), undefined, "slot text must not be partially written when metadata is corrupt");
+  });
+
+  it("runNoViewCommand keeps instant defaults without leaking or overwriting saved browser params", async () => {
+    const { reverseLinesCommand } = require("../src/lib/registry/sort/reverseLines.ts");
+    const { shuffleLinesCommand } = require("../src/lib/registry/sort/shuffleLines.ts");
+    const { slugifyCommand } = require("../src/lib/registry/case/slugify.ts");
+    const { reverseTextCommand } = require("../src/lib/registry/case/reverseText.ts");
+    const originalRead = raycastApiStub.Clipboard.readText;
+    const originalSelected = raycastApiStub.getSelectedText;
+    try {
+      const cases = [
+        {
+          command: reverseLinesCommand,
+          saved: { scope: "paragraphs" },
+          input: "a\nb\n\nc\nd",
+          expected: "d\nc\n\nb\na",
+        },
+        {
+          command: reverseTextCommand,
+          saved: { unit: "words" },
+          input: "ab cd",
+          expected: "dc ba",
+        },
+        {
+          command: slugifyCommand,
+          saved: { alphabet: "unicode", separator: "_" },
+          input: "Café Déjà",
+          expected: "cafe-deja",
+          browserExpected: "café_déjà",
+        },
+        {
+          command: shuffleLinesCommand,
+          saved: { fixedStart: "99" },
+          input: "a\nb\nc",
+          expected: null,
+        },
+      ];
+
+      for (const testCase of cases) {
+        data.clear();
+        calls.length = 0;
+        await storage.saveCommandParams(testCase.command, testCase.saved);
+        raycastApiStub.Clipboard.readText = async () => testCase.input;
+        raycastApiStub.getSelectedText = async () => "";
+        await executor.runNoViewCommand(testCase.command);
+        const pasteCalls = calls.filter((c) => c.fn === "Clipboard.paste");
+        assert.equal(pasteCalls.length, 1, `${testCase.command.id} should paste once`);
+        assert.equal(
+          calls.filter((c) => c.fn === "showFailureToast").length,
+          0,
+          `${testCase.command.id} should not fail in direct mode`,
+        );
+        if (testCase.expected === null) {
+          assert.deepEqual(pasteCalls[0].args[0].split("\n").sort(), ["a", "b", "c"]);
+        } else {
+          assert.equal(pasteCalls[0].args[0], testCase.expected);
+        }
+        assert.deepEqual(await storage.getSavedCommandParams(testCase.command.id), testCase.saved);
+        if (testCase.browserExpected) {
+          const saved = (await storage.getSavedCommandParams(testCase.command.id)) ?? {};
+          const res = await executor.executeCommandDefinition(
+            testCase.command,
+            saved,
+            testCase.input,
+            "",
+            { saveStickyParams: false },
+          );
+          assert.equal(res.output, testCase.browserExpected);
+        }
+      }
+    } finally {
+      raycastApiStub.Clipboard.readText = originalRead;
+      raycastApiStub.getSelectedText = originalSelected;
+    }
+  });
+
+  it("repeats the last operation on fresh input without inheriting a chain or old input", async () => {
+    const { sortLinesCommand } = require("../src/lib/registry/sort/sortLines.ts");
+    await executor.executeCommandDefinition(
+      sortLinesCommand,
+      { method: "natural", direction: "descending" },
+      "b\na\nc",
+      "",
+      { chainSteps: [{ commandId: "textPowerTools.inspectText" }] },
+    );
+    const lastOp = await storage.getLastOperation();
+    assert.ok(lastOp);
+    assert.equal(lastOp.commandId, sortLinesCommand.id);
+    assert.deepEqual(lastOp.params, { method: "natural", direction: "descending" });
+
+    const repeated = await executor.executeCommandDefinition(sortLinesCommand, lastOp.params, "a\nc\nb", "");
+    assert.equal(repeated.output, "c\nb\na");
+    assert.equal(repeated.history?.stepIds, undefined);
+    assert.equal(repeated.history?.input, "a\nc\nb");
+  });
+
   it("treats disabled sensitive pipeline steps as private while skipping their signing key prompt", async () => {
     const { pipelineHasSensitiveStep, pipelineNeedsSigningKey } = require("../src/lib/pipelines.ts");
     const steps = [

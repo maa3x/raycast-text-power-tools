@@ -1,4 +1,5 @@
 import { Action, ActionPanel, Form, Icon, Toast, showToast, useNavigation } from "@raycast/api";
+import { resetShortcut } from "./shortcuts";
 import { showFailureToast } from "@raycast/utils";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PipelineStep, savedStep } from "../lib/pipelines";
@@ -12,6 +13,7 @@ import { getHistory, getSavedCommandParams, getToolPresets, resetCommandParams }
 interface ParameterFormProps {
   command: CommandDefinition;
   initialInput: string;
+  inputSourceLabel?: string;
   initialParams?: Record<string, string>;
   chainSteps?: PipelineStep[];
   navigationTitle?: string;
@@ -24,6 +26,7 @@ const NUMBER_FIELD_REGEX = /^-?\d+$/;
 export function ParameterForm({
   command,
   initialInput,
+  inputSourceLabel,
   initialParams,
   chainSteps,
   navigationTitle,
@@ -157,6 +160,7 @@ export function ParameterForm({
           command={command}
           result={res}
           input={effectiveInput}
+          inputSourceLabel={inputSourceLabel}
           chainSteps={chainSteps ? [...chainSteps, savedStep({ commandId: command.id, params: values })] : undefined}
           onChangeParameters={() => pop()}
           onUseAsInput={
@@ -226,10 +230,7 @@ export function ParameterForm({
               <Action
                 title="Reset Parameters to Defaults"
                 icon={Icon.RotateAntiClockwise}
-                shortcut={{
-                  macOS: { modifiers: ["cmd", "shift"], key: "r" },
-                  Windows: { modifiers: ["ctrl", "shift"], key: "r" },
-                }}
+                shortcut={resetShortcut}
                 onAction={() => void handleResetToDefaults()}
               />
             </>
@@ -301,6 +302,25 @@ export function ParameterForm({
                 : (usableSaved ?? p.defaultValue ?? (recent?.[0] || ""));
             if (p.persist !== false && currentValuesRef.current[p.name] === undefined) {
               currentValuesRef.current[p.name] = initialValue;
+            }
+            if (p.type === "text" && p.multiline) {
+              return (
+                <Form.TextArea
+                  key={fieldKey}
+                  id={p.name}
+                  title={p.label}
+                  placeholder={p.placeholder ?? p.defaultValue}
+                  defaultValue={initialValue}
+                  error={fieldErrors[p.name]}
+                  onChange={(val) => {
+                    currentValuesRef.current[p.name] = val;
+                    if (fieldErrors[p.name]) {
+                      setFieldErrors((prev) => ({ ...prev, [p.name]: undefined }));
+                    }
+                  }}
+                  info={recent && recent.length > 0 ? `Recent: ${recent.slice(0, 3).join(", ")}` : undefined}
+                />
+              );
             }
             return (
               <Form.TextField

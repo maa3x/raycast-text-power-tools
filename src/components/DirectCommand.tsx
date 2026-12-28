@@ -1,8 +1,10 @@
 import { Action, ActionPanel, Detail, Icon, LaunchType, launchCommand, useNavigation } from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
 import { ReactElement, useEffect, useState, useRef } from "react";
+import { buildDirectCommandParams, InlineCommandArguments } from "../lib/directRun";
+import { describeResolvedInputSource, ResolvedInputSource, requiresCompareSecondInput } from "../lib/inputSource";
+import { savedStep } from "../lib/pipelines";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
-import { needsSigningKey, savedStep } from "../lib/pipelines";
 import { ParameterForm } from "./ParameterForm";
 import { ResultView } from "./ResultView";
 import { commandNeedsInput, deliverResult, executeCommandDefinition, readInputAndClipboard } from "./executor";
@@ -12,12 +14,13 @@ export interface DirectOptionListRenderProps {
   command: CommandDefinition;
   initialInput: string;
   clipboardText: string;
+  resolvedSource: ResolvedInputSource;
   onUseAsInput: (text: string, params?: Record<string, string>) => Promise<boolean>;
 }
 
 export interface DirectCommandProps {
   command: CommandDefinition;
-  inlineArguments?: Partial<Record<string, string>>;
+  inlineArguments?: InlineCommandArguments;
   renderOptionList?: (props: DirectOptionListRenderProps) => ReactElement;
 }
 
@@ -43,40 +46,25 @@ function canRenderOptionList(command: CommandDefinition): boolean {
   );
 }
 
-function buildEffectiveParams(
-  definition: CommandDefinition,
-  inlineArgs: Partial<Record<string, string>> | undefined,
-): { params: Record<string, string>; hasAllRequired: boolean } {
-  const defs = definition.parameters ?? [];
-  const params: Record<string, string> = {};
-  let hasAllRequired = true;
-
-  for (const p of defs) {
-    const raw = inlineArgs?.[p.name];
-    const hasInlineValue = raw !== undefined && raw !== "";
-    const value = hasInlineValue ? raw : (p.defaultValue ?? "");
-    params[p.name] = value;
-    if ((p.required && value === "") || (p.requireInlineSelection && !hasInlineValue)) {
-      hasAllRequired = false;
-    }
-  }
-
-  return { params, hasAllRequired: hasAllRequired && !needsSigningKey({ commandId: definition.id, params }) };
-}
-
 export function DirectCommand({ command, inlineArguments, renderOptionList }: DirectCommandProps) {
   const { push } = useNavigation();
   const [viewState, setViewState] = useState<DirectViewState>({ status: "loading" });
   const [inputText, setInputText] = useState("");
   const [clipboardText, setClipboardText] = useState("");
+  const [resolvedSource, setResolvedSource] = useState<ResolvedInputSource>("empty");
   const [lastParams, setLastParams] = useState<Record<string, string>>({});
+  const inputSourceLabel = describeResolvedInputSource(resolvedSource);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const { input: initial, clipboard: clip } = commandNeedsInput(command)
+      const {
+        input: initial,
+        clipboard: clip,
+        resolvedSource: source,
+      } = commandNeedsInput(command)
         ? await readInputAndClipboard()
-        : { input: "", clipboard: "" };
+        : { input: "", clipboard: "", resolvedSource: "empty" as const };
 
       if (cancelled) {
         return;
@@ -84,6 +72,7 @@ export function DirectCommand({ command, inlineArguments, renderOptionList }: Di
 
       setClipboardText(clip);
       setInputText(initial);
+      setResolvedSource(source);
 
       if (renderOptionList && canRenderOptionList(command) && !hasAnyInlineArgument(inlineArguments)) {
         setViewState({ status: "optionList" });
@@ -91,11 +80,11 @@ export function DirectCommand({ command, inlineArguments, renderOptionList }: Di
       }
 
       const hasParams = (command.parameters?.length ?? 0) > 0;
-      const { params, hasAllRequired } = buildEffectiveParams(command, inlineArguments);
+      const { params, hasAllRequired } = buildDirectCommandParams(command, inlineArguments);
       setLastParams(params);
       const shouldRunDirectly = !hasParams || hasAllRequired;
 
-      if (!shouldRunDirectly) {
+      if (!shouldRunDirectly || requiresCompareSecondInput(command.id, params, source, source)) {
         setViewState({ status: "form" });
         return;
       }
@@ -162,8 +151,12 @@ export function DirectCommand({ command, inlineArguments, renderOptionList }: Di
     <ParameterForm
       command={command}
       initialInput={inputText}
+      inputSourceLabel={inputSourceLabel}
       initialParams={lastParams}
       onExecute={(params, override) => {
+        if (requiresCompareSecondInput(command.id, params, resolvedSource, resolvedSource)) {
+          throw new Error("Enter a second input or choose a text slot; clipboard is also the first input.");
+        }
         formParams.current = savedStep({ commandId: command.id, params }).params;
         return executeCommandDefinition(command, params, override ?? inputText, clipboardText);
       }}
@@ -180,6 +173,7 @@ export function DirectCommand({ command, inlineArguments, renderOptionList }: Di
       command,
       initialInput: inputText,
       clipboardText,
+      resolvedSource,
       onUseAsInput: handleUseAsInput,
     });
   }
@@ -209,6 +203,7 @@ export function DirectCommand({ command, inlineArguments, renderOptionList }: Di
         command={command}
         result={viewState.result}
         input={command.kind === "generate" ? undefined : inputText}
+        inputSourceLabel={inputSourceLabel}
         onUseAsInput={handleUseAsInput}
         onChangeParameters={hasParams ? () => push(renderParameterForm()) : undefined}
       />

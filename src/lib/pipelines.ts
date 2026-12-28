@@ -1,5 +1,6 @@
 import { runDefinition } from "./execute";
 import { isSensitiveRun } from "./outputHistory";
+import { stripNonPersistableParams } from "./stickyParams";
 import { CommandDefinition, TransformSettings } from "./types";
 
 export interface PipelineStep {
@@ -10,10 +11,7 @@ export interface PipelineStep {
 
 // Do not import the full registry into direct commands through storage.
 export function savedStep(step: PipelineStep): PipelineStep {
-  const params = { ...step.params };
-  if (step.commandId === "textPowerTools.jwt") delete params.secret;
-  if (step.commandId === "textPowerTools.setTextSlot") delete params.content;
-  return { ...step, params };
+  return { ...step, params: stripNonPersistableParams(step.commandId, step.params) };
 }
 
 export function needsSigningKey(step: PipelineStep) {
@@ -30,6 +28,13 @@ export function getActivePipelineSteps(steps: readonly PipelineStep[], upToStepI
     candidates = steps.slice(0, Math.floor(upToStepIndex) + 1);
   }
   return candidates.filter((step) => step.enabled !== false);
+}
+
+/** Command ids for steps 1..upToStepIndex+1 (or all steps), preserving original order. */
+export function getPipelineStepIds(steps: readonly PipelineStep[], upToStepIndex?: number): string[] {
+  const candidates =
+    upToStepIndex === undefined ? steps : upToStepIndex < 0 ? [] : steps.slice(0, Math.floor(upToStepIndex) + 1);
+  return candidates.map((step) => step.commandId);
 }
 
 export function pipelineHasSensitiveStep(

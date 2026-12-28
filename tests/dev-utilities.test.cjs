@@ -29,6 +29,22 @@ describe("inspectText", () => {
     const res = inspectText("a\u200bb\u00a0c\td\r\ne", "escapeInvisibles");
     assert.equal(res.output, "a[ZWSP]b[NBSP]c[TAB]d[CR][LF]\ne");
   });
+
+  it("reports suspicious positions with context and explicit homoglyph labels", () => {
+    const { suspiciousLocations } = require("../src/lib/transforms/inspectText.ts");
+    const input = "line one\na\u200bb\r\n\u0430dmin here";
+    const hits = suspiciousLocations(input);
+    const zwsp = hits.find((hit) => hit.location === "2:2");
+    assert.ok(zwsp);
+    assert.match(zwsp.label, /Zero-Width Space/);
+    assert.ok(zwsp.context.includes("a") && zwsp.context.includes("b"));
+    assert.ok(zwsp.context.includes("⟦\u200b⟧"));
+    const homoglyph = hits.find((hit) => hit.location === "3:1");
+    assert.ok(homoglyph);
+    assert.match(homoglyph.label, /Homoglyph \(Latin a\)/);
+    assert.doesNotMatch(homoglyph.label, /Suspicious character/);
+    assert.ok(homoglyph.context.includes("dmin"));
+  });
 });
 
 describe("regexTest", () => {
@@ -120,6 +136,17 @@ describe("parseAndTransformUrl", () => {
 
     const none = parseAndTransformUrl("https://example.com/?a=1&b=2", "keepParams", "");
     assert.equal(none.output, "https://example.com/");
+
+    const queryOnly = parseAndTransformUrl("?a=1&b=2&a=3", "keepParams", "a");
+    assert.equal(queryOnly.output, "?a=1&a=3");
+    assert.match(queryOnly.message ?? "", /kept 2/i);
+    assert.equal(queryOnly.warning, undefined);
+
+    const bareQuery = parseAndTransformUrl("a=1&b=2&a=3", "keepParams", "a");
+    assert.equal(bareQuery.output, "a=1&a=3");
+
+    const multilineQuery = parseAndTransformUrl("  ?a=1&b=2&a=3  \n?b=4&a=5", "keepParams", "a");
+    assert.equal(multilineQuery.output, "  ?a=1&a=3  \n?a=5");
   });
 });
 

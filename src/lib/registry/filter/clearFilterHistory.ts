@@ -14,6 +14,7 @@ export const clearFilterHistoryCommand: CommandDefinition = {
       label: "Scope",
       type: "select",
       inline: false,
+      requireExplicitValue: true,
       defaultValue: "both",
       options: [
         { title: "Filter & Extract History", value: "both" },

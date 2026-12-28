@@ -41,38 +41,46 @@ export function adjustNumbers(
   const sourceBase: RadixBase = base === "hex" ? "hex" : "dec";
 
   if (targetOccurrence !== null) {
-    const regex =
-      sourceBase === "hex"
-        ? /\b0x[0-9a-f]+\b/i.test(input)
-          ? new RegExp(HEX_PREFIXED_TOKEN_REGEX.source, "gi")
-          : new RegExp(HEX_TOKEN_REGEX.source, "gi")
-        : new RegExp(DECIMAL_TOKEN_REGEX.source, "g");
-    let count = 0;
+    const lines = splitLinesPreserveEmpty(input);
+    let totalCount = 0;
     let replaced = false;
 
-    const output = input.replace(regex, (token) => {
-      const hasHexPrefix = sourceBase === "hex" && /^-?0x/i.test(token);
-      const parsed = parseRadixBigInt(token, sourceBase, arithmetic);
-      if (parsed === null) {
-        return token;
-      }
-      count += 1;
-      if (count !== targetOccurrence) {
-        return token;
-      }
-      replaced = true;
-      const formatted = formatRadixBigInt(parsed + increment, sourceBase, arithmetic, settings);
-      if (hasHexPrefix) {
-        const prefix = token.startsWith("-") ? "-0x" : "0x";
-        return `${prefix}${formatted}`;
-      }
-      return formatted;
-    });
+    const output = joinLines(
+      lines.map((line) => {
+        const regex =
+          sourceBase === "hex"
+            ? /\b0x[0-9a-f]+\b/i.test(line)
+              ? new RegExp(HEX_PREFIXED_TOKEN_REGEX.source, "gi")
+              : new RegExp(HEX_TOKEN_REGEX.source, "gi")
+            : new RegExp(DECIMAL_TOKEN_REGEX.source, "g");
+        let lineCount = 0;
+
+        return line.replace(regex, (token) => {
+          const hasHexPrefix = sourceBase === "hex" && /^-?0x/i.test(token);
+          const parsed = parseRadixBigInt(token, sourceBase, arithmetic);
+          if (parsed === null) {
+            return token;
+          }
+          lineCount += 1;
+          totalCount += 1;
+          if (lineCount !== targetOccurrence) {
+            return token;
+          }
+          replaced = true;
+          const formatted = formatRadixBigInt(parsed + increment, sourceBase, arithmetic, settings);
+          if (hasHexPrefix) {
+            const prefix = token.startsWith("-") ? "-0x" : "0x";
+            return `${prefix}${formatted}`;
+          }
+          return formatted;
+        });
+      }),
+    );
 
     if (!replaced) {
       return {
         output: input,
-        warning: `Occurrence ${targetOccurrence} not found (only ${count} number${count === 1 ? "" : "s"} found); input left unchanged.`,
+        warning: `Occurrence ${targetOccurrence} not found in any line (${totalCount} number${totalCount === 1 ? "" : "s"} found); input left unchanged.`,
       };
     }
     return { output };

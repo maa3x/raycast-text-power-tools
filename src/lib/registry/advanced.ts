@@ -32,6 +32,7 @@ export const compareTextListsCommand: CommandDefinition = {
       label: "Second Input (optional)",
       type: "text",
       inline: false,
+      multiline: true,
       defaultValue: "",
       placeholder: "Leave empty to use clipboard...",
       persist: false,
@@ -108,6 +109,7 @@ export const multiFindReplaceCommand: CommandDefinition = {
       label: "Rules (one per line)",
       type: "text",
       required: true,
+      multiline: true,
       placeholder: "find => replace",
     },
     {

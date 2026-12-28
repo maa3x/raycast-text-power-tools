@@ -163,7 +163,7 @@ function renderIndexWrapper() {
   return `import { LaunchProps } from "@raycast/api";
 import { CommandBrowser, CommandBrowserCustomViews } from "./components/CommandBrowser";
 ${imports.join("\n")}
-import { ALL_COMMANDS } from "./lib/commands";
+import { COMMAND_SECTIONS } from "./lib/commands";
 import { PipelineStep } from "./lib/pipelines";
 
 interface IndexLaunchContext {
@@ -179,7 +179,7 @@ ${entries.join("\n")}
 export default function Command(props: LaunchProps<{ launchContext?: IndexLaunchContext }>) {
   return (
     <CommandBrowser
-      commands={ALL_COMMANDS}
+      commands={COMMAND_SECTIONS}
       isAllCommandsView
       initialInput={props.launchContext?.initialInput}
       initialChainSteps={props.launchContext?.chainSteps}
@@ -239,16 +239,23 @@ export default function Command() {
           })
           .join(", ")}];\n`;
 
+  const commandSectionsDecl = `\nconst COMMAND_SECTIONS = [\n${categories
+    .map(
+      (category) =>
+        `  {\n    key: ${JSON.stringify(category)},\n    title: ${JSON.stringify(CATEGORY_LABELS[category] ?? category)},\n    commands: ${commandsConst}.filter((c) => c.category === ${JSON.stringify(category)}),\n  },`,
+    )
+    .join("\n")}\n];\n`;
+
   const customViewsDecl = hasCustomViews
     ? `\nconst CUSTOM_VIEWS: CommandBrowserCustomViews = {\n${viewEntries.join("\n")}\n};\n`
     : "";
 
   const jsx = hasCustomViews
-    ? `<CommandBrowser commands={${commandsConst}} customViews={CUSTOM_VIEWS} />`
-    : `<CommandBrowser commands={${commandsConst}} />`;
+    ? `<CommandBrowser commands={COMMAND_SECTIONS} customViews={CUSTOM_VIEWS} />`
+    : `<CommandBrowser commands={COMMAND_SECTIONS} />`;
 
   return `${[browserImport, ...viewImports, ...regImports].join("\n")}
-${commandsDecl}${customViewsDecl}
+${commandsDecl}${commandSectionsDecl}${customViewsDecl}
 export default function Command() {
   return ${jsx};
 }

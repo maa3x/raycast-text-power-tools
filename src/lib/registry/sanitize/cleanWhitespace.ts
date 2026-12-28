@@ -32,9 +32,9 @@ export const cleanWhitespaceCommand: CommandDefinition = {
     },
     {
       name: "maxBlankLines",
-      label: "Max Consecutive Newlines (surplus modes)",
+      label: "Max Consecutive Blank Lines (surplus modes)",
       type: "number",
-      placeholder: "2 (keeps 1 blank line)",
+      placeholder: "2 (keeps up to 2 blank lines)",
       required: false,
       inline: false,
     },

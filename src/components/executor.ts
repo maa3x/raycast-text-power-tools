@@ -1,6 +1,7 @@
 import { Clipboard, PopToRootType, Toast, getSelectedText, showHUD, showToast } from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
 import { runDefinition } from "../lib/execute";
+import { ResolvedInputSource } from "../lib/inputSource";
 import { buildOutputHistoryEntry, isSensitiveRun } from "../lib/outputHistory";
 import { filterPersistableParams } from "../lib/stickyParams";
 import { HistoryClearScope } from "../lib/transforms/historyFilter";
@@ -20,7 +21,7 @@ import {
 } from "./storage";
 
 export type DeliveryMode = "paste" | "copy";
-export type ResolvedInputSource = "selection" | "clipboard" | "empty";
+export type { ResolvedInputSource } from "../lib/inputSource";
 
 export interface DeliveryOptions {
   useHUD?: boolean;

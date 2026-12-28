@@ -43,15 +43,15 @@ export const unicodeNormalizeCommand: CommandDefinition = {
   execute: (ctx) => {
     const form = (ctx.params.form as UnicodeNormalizeForm) || "nfc";
     const report: UnicodeNormalizeReport = ctx.params.report === "changedOnly" ? "changedOnly" : "transformed";
+    const output = unicodeNormalizeLines(ctx.input, form);
     if (report === "changedOnly") {
-      const { output, changeCount } = formatUnicodeNormalizationChanges(ctx.input, form);
+      const changes = formatUnicodeNormalizationChanges(ctx.input, form);
       return {
         output,
-        message: `${changeCount} changed character${changeCount === 1 ? "" : "s"}`,
+        report: changes.changeCount === 0 ? "No characters changed." : changes.output,
+        message: `${changes.changeCount} changed character${changes.changeCount === 1 ? "" : "s"}`,
       };
     }
-    return {
-      output: unicodeNormalizeLines(ctx.input, form, report),
-    };
+    return { output };
   },
 };

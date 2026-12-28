@@ -33,14 +33,7 @@ export function formatUnicodeNormalizationChanges(
   };
 }
 
-export function unicodeNormalizeLines(
-  input: string,
-  form: UnicodeNormalizeForm,
-  report: UnicodeNormalizeReport = "transformed",
-): string {
-  if (report === "changedOnly") {
-    return formatUnicodeNormalizationChanges(input, form).output;
-  }
+export function unicodeNormalizeLines(input: string, form: UnicodeNormalizeForm): string {
   const normalizedForm = form.toUpperCase() as "NFC" | "NFD" | "NFKC" | "NFKD";
   return joinLines(splitLinesPreserveEmpty(input).map((line) => line.normalize(normalizedForm)));
 }

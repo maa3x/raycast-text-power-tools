@@ -4,7 +4,7 @@ import { OptionListView } from "./components/OptionListView";
 import { ConvertCaseView } from "./components/ConvertCaseView";
 import { RegexTesterView } from "./components/RegexTesterView";
 import { TextSlotsView } from "./components/TextSlotsView";
-import { ALL_COMMANDS } from "./lib/commands";
+import { COMMAND_SECTIONS } from "./lib/commands";
 import { PipelineStep } from "./lib/pipelines";
 
 interface IndexLaunchContext {
@@ -23,7 +23,7 @@ const CUSTOM_VIEWS: CommandBrowserCustomViews = {
 export default function Command(props: LaunchProps<{ launchContext?: IndexLaunchContext }>) {
   return (
     <CommandBrowser
-      commands={ALL_COMMANDS}
+      commands={COMMAND_SECTIONS}
       isAllCommandsView
       initialInput={props.launchContext?.initialInput}
       initialChainSteps={props.launchContext?.chainSteps}

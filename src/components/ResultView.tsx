@@ -1,12 +1,14 @@
-import { pasteShortcut } from "./shortcuts";
+import { pasteShortcut, syntaxHighlightShortcut, toggleDiffShortcut, useAsInputShortcut } from "./shortcuts";
 import { Action, ActionPanel, Detail, Icon, Keyboard, Toast, showToast, useNavigation } from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
 import { useMemo, useState } from "react";
 import { formatUnifiedDiff } from "../lib/diff";
 import { PipelineStep } from "../lib/pipelines";
 import { getSafeFence } from "../lib/text";
+import { buildColorPreviewMarkdown } from "../lib/transforms/convert";
 import { CommandDefinition, ExecutionResult } from "../lib/types";
 import { SavePipelineForm } from "./SavePipelineForm";
+import { SuspiciousPositionsView } from "./SuspiciousPositionsView";
 import { deliverResult } from "./executor";
 import { getDefaultResultViewMode } from "./settings";
 
@@ -14,6 +16,7 @@ interface ResultViewProps {
   command: CommandDefinition;
   result: ExecutionResult;
   input?: string;
+  inputSourceLabel?: string;
   statusLabel?: "Full Result" | "Sample" | "Source" | string;
   chainSteps?: PipelineStep[];
   onUseAsInput?: (text: string) => void | boolean | Promise<void | boolean>;
@@ -199,6 +202,7 @@ export function ResultView({
   command,
   result,
   input,
+  inputSourceLabel,
   statusLabel = "Full Result",
   chainSteps,
   onUseAsInput,
@@ -237,9 +241,28 @@ export function ResultView({
     } else {
       sections.push(`${fence}${activeLanguage}\n${display || "(empty)"}\n${fence}`);
     }
+    if (result.report) {
+      const reportFence = getSafeFence(result.report);
+      sections.push(`**Changes before applying:**\n${reportFence}text\n${result.report}\n${reportFence}`);
+    }
+    if (command.id === "textPowerTools.convertColor") {
+      sections.push(buildColorPreviewMarkdown(display));
+    }
 
     return sections.filter(Boolean).join("\n\n");
-  }, [command.title, result.warning, result.message, showDiff, diffResult, diffFence, fence, activeLanguage, display]);
+  }, [
+    command.id,
+    command.title,
+    result.warning,
+    result.message,
+    result.report,
+    showDiff,
+    diffResult,
+    diffFence,
+    fence,
+    activeLanguage,
+    display,
+  ]);
 
   function openSaveChainForm() {
     if (!chainSteps || chainSteps.length < 2) {
@@ -257,6 +280,9 @@ export function ResultView({
           <Detail.Metadata.Label title="Command ID" text={command.id} />
           <Detail.Metadata.Label title="Syntax" text={showDiff && diffResult ? "diff" : activeLanguage} />
           <Detail.Metadata.Separator />
+          {inputSourceLabel && input !== undefined ? (
+            <Detail.Metadata.Label title="Input Source" text={inputSourceLabel} />
+          ) : null}
           {input !== undefined ? <Detail.Metadata.Label title="Input" text={formatStats(input)} /> : null}
           <Detail.Metadata.Label title="Output" text={formatStats(display)} />
           {showDiff && diffResult && diffResult.changed ? (
@@ -311,10 +337,7 @@ export function ResultView({
             <Action
               title={showDiff ? "Hide Diff" : "Toggle Diff"}
               icon={Icon.Switch}
-              shortcut={{
-                macOS: { modifiers: ["cmd"], key: "d" },
-                Windows: { modifiers: ["ctrl"], key: "d" },
-              }}
+              shortcut={toggleDiffShortcut}
               onAction={() => setShowDiff((prev) => !prev)}
             />
           ) : null}
@@ -338,10 +361,7 @@ export function ResultView({
             <Action
               title="Use Result as Input"
               icon={Icon.ArrowClockwise}
-              shortcut={{
-                macOS: { modifiers: ["cmd", "shift"], key: "u" },
-                Windows: { modifiers: ["ctrl", "shift"], key: "u" },
-              }}
+              shortcut={useAsInputShortcut}
               onAction={async () => {
                 try {
                   const ok = await onUseAsInput(display);
@@ -352,6 +372,13 @@ export function ResultView({
                   await showFailureToast(err, { title: "Failed to load result as input" });
                 }
               }}
+            />
+          ) : null}
+          {command.id === "textPowerTools.inspectText" && input !== undefined ? (
+            <Action
+              title="Inspect Suspicious Positions"
+              icon={Icon.MagnifyingGlass}
+              onAction={() => push(<SuspiciousPositionsView command={command} input={input} chainSteps={chainSteps} />)}
             />
           ) : null}
           {result.clipboardText !== undefined && !result.copyOnly ? (
@@ -371,14 +398,7 @@ export function ResultView({
               }}
             />
           ) : null}
-          <ActionPanel.Submenu
-            title="Syntax Highlight"
-            icon={Icon.Code}
-            shortcut={{
-              macOS: { modifiers: ["cmd"], key: "l" },
-              Windows: { modifiers: ["ctrl"], key: "l" },
-            }}
-          >
+          <ActionPanel.Submenu title="Syntax Highlight" icon={Icon.Code} shortcut={syntaxHighlightShortcut}>
             {LANGUAGES.map((lang) => (
               <Action
                 key={lang}

@@ -266,6 +266,21 @@ function parseAllowedParams(raw?: string): Set<string> {
   return allowSet;
 }
 
+function splitQueryOnly(trimmed: string): { prefix: string; query: string; suffix: string } | null {
+  if (trimmed.startsWith("?")) {
+    const hashIndex = trimmed.indexOf("#", 1);
+    return {
+      prefix: "?",
+      query: hashIndex >= 0 ? trimmed.slice(1, hashIndex) : trimmed.slice(1),
+      suffix: hashIndex >= 0 ? trimmed.slice(hashIndex) : "",
+    };
+  }
+  if (/^[^/?#\s]+=[^&#\s]*(?:&[^?#\s]+=[^&#\s]*)*$/.test(trimmed)) {
+    return { prefix: "", query: trimmed, suffix: "" };
+  }
+  return null;
+}
+
 function keepParamsFromText(input: string, allowedParams?: string): ExecutionResult {
   if (!input.trim()) {
     return { output: input, message: "Empty input" };
@@ -283,6 +298,21 @@ function keepParamsFromText(input: string, allowedParams?: string): ExecutionRes
     const leading = line.match(/^\s*/)?.[0] ?? "";
     const trailing = line.match(/\s*$/)?.[0] ?? "";
     const trimmed = line.trim();
+
+    const queryOnly = splitQueryOnly(trimmed);
+    if (queryOnly) {
+      const sourceParams = new URLSearchParams(queryOnly.query);
+      const filtered = new URLSearchParams();
+      for (const [key, value] of sourceParams.entries()) {
+        if (allowSet.has(key)) {
+          filtered.append(key, value);
+          keptTotal += 1;
+        } else {
+          removedTotal += 1;
+        }
+      }
+      return `${leading}${queryOnly.prefix}${filtered.toString()}${queryOnly.suffix}${trailing}`;
+    }
 
     let url: URL;
     let inferredScheme = false;

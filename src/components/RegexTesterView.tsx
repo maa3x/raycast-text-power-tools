@@ -1,7 +1,8 @@
-import { pasteShortcut, viewShortcut } from "./shortcuts";
+import { pasteShortcut, replaceShortcut, viewShortcut } from "./shortcuts";
 import { Action, ActionPanel, Form, Icon, Keyboard, List, useNavigation } from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { describeResolvedInputSource, ResolvedInputSource } from "../lib/inputSource";
 import { PipelineStep } from "../lib/pipelines";
 import { getSafeFence } from "../lib/text";
 import { applyRegexReplacement, evaluateRegex, evaluateRegexTestCases } from "../lib/transforms/regexTest";
@@ -38,6 +39,9 @@ export function RegexTesterView({ command, initialInput, chainSteps, onUseAsInpu
   const { push, pop } = useNavigation();
   const hasInitialInput = initialInput !== undefined;
   const [inputText, setInputText] = useState<string>(initialInput ?? "");
+  const [resolvedSource, setResolvedSource] = useState<ResolvedInputSource>(hasInitialInput ? "selection" : "empty");
+  const [isCustomInput, setIsCustomInput] = useState(false);
+  const inputSourceLabel = isCustomInput ? "Custom" : describeResolvedInputSource(resolvedSource);
   const [isLoading, setIsLoading] = useState<boolean>(!hasInitialInput);
   const [pattern, setPattern] = useState<string>("");
   const [flags, setFlags] = useState<string>("gm");
@@ -47,11 +51,13 @@ export function RegexTesterView({ command, initialInput, chainSteps, onUseAsInpu
     const seq = ++refreshSeqRef.current;
     setIsLoading(true);
     try {
-      const { input } = await readInputAndClipboard();
+      const { input, resolvedSource: nextSource } = await readInputAndClipboard();
       if (seq !== refreshSeqRef.current) {
         return;
       }
       setInputText(input);
+      setResolvedSource(nextSource);
+      setIsCustomInput(false);
     } finally {
       if (seq === refreshSeqRef.current) {
         setIsLoading(false);
@@ -112,6 +118,7 @@ export function RegexTesterView({ command, initialInput, chainSteps, onUseAsInpu
                       command={{ ...command, title: `${command.title} — Replace` }}
                       result={{ output, message, history }}
                       input={inputText}
+                      inputSourceLabel={inputSourceLabel}
                       onUseAsInput={
                         onUseAsInput
                           ? async (text) => {
@@ -231,6 +238,7 @@ export function RegexTesterView({ command, initialInput, chainSteps, onUseAsInpu
               title="Use This Input"
               onSubmit={(values: { text: string }) => {
                 setInputText(values.text ?? "");
+                setIsCustomInput(true);
                 pop();
               }}
             />
@@ -252,7 +260,7 @@ export function RegexTesterView({ command, initialInput, chainSteps, onUseAsInpu
 
   return (
     <List
-      navigationTitle={command.title}
+      navigationTitle={`${command.title} · ${inputSourceLabel}`}
       isLoading={isLoading}
       isShowingDetail={true}
       filtering={false}
@@ -400,6 +408,8 @@ export function RegexTesterView({ command, initialInput, chainSteps, onUseAsInpu
                           <ResultView
                             command={command}
                             input={inputText}
+                            inputSourceLabel={inputSourceLabel}
+                            statusLabel={evalResult.truncated ? "Truncated Matches" : "Full Result"}
                             result={{
                               output: allMatchesText,
                               history,
@@ -427,10 +437,7 @@ export function RegexTesterView({ command, initialInput, chainSteps, onUseAsInpu
                     <Action
                       title="Test / Apply Replacement"
                       icon={Icon.Replace}
-                      shortcut={{
-                        macOS: { modifiers: ["cmd", "shift"], key: "r" },
-                        Windows: { modifiers: ["ctrl", "shift"], key: "r" },
-                      }}
+                      shortcut={replaceShortcut}
                       onAction={openReplacementForm}
                     />
                     <Action

@@ -1,3 +1,4 @@
+import { CommandBrowserSection } from "./commandSections";
 import { ADVANCED_COMMANDS } from "./registry/advanced";
 import { CASE_COMMANDS } from "./registry/case";
 import { CONVERT_COMMANDS } from "./registry/convert";
@@ -14,7 +15,7 @@ import { PRETTIFY_COMMANDS } from "./registry/prettify";
 import { SANITIZE_COMMANDS } from "./registry/sanitize";
 import { SLOT_COMMANDS } from "./registry/slots";
 import { SORT_COMMANDS } from "./registry/sort";
-import { CommandCategoryId, CommandDefinition } from "./types";
+import { CATEGORY_LABELS, CommandCategoryId, CommandDefinition } from "./types";
 
 export const ALL_COMMANDS: CommandDefinition[] = [
   ...COUNT_COMMANDS,
@@ -34,6 +35,13 @@ export const ALL_COMMANDS: CommandDefinition[] = [
   ...SLOT_COMMANDS,
   ...ADVANCED_COMMANDS,
 ];
+
+export const COMMAND_SECTIONS: CommandBrowserSection[] = (
+  Object.entries(CATEGORY_LABELS) as Array<[CommandCategoryId, string]>
+).flatMap(([category, title]) => {
+  const commands = ALL_COMMANDS.filter((cmd) => cmd.category === category);
+  return commands.length > 0 ? [{ key: category, title, commands }] : [];
+});
 
 export function getCommandsByCategories(categories: CommandCategoryId[]): CommandDefinition[] {
   const allowed = new Set(categories);

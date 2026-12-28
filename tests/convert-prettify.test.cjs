@@ -452,6 +452,16 @@ test("Phase 5: convertNumberBase prefix and groupDigits independent of bit width
   );
 });
 
+test("prettifyMinify keeps autoDetect ephemeral across saved params and manual selection", () => {
+  const autoDetect = prettifyMinifyCommand.parameters.find((p) => p.name === "autoDetect");
+  assert.equal(autoDetect?.persist, false);
+  const { filterPersistableParams } = require("../src/lib/stickyParams.ts");
+  assert.deepEqual(
+    filterPersistableParams(prettifyMinifyCommand, { language: "sql", mode: "prettify", autoDetect: "yes" }),
+    { language: "sql", mode: "prettify" },
+  );
+});
+
 test("Phase 5: adjustNumbers occurrence targeting", () => {
   assert.equal(
     run(adjustNumbersCommand, "v2 build 9", {
@@ -470,12 +480,28 @@ test("Phase 5: adjustNumbers occurrence targeting", () => {
     "v3 build 9",
   );
   assert.equal(
-    run(adjustNumbersCommand, "a=0x0a b=0x0f", {
+    run(adjustNumbersCommand, "v2 build 9\nv3 build 8", {
+      base: "decimal",
+      increment: "1",
+      occurrence: "2",
+    }).output,
+    "v2 build 10\nv3 build 9",
+  );
+  assert.equal(
+    run(adjustNumbersCommand, "v2 build 9\nv3 build 8", {
+      base: "decimal",
+      increment: "1",
+      occurrence: "1",
+    }).output,
+    "v3 build 9\nv4 build 8",
+  );
+  assert.equal(
+    run(adjustNumbersCommand, "a=0x0a b=0x0f\nc=0x01 d=0x0f", {
       base: "hex",
       increment: "1",
       occurrence: "2",
     }).output,
-    "a=0x0a b=0x10",
+    "a=0x0a b=0x10\nc=0x01 d=0x10",
   );
   const oob = run(adjustNumbersCommand, "v2 build 9", {
     base: "decimal",
@@ -541,6 +567,16 @@ test("Phase 5: convertDateTime sourceTimezone, targetTimezone, and Persian calen
   assert.equal(convertDateTimeCommand.parameters.find((p) => p.name === "sourceTimezone").inline, false);
   assert.equal(convertDateTimeCommand.parameters.find((p) => p.name === "targetTimezone").inline, false);
   assert.equal(convertDateTimeCommand.parameters.find((p) => p.name === "calendar").inline, false);
+});
+
+test("Phase 5: convertColor provides visual swatch preview markdown on light and dark backgrounds", () => {
+  const { buildColorPreviewMarkdown } = require("../src/lib/transforms/convert/color.ts");
+  const preview = buildColorPreviewMarkdown("rgba(59, 130, 246, 0.5)");
+  assert.match(preview, /data:image\/svg\+xml;base64,/);
+  assert.match(preview, /On light/i);
+  assert.match(preview, /On dark/i);
+  assert.match(preview, /alpha 0\.5/i);
+  assert.equal(buildColorPreviewMarkdown("not a color"), "");
 });
 
 test("Phase 5: convertColor preserves alpha and reports light/dark contrast preview", () => {

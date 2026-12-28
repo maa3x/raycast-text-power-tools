@@ -139,7 +139,8 @@ export const BROWSER_SPECS: BrowserSpec[] = [
   {
     name: "generate",
     title: "Generate & Insert",
-    subtitle: "Text Power Tools",
+    subtitle:
+      "Generate fake data, UUIDs, passwords, random values, Lorem Ipsum, coordinates, dates, and number or word sequences.",
     description:
       "Generate fake data, UUIDs, passwords, random values, Lorem Ipsum, coordinates, dates, and number or word sequences.",
     icon: "icons/fake-names.png",
@@ -195,6 +196,13 @@ export interface CommandParameterDef {
   historyKey?: string;
   /** Whether this parameter is persisted as a sticky last-used value (defaults to true). */
   persist?: boolean;
+  /** Render text parameters as a multi-line text area. */
+  multiline?: boolean;
+  /**
+   * Direct command invocation without an inline value opens the parameter form instead of running with the default.
+   * Unlike `required`, this does not make the Raycast argument mandatory.
+   */
+  requireExplicitValue?: boolean;
 }
 
 export interface ExecutionResult {
@@ -203,6 +211,8 @@ export interface ExecutionResult {
   copyOnly?: boolean;
   message?: string;
   warning?: string;
+  /** Optional preview/detail report (e.g. Unicode normalization changes before applying). */
+  report?: string;
   sideEffectOnly?: boolean;
   /** In-memory provenance. Only a successful explicit delivery can commit it. */
   history?: {

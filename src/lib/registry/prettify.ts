@@ -83,6 +83,7 @@ export const prettifyMinifyCommand: CommandDefinition = {
       type: "select",
       defaultValue: "no",
       inline: false,
+      persist: false,
       options: [
         { title: "No (use selected language)", value: "no" },
         { title: "Yes (detect from input)", value: "yes" },

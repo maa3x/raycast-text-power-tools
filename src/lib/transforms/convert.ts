@@ -1,5 +1,6 @@
 export { adjustNumbers, type AdjustBase } from "./convert/adjustNumbers";
 export {
+  buildColorPreviewMarkdown,
   convertColor,
   describeColorOnBackgrounds,
   type ColorBackgroundContrast,

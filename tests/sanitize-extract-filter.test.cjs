@@ -468,17 +468,24 @@ describe("Phase 5: sanitize, extract, filter, and historyFilter upgrades", () =>
 
   it("cleanWhitespace supports maxBlankLines on surplus modes", () => {
     // 5 consecutive empty lines between a and b => 6 newlines
-    assert.equal(cleanWhitespace("a\n\n\n\n\n\nb", "removeEmptySurplus", 2), "a\n\nb");
-    assert.equal(cleanWhitespace("a\n\n\n\n\n\nb", "removeEmptySurplus", 3), "a\n\n\nb");
-    assert.equal(cleanWhitespace("a\n\n\n\n\n\nb", "removeEmptySurplus", 1), "a\nb");
+    // maxBlankLines is the maximum number of consecutive blank lines kept.
+    assert.equal(cleanWhitespace("a\n\n\n\n\n\nb", "removeEmptySurplus", 2), "a\n\n\nb");
+    assert.equal(cleanWhitespace("a\n\n\n\n\n\nb", "removeEmptySurplus", 3), "a\n\n\n\nb");
+    assert.equal(cleanWhitespace("a\n\n\n\n\n\nb", "removeEmptySurplus", 1), "a\n\nb");
     assert.equal(cleanWhitespace("a\n\n\n\n\n\nb", "removeEmptySurplus", 0), "a\nb");
-    assert.equal(cleanWhitespace("a\n   \n\t\n   \n\nb", "removeBlankSurplus", 2), "a\n   \nb");
+    assert.equal(cleanWhitespace("a\n\n\n\n\n\nb", "removeEmptySurplus"), "a\n\nb");
+    assert.equal(cleanWhitespace("a\n   \n\t\n   \n\nb", "removeBlankSurplus", 2), "a\n   \n\t\nb");
     assert.throws(() => cleanWhitespace("a\nb", "removeEmptySurplus", -1), /non-negative integer/i);
 
     const maxParam = cleanWhitespaceCommand.parameters.find((p) => p.name === "maxBlankLines");
     assert.equal(maxParam.inline, false);
+    assert.match(maxParam.label, /blank/i);
     assert.equal(
       run(cleanWhitespaceCommand, "a\n\n\n\n\n\nb", { mode: "removeEmptySurplus", maxBlankLines: "2" }).output,
+      "a\n\n\nb",
+    );
+    assert.equal(
+      run(cleanWhitespaceCommand, "a\n\n\n\n\n\nb", { mode: "removeEmptySurplus", maxBlankLines: "1" }).output,
       "a\n\nb",
     );
   });
@@ -499,18 +506,28 @@ describe("Phase 5: sanitize, extract, filter, and historyFilter upgrades", () =>
     assert.match(res.message, /newline/i);
   });
 
-  it("unicodeNormalize supports changedOnly report showing only changed code points", () => {
+  it("unicodeNormalize supports changedOnly report showing changes before applying while keeping normalized output", () => {
     const decomposed = "ae\u0301b";
-    assert.equal(unicodeNormalizeLines(decomposed, "nfc", "changedOnly"), "U+0065 U+0301 -> U+00E9");
+    assert.equal(unicodeNormalizeLines(decomposed, "nfc"), "a\u00e9b");
+    assert.equal(formatUnicodeNormalizationChanges(decomposed, "nfc").output, "U+0065 U+0301 -> U+00E9");
     assert.equal(formatUnicodeNormalizationChanges("abc", "nfc").changeCount, 0);
     assert.equal(formatUnicodeNormalizationChanges("abc", "nfc").output, "");
-    assert.equal(unicodeNormalizeLines("ﬁ!", "nfkc", "changedOnly"), "U+FB01 -> U+0066 U+0069");
 
     const reportParam = unicodeNormalizeCommand.parameters.find((p) => p.name === "report");
     assert.equal(reportParam.inline, false);
     const res = run(unicodeNormalizeCommand, "e\u0301", { form: "nfc", report: "changedOnly" });
-    assert.equal(res.output, "U+0065 U+0301 -> U+00E9");
+    assert.equal(res.output, "\u00e9");
+    assert.equal(res.report, "U+0065 U+0301 -> U+00E9");
     assert.equal(res.message, "1 changed character");
+
+    const unchanged = run(unicodeNormalizeCommand, "abc", { form: "nfc", report: "changedOnly" });
+    assert.equal(unchanged.output, "abc");
+    assert.equal(unchanged.report, "No characters changed.");
+    assert.equal(unchanged.message, "0 changed characters");
+
+    const normal = run(unicodeNormalizeCommand, "e\u0301", { form: "nfc" });
+    assert.equal(normal.output, "\u00e9");
+    assert.equal(normal.report, undefined);
   });
 
   it("truncateLines supports word boundary truncation including Persian text", () => {

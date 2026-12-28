@@ -362,6 +362,36 @@ export function describeColorOnBackgrounds(input: string): ColorPreviewDescripti
   };
 }
 
+function escapeXml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function buildSwatchSvg(desc: ColorPreviewDescription, background: string, label: string): string {
+  const svg = [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="64" viewBox="0 0 160 64">`,
+    `<rect width="160" height="64" rx="8" fill="${background}"/>`,
+    `<rect x="12" y="12" width="136" height="40" rx="6" fill="${desc.hex6}" fill-opacity="${desc.alpha}"/>`,
+    `<text x="80" y="57" text-anchor="middle" font-family="Menlo, monospace" font-size="10" fill="${background === "#ffffff" ? "#111827" : "#f9fafb"}">${escapeXml(label)}</text>`,
+    `</svg>`,
+  ].join("");
+  return `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`;
+}
+
+export function buildColorPreviewMarkdown(input: string): string {
+  const desc = describeColorOnBackgrounds(input);
+  if (!desc) {
+    return "";
+  }
+  const lightUri = buildSwatchSvg(desc, "#ffffff", `${desc.onLight.compositedHex} · ${desc.onLight.contrastRatio}:1`);
+  const darkUri = buildSwatchSvg(desc, "#000000", `${desc.onDark.compositedHex} · ${desc.onDark.contrastRatio}:1`);
+  return [
+    `**Color Swatch (${desc.token})** — alpha ${desc.alpha}`,
+    "| On light (#ffffff) | On dark (#000000) |",
+    "| --- | --- |",
+    `| ![Swatch on light](${lightUri}) | ![Swatch on dark](${darkUri}) |`,
+  ].join("\n");
+}
+
 const OPAQUE_ONLY_TARGETS = new Set<ColorTarget>(["hex6", "hex3", "rgb", "hsl"]);
 
 export function convertColor(input: string, target: ColorTarget, settings: TransformSettings): ExecutionResult {

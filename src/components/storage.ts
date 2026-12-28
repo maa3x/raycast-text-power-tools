@@ -35,12 +35,50 @@ const COMMAND_USAGE_KEY = "commandUsage.v1";
 const COMMAND_FAVORITES_KEY = "commandFavorites.v1";
 const PRIVATE_IDS_KEY = "privateCommandIds.v1";
 
+export class CorruptStorageError extends Error {
+  constructor(key: string, cause?: unknown) {
+    super(`Stored data for "${key}" is corrupt and was left untouched.`);
+    this.name = "CorruptStorageError";
+    if (cause !== undefined) {
+      this.cause = cause;
+    }
+  }
+}
+
+function parseStoredJson(key: string, raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch (err) {
+    throw new CorruptStorageError(key, err);
+  }
+}
+
+function requireStoredArray(key: string, value: unknown): unknown[] {
+  if (!Array.isArray(value)) {
+    throw new CorruptStorageError(key);
+  }
+  return value;
+}
+
+function requireStoredObject(key: string, value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new CorruptStorageError(key);
+  }
+  return value as Record<string, unknown>;
+}
+
+async function getStoredArray(key: string): Promise<unknown[] | null> {
+  const raw = await LocalStorage.getItem<string>(key);
+  if (!raw) return null;
+  return requireStoredArray(key, parseStoredJson(key, raw));
+}
+
 export async function getPrivateIds(): Promise<string[]> {
   const raw = await LocalStorage.getItem<string>(PRIVATE_IDS_KEY);
   if (!raw) return [];
-  const ids: unknown = JSON.parse(raw);
+  const ids = parseStoredJson(PRIVATE_IDS_KEY, raw);
   if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) {
-    throw new Error("Cannot read private command preferences");
+    throw new CorruptStorageError(PRIVATE_IDS_KEY);
   }
   return ids;
 }
@@ -94,16 +132,8 @@ function isValidHistoryEntry(value: unknown): value is HistoryEntry {
 }
 
 async function getRawHistoryEntries(key: string): Promise<HistoryEntry[]> {
-  const raw = await LocalStorage.getItem<string>(key);
-  if (!raw) {
-    return [];
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter(isValidHistoryEntry) : [];
-  } catch {
-    return [];
-  }
+  const parsed = await getStoredArray(key);
+  return parsed ? parsed.filter(isValidHistoryEntry) : [];
 }
 
 export async function getHistory(key: string): Promise<string[]> {
@@ -178,13 +208,17 @@ export async function getTextSlot(slotId: number): Promise<string> {
 
 export async function getSlotMetadataMap(): Promise<SlotMetadataMap> {
   const raw = await LocalStorage.getItem<string>(SLOT_METADATA_KEY);
+  if (!raw) {
+    return {};
+  }
+  requireStoredObject(SLOT_METADATA_KEY, parseStoredJson(SLOT_METADATA_KEY, raw));
   return parseSlotMetadataMap(raw);
 }
 
 export async function setTextSlot(slotId: number, content: string, nowMs = Date.now()): Promise<void> {
-  await LocalStorage.setItem(slotKey(slotId), content);
   const meta = await getSlotMetadataMap();
   const nextMeta = updateSlotMetadata(meta, slotId, { updatedAt: nowMs });
+  await LocalStorage.setItem(slotKey(slotId), content);
   await LocalStorage.setItem(SLOT_METADATA_KEY, JSON.stringify(nextMeta));
 }
 
@@ -200,35 +234,28 @@ export async function getCommandUsage(): Promise<CommandUsageMap> {
   if (!raw) {
     return {};
   }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return {};
+  const parsed = requireStoredObject(COMMAND_USAGE_KEY, parseStoredJson(COMMAND_USAGE_KEY, raw));
+  const result: CommandUsageMap = {};
+  for (const [id, entry] of Object.entries(parsed)) {
+    if (
+      entry &&
+      typeof entry === "object" &&
+      "count" in entry &&
+      "lastUsedAt" in entry &&
+      typeof (entry as { count: unknown }).count === "number" &&
+      typeof (entry as { lastUsedAt: unknown }).lastUsedAt === "number" &&
+      Number.isFinite((entry as { count: number }).count) &&
+      Number.isFinite((entry as { lastUsedAt: number }).lastUsedAt) &&
+      (entry as { count: number }).count > 0 &&
+      (entry as { lastUsedAt: number }).lastUsedAt > 0
+    ) {
+      result[id] = {
+        count: (entry as { count: number }).count,
+        lastUsedAt: (entry as { lastUsedAt: number }).lastUsedAt,
+      };
     }
-    const result: CommandUsageMap = {};
-    for (const [id, entry] of Object.entries(parsed)) {
-      if (
-        entry &&
-        typeof entry === "object" &&
-        "count" in entry &&
-        "lastUsedAt" in entry &&
-        typeof (entry as { count: unknown }).count === "number" &&
-        typeof (entry as { lastUsedAt: unknown }).lastUsedAt === "number" &&
-        Number.isFinite((entry as { count: number }).count) &&
-        Number.isFinite((entry as { lastUsedAt: number }).lastUsedAt) &&
-        (entry as { count: number }).count > 0 &&
-        (entry as { lastUsedAt: number }).lastUsedAt > 0
-      ) {
-        result[id] = {
-          count: (entry as { count: number }).count,
-          lastUsedAt: (entry as { lastUsedAt: number }).lastUsedAt,
-        };
-      }
-    }
-    return result;
-  } catch {
-    return {};
   }
+  return result;
 }
 
 export async function recordCommandUsage(commandId: string, nowMs = Date.now()): Promise<CommandUsageMap> {
@@ -247,27 +274,19 @@ export async function clearCommandUsage(): Promise<void> {
 }
 
 export async function getFavoriteCommands(): Promise<string[]> {
-  const raw = await LocalStorage.getItem<string>(COMMAND_FAVORITES_KEY);
-  if (!raw) {
+  const parsed = await getStoredArray(COMMAND_FAVORITES_KEY);
+  if (!parsed) {
     return [];
   }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of parsed) {
+    if (typeof item === "string" && item.length > 0 && !seen.has(item)) {
+      seen.add(item);
+      result.push(item);
     }
-    const seen = new Set<string>();
-    const result: string[] = [];
-    for (const item of parsed) {
-      if (typeof item === "string" && item.length > 0 && !seen.has(item)) {
-        seen.add(item);
-        result.push(item);
-      }
-    }
-    return result;
-  } catch {
-    return [];
   }
+  return result;
 }
 
 export async function toggleFavoriteCommand(commandId: string): Promise<string[]> {
@@ -329,15 +348,8 @@ export async function getSavedPipelines(): Promise<PipelineDefinition[]> {
   if (!raw) {
     return [];
   }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
-    return parsed.filter(isValidPipelineDefinition).map((p) => ({ ...p, steps: p.steps.map(savedStep) }));
-  } catch {
-    return [];
-  }
+  const parsed = requireStoredArray(PIPELINES_KEY, parseStoredJson(PIPELINES_KEY, raw));
+  return parsed.filter(isValidPipelineDefinition).map((p) => ({ ...p, steps: p.steps.map(savedStep) }));
 }
 
 export async function savePipeline(pipeline: PipelineDefinition): Promise<PipelineDefinition[]> {
@@ -358,6 +370,10 @@ export async function deletePipeline(id: string): Promise<PipelineDefinition[]> 
 
 export async function getAllSavedCommandParams(): Promise<SavedCommandParamsMap> {
   const raw = await LocalStorage.getItem<string>(LAST_PARAMS_KEY);
+  if (!raw) {
+    return {};
+  }
+  requireStoredObject(LAST_PARAMS_KEY, parseStoredJson(LAST_PARAMS_KEY, raw));
   const parsed = parseSavedCommandParamsMap(raw);
   for (const [commandId, params] of Object.entries(parsed)) {
     parsed[commandId] = savedStep({ commandId, params }).params;
@@ -397,6 +413,10 @@ export async function resetCommandParams(commandId: string): Promise<SavedComman
 
 export async function getOutputHistory(): Promise<OutputHistoryEntry[]> {
   const raw = await LocalStorage.getItem<string>(OUTPUT_HISTORY_KEY);
+  if (!raw) {
+    return [];
+  }
+  requireStoredArray(OUTPUT_HISTORY_KEY, parseStoredJson(OUTPUT_HISTORY_KEY, raw));
   return parseOutputHistory(raw);
 }
 
@@ -425,6 +445,10 @@ export async function clearOutputHistory(): Promise<void> {
 
 export async function getToolPresets(commandId?: string): Promise<ToolPreset[]> {
   const raw = await LocalStorage.getItem<string>(TOOL_PRESETS_KEY);
+  if (!raw) {
+    return [];
+  }
+  requireStoredArray(TOOL_PRESETS_KEY, parseStoredJson(TOOL_PRESETS_KEY, raw));
   const all = parseToolPresets(raw);
   return commandId ? getPresetsForCommand(all, commandId) : all;
 }
@@ -489,19 +513,15 @@ export async function getLastOperation(): Promise<LastOperation | null> {
   if (!raw) {
     return null;
   }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!isValidLastOperation(parsed)) {
-      return null;
-    }
-    return {
-      commandId: parsed.commandId,
-      params: savedStep({ commandId: parsed.commandId, params: parsed.params }).params,
-      timestamp: parsed.timestamp,
-    };
-  } catch {
-    return null;
+  const parsed = parseStoredJson(LAST_OPERATION_KEY, raw);
+  if (!isValidLastOperation(parsed)) {
+    throw new CorruptStorageError(LAST_OPERATION_KEY);
   }
+  return {
+    commandId: parsed.commandId,
+    params: savedStep({ commandId: parsed.commandId, params: parsed.params }).params,
+    timestamp: parsed.timestamp,
+  };
 }
 
 export async function saveLastOperation(
@@ -509,6 +529,8 @@ export async function saveLastOperation(
   params: Record<string, string>,
   nowMs = Date.now(),
 ): Promise<LastOperation> {
+  // Refuse to replace a corrupt record; explicit clears remain available.
+  await getLastOperation();
   const filtered = savedStep({
     commandId: command.id,
     params: filterPersistableParams(command, params),
