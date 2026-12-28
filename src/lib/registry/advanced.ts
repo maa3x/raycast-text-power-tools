@@ -132,7 +132,8 @@ export const multiFindReplaceCommand: CommandDefinition = {
     },
   ],
   execute: (ctx) => {
-    const separator = ctx.params.ruleSeparator === undefined || ctx.params.ruleSeparator === "" ? "=>" : ctx.params.ruleSeparator;
+    const separator =
+      ctx.params.ruleSeparator === undefined || ctx.params.ruleSeparator === "" ? "=>" : ctx.params.ruleSeparator;
     const mode = (ctx.params.mode || "literal") as MultiFindReplaceMode;
     return multiFindReplace(ctx.input, ctx.params.rules ?? "", separator, mode);
   },

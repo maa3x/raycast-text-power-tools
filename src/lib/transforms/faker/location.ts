@@ -86,7 +86,10 @@ export function generateFakeLocation(field: FakeLocationField, count: number): s
   }
   const n = normalizeCount(count);
   if (field === "recordCsv" || field === "recordJson") {
-    const records = Array.from({ length: n }, () => COHERENT_CITIES[Math.floor(Math.random() * COHERENT_CITIES.length)]);
+    const records = Array.from(
+      { length: n },
+      () => COHERENT_CITIES[Math.floor(Math.random() * COHERENT_CITIES.length)],
+    );
     if (field === "recordJson") {
       return JSON.stringify(records, null, 2);
     }

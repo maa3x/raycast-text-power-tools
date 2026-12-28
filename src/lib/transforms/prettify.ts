@@ -1118,7 +1118,10 @@ export function detectCodeLanguage(input: string): PrettifyLanguage | null {
   if (/^<!DOCTYPE\s+html\b/i.test(trimmed) || HTML_TAG_REGEX.test(trimmed)) {
     return "html";
   }
-  if (/^<!DOCTYPE\b/i.test(trimmed) || /^<[a-zA-Z][\w:-]*(?:\s[^>]*)?(?:\/>|>[\s\S]*<\/[a-zA-Z][\w:-]*\s*>)/.test(trimmed)) {
+  if (
+    /^<!DOCTYPE\b/i.test(trimmed) ||
+    /^<[a-zA-Z][\w:-]*(?:\s[^>]*)?(?:\/>|>[\s\S]*<\/[a-zA-Z][\w:-]*\s*>)/.test(trimmed)
+  ) {
     return "xml";
   }
 
@@ -1183,10 +1186,7 @@ export function prettifyMinify(
         if (mode === "minify") {
           return minifyJs(input);
         }
-        return beautify.js(
-          input,
-          useTabs ? { indent_with_tabs: true } : { indent_size: indentSize, indent_char: " " },
-        );
+        return beautify.js(input, useTabs ? { indent_with_tabs: true } : { indent_size: indentSize, indent_char: " " });
       case "html":
         if (mode === "minify") {
           return minifyHtml(input);

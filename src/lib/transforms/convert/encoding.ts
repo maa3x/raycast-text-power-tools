@@ -57,7 +57,7 @@ function decodeTextStrict(buffer: Buffer, encoding: "utf-8" | "utf-16le" | "utf-
 
 function ensureLatin1String(input: string): void {
   let position = 1;
-  for (let i = 0; i < input.length; ) {
+  for (let i = 0; i < input.length;) {
     const codePoint = input.codePointAt(i)!;
     const ch = String.fromCodePoint(codePoint);
     if (codePoint > 0xff) {

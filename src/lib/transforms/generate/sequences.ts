@@ -185,11 +185,7 @@ function resolveStartIndex(items: readonly string[], startAt: string | undefined
   );
 }
 
-export function repeatSequence(
-  items: readonly string[],
-  count: number,
-  options: RepeatSequenceOptions = {},
-): string {
+export function repeatSequence(items: readonly string[], count: number, options: RepeatSequenceOptions = {}): string {
   if (items.length === 0) {
     throw new Error("Sequence cannot be empty.");
   }

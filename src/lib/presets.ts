@@ -143,9 +143,7 @@ export function renameToolPreset(
   const normalizedName = normalizeName(newName);
   const conflict = existing.some(
     (preset) =>
-      preset.id !== presetId &&
-      preset.commandId === target.commandId &&
-      namesMatch(preset.name, normalizedName),
+      preset.id !== presetId && preset.commandId === target.commandId && namesMatch(preset.name, normalizedName),
   );
   if (conflict) {
     throw new Error(`A preset named "${normalizedName}" already exists for this command.`);

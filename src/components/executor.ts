@@ -75,16 +75,14 @@ export async function executeCommandDefinition(
   switch (definition.kind) {
     case "clearHistory": {
       const rawScope = params.scope;
-      const scope: HistoryClearScope =
-        rawScope === "filter" || rawScope === "extract" ? rawScope : "both";
+      const scope: HistoryClearScope = rawScope === "filter" || rawScope === "extract" ? rawScope : "both";
       const rawDays = params.olderThanDays?.trim();
       const olderThanDays = rawDays ? Number(rawDays) : 0;
       if (!Number.isFinite(olderThanDays) || olderThanDays < 0) {
         throw new Error("Older Than Days must be a non-negative number.");
       }
       await clearHistory(definition.historyKeys, { scope, olderThanDays });
-      const scopeLabel =
-        scope === "filter" ? "filter" : scope === "extract" ? "extract" : "filter & extract";
+      const scopeLabel = scope === "filter" ? "filter" : scope === "extract" ? "extract" : "filter & extract";
       const ageLabel = olderThanDays > 0 ? ` older than ${olderThanDays} day${olderThanDays === 1 ? "" : "s"}` : "";
       res = {
         output: "",
@@ -173,10 +171,7 @@ export async function executeCommandDefinition(
     // Non-fatal: usage tracking should never break command execution
   }
 
-  if (
-    (definition.kind === "transform" || definition.kind === "generate") &&
-    options.recordLastOperation !== false
-  ) {
+  if ((definition.kind === "transform" || definition.kind === "generate") && options.recordLastOperation !== false) {
     try {
       await saveLastOperation(definition, persistable);
     } catch {

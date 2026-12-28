@@ -29,7 +29,20 @@ export const jsonTransformCommand: CommandDefinition = {
   kind: "transform",
   lineBased: false,
   customView: "optionList",
-  keywords: ["json", "path", "jsonpath", "extract", "flatten", "unflatten", "csv", "typescript", "interface", "schema", "convert", "table"],
+  keywords: [
+    "json",
+    "path",
+    "jsonpath",
+    "extract",
+    "flatten",
+    "unflatten",
+    "csv",
+    "typescript",
+    "interface",
+    "schema",
+    "convert",
+    "table",
+  ],
   parameters: [
     {
       name: "mode",

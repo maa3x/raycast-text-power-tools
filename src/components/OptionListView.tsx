@@ -288,13 +288,21 @@ export function OptionListView({
       }
     }
     setSavedExtraParams(extras);
-    if (secondary && preset.params[secondary.name] && secondary.options?.some((o) => o.value === preset.params[secondary.name])) {
+    if (
+      secondary &&
+      preset.params[secondary.name] &&
+      secondary.options?.some((o) => o.value === preset.params[secondary.name])
+    ) {
       setSecondaryVal(preset.params[secondary.name]);
     }
     if (countParam && preset.params[countParam.name] && /^\d+$/.test(preset.params[countParam.name].trim())) {
       setCountVal(preset.params[countParam.name].trim());
     }
-    if (primary && preset.params[primary.name] && primary.options?.some((o) => o.value === preset.params[primary.name])) {
+    if (
+      primary &&
+      preset.params[primary.name] &&
+      primary.options?.some((o) => o.value === preset.params[primary.name])
+    ) {
       userChangedSelectionRef.current = true;
       restoredSelectionRef.current = true;
       setSelectedItemId(preset.params[primary.name]);
@@ -412,15 +420,40 @@ export function OptionListView({
     }
   };
 
-  async function inspectLocations(){
-    const {suspiciousLocations}=await import("../lib/transforms/inspectText");
-    const hits=suspiciousLocations(inputText);
-    push(<List navigationTitle="Suspicious Characters">
-      {!hits.length?<List.EmptyView title="No Suspicious Characters"/>:null}
-      {hits.map(hit=><List.Item key={hit.location} title={hit.label} subtitle={hit.location} actions={<ActionPanel>
-        <Action title="Copy Line and Column" icon={Icon.Clipboard} shortcut={Keyboard.Shortcut.Common.Copy} onAction={()=>deliverResult(command,{output:hit.location,history:{input:inputText,stepIds:chainSteps?.map(s=>s.commandId)}},"copy").catch(error=>showFailureToast(error,{title:"Cannot copy position"}))}/>
-      </ActionPanel>}/>)}
-    </List>);
+  async function inspectLocations() {
+    const { suspiciousLocations } = await import("../lib/transforms/inspectText");
+    const hits = suspiciousLocations(inputText);
+    push(
+      <List navigationTitle="Suspicious Characters">
+        {!hits.length ? <List.EmptyView title="No Suspicious Characters" /> : null}
+        {hits.map((hit) => (
+          <List.Item
+            key={hit.location}
+            title={hit.label}
+            subtitle={hit.location}
+            actions={
+              <ActionPanel>
+                <Action
+                  title="Copy Line and Column"
+                  icon={Icon.Clipboard}
+                  shortcut={Keyboard.Shortcut.Common.Copy}
+                  onAction={() =>
+                    deliverResult(
+                      command,
+                      {
+                        output: hit.location,
+                        history: { input: inputText, stepIds: chainSteps?.map((s) => s.commandId) },
+                      },
+                      "copy",
+                    ).catch((error) => showFailureToast(error, { title: "Cannot copy position" }))
+                  }
+                />
+              </ActionPanel>
+            }
+          />
+        ))}
+      </List>,
+    );
   }
 
   async function runOption(optValue: string, mode: "detail" | "paste" | "copy" | "useAsInput") {

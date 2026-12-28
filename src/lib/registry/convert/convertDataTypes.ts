@@ -1,8 +1,4 @@
-import {
-  DataTypeErrorMode,
-  DataTypeInputFormat,
-  convertDataTypes,
-} from "../../transforms/dataTypes";
+import { DataTypeErrorMode, DataTypeInputFormat, convertDataTypes } from "../../transforms/dataTypes";
 import { CommandDefinition } from "../../types";
 
 function parseInputFormat(raw: string | undefined): DataTypeInputFormat {

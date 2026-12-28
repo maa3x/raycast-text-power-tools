@@ -2,12 +2,7 @@ import { decode as decodeHtmlEntities } from "html-entities";
 import { ExecutionResult } from "../types";
 
 export type MarkdownToolMode =
-  | "mdToHtml"
-  | "htmlToMd"
-  | "stripMarkdown"
-  | "extractLinks"
-  | "extractCodeBlocks"
-  | "generateToc";
+  "mdToHtml" | "htmlToMd" | "stripMarkdown" | "extractLinks" | "extractCodeBlocks" | "generateToc";
 
 export interface MarkdownToolOptions {
   maxDepth?: number;

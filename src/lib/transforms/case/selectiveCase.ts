@@ -132,10 +132,18 @@ function convertTokenToCase(token: string, toCase: SelectiveCaseType): string {
   }
 }
 
-export function convertCaseToCase(input: string, fromCase: SelectiveCaseType, toCase: SelectiveCaseType, occurrences?:string, onMatch?:(word:string,line:number)=>void): string {
-  const selected=occurrences?.trim() ? new Set(occurrences.split(",").map(n=>Number(n.trim()))) : undefined;
-  if(selected && [...selected].some(n=>!Number.isSafeInteger(n)||n<1)) throw new Error("Specify positive occurrence numbers separated by commas.");
-  let index=0, lineNumber=0;
+export function convertCaseToCase(
+  input: string,
+  fromCase: SelectiveCaseType,
+  toCase: SelectiveCaseType,
+  occurrences?: string,
+  onMatch?: (word: string, line: number) => void,
+): string {
+  const selected = occurrences?.trim() ? new Set(occurrences.split(",").map((n) => Number(n.trim()))) : undefined;
+  if (selected && [...selected].some((n) => !Number.isSafeInteger(n) || n < 1))
+    throw new Error("Specify positive occurrence numbers separated by commas.");
+  let index = 0,
+    lineNumber = 0;
   if (fromCase === toCase || !input) {
     return input;
   }
@@ -146,16 +154,16 @@ export function convertCaseToCase(input: string, fromCase: SelectiveCaseType, to
       if (matcher.validate && !matcher.validate(token)) {
         return token;
       }
-      onMatch?.(token,lineNumber);
+      onMatch?.(token, lineNumber);
       index++;
-      if(selected && !selected.has(index))return token;
+      if (selected && !selected.has(index)) return token;
       return convertTokenToCase(token, toCase);
     });
   };
 
   return joinLines(
-    splitLinesPreserveEmpty(input).map((line,i) => {
-      lineNumber=i+1;
+    splitLinesPreserveEmpty(input).map((line, i) => {
+      lineNumber = i + 1;
       if (!line) {
         return line;
       }

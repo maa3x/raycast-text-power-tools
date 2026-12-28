@@ -79,7 +79,9 @@ export function convertLinesToList(
       output: chunks.join("\n\n"),
       message: `Formatted ${items.length} item${items.length === 1 ? "" : "s"} in ${chunks.length} groups`,
       warning:
-        totalInvalid > 0 ? `${totalInvalid} non-numeric item${totalInvalid === 1 ? "" : "s"} quoted/kept as-is` : undefined,
+        totalInvalid > 0
+          ? `${totalInvalid} non-numeric item${totalInvalid === 1 ? "" : "s"} quoted/kept as-is`
+          : undefined,
     };
   }
 

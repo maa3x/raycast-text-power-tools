@@ -506,7 +506,10 @@ export function CommandBrowser({
     ]);
     const nonEmptySlots = slotContents.filter((s) => s.content.length > 0);
     push(
-      <List navigationTitle="Choose Second Input to Compare" searchBarPlaceholder="Pick a text slot or enter manually...">
+      <List
+        navigationTitle="Choose Second Input to Compare"
+        searchBarPlaceholder="Pick a text slot or enter manually..."
+      >
         <List.Item
           title="Enter Second Input in Form"
           subtitle="No active selection — type or paste the second text"
@@ -558,7 +561,11 @@ export function CommandBrowser({
                           }),
                         );
                       } else {
-                        void runWithParams(cmd, { ...params, secondInput: slot.content }, mode === "optionList" ? "detail" : mode);
+                        void runWithParams(
+                          cmd,
+                          { ...params, secondInput: slot.content },
+                          mode === "optionList" ? "detail" : mode,
+                        );
                       }
                     }}
                   />

@@ -176,21 +176,19 @@ export function RegexTesterView({ command, initialInput, chainSteps, onUseAsInpu
                 const results = evaluateRegexTestCases(pattern, flags, parsedCases);
                 const passedCount = results.filter((r) => r.passed).length;
                 push(
-                  <List
-                    navigationTitle={`Test Cases (${passedCount}/${results.length} passed)`}
-                    isShowingDetail={true}
-                  >
+                  <List navigationTitle={`Test Cases (${passedCount}/${results.length} passed)`} isShowingDetail={true}>
                     {results.map((r, idx) => {
-                      const expectedLabel = r.expectedCount !== undefined ? `expected ${r.expectedCount}` : "no expectation";
+                      const expectedLabel =
+                        r.expectedCount !== undefined ? `expected ${r.expectedCount}` : "no expectation";
                       const summary = `actual ${r.actualCount} (${expectedLabel})`;
-                      const matchLines = r.matches.map((m) => `- #${m.index}: \`${m.match.replace(/\r?\n/g, "↵") || "(empty)"}\``);
+                      const matchLines = r.matches.map(
+                        (m) => `- #${m.index}: \`${m.match.replace(/\r?\n/g, "↵") || "(empty)"}\``,
+                      );
                       const md = [
                         `### Case #${idx + 1}: ${r.passed ? "PASS" : "FAIL"}`,
                         `**Pattern:** \`/${pattern}/${flags}\``,
                         `**Input:** \`${r.input.replace(/\r?\n/g, "↵")}\``,
-                        r.error
-                          ? `> **Error:** ${r.error}`
-                          : `**Matches:** ${r.actualCount} (${expectedLabel})`,
+                        r.error ? `> **Error:** ${r.error}` : `**Matches:** ${r.actualCount} (${expectedLabel})`,
                         matchLines.length > 0 ? matchLines.join("\n") : "",
                       ]
                         .filter(Boolean)
@@ -319,11 +317,7 @@ export function RegexTesterView({ command, initialInput, chainSteps, onUseAsInpu
           }
           actions={
             <ActionPanel>
-              <Action
-                title="Run Multi-Sample Test Cases"
-                icon={Icon.CheckList}
-                onAction={openMultiSampleTestCases}
-              />
+              <Action title="Run Multi-Sample Test Cases" icon={Icon.CheckList} onAction={openMultiSampleTestCases} />
               <Action
                 title="Edit Input Text"
                 icon={Icon.Pencil}
@@ -351,11 +345,7 @@ export function RegexTesterView({ command, initialInput, chainSteps, onUseAsInpu
           }
           actions={
             <ActionPanel>
-              <Action
-                title="Run Multi-Sample Test Cases"
-                icon={Icon.CheckList}
-                onAction={openMultiSampleTestCases}
-              />
+              <Action title="Run Multi-Sample Test Cases" icon={Icon.CheckList} onAction={openMultiSampleTestCases} />
               <Action
                 title="Edit Input Text"
                 icon={Icon.Pencil}

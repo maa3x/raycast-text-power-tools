@@ -108,8 +108,7 @@ function zonedWallTimeToUtc(
   return new Date(candidate);
 }
 
-const BARE_DATETIME_REGEX =
-  /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?$/;
+const BARE_DATETIME_REGEX = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?$/;
 const HAS_EXPLICIT_TZ_REGEX = /(?:Z|GMT|UTC|[+-]\d{2}:?\d{2})$/i;
 
 function parseDateLine(raw: string, sourceTimezone = ""): Date | null {
@@ -138,11 +137,7 @@ function parseDateLine(raw: string, sourceTimezone = ""): Date | null {
       const ms = bareMatch[7] ? Number(bareMatch[7].padEnd(3, "0")) : 0;
       // Validate calendar rollover
       const check = new Date(Date.UTC(year, month - 1, day, hour, minute, second, ms));
-      if (
-        check.getUTCFullYear() !== year ||
-        check.getUTCMonth() !== month - 1 ||
-        check.getUTCDate() !== day
-      ) {
+      if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) {
         return null;
       }
       return zonedWallTimeToUtc(year, month, day, hour, minute, second, ms, sourceTimezone);

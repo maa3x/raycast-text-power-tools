@@ -164,9 +164,7 @@ function formatTable(records: Record<string, unknown>[], columns: string[]): str
   const escapeCell = (val: string) => val.replace(/[\r\n]+/g, " ").replace(/\|/g, "\\|");
   const header = `| ${columns.map(escapeCell).join(" | ")} |`;
   const sep = `| ${columns.map(() => "---").join(" | ")} |`;
-  const rows = records.map(
-    (rec) => `| ${columns.map((col) => escapeCell(formatCellValue(rec[col]))).join(" | ")} |`,
-  );
+  const rows = records.map((rec) => `| ${columns.map((col) => escapeCell(formatCellValue(rec[col]))).join(" | ")} |`);
   return [header, sep, ...rows].join("\n");
 }
 

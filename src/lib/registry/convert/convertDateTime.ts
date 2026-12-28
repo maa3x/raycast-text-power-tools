@@ -19,7 +19,20 @@ export const convertDateTimeCommand: CommandDefinition = {
   category: "Convert",
   kind: "transform",
   customView: "optionList",
-  keywords: ["date", "time", "datetime", "timestamp", "unix", "epoch", "iso", "utc", "local", "timezone", "persian", "jalali"],
+  keywords: [
+    "date",
+    "time",
+    "datetime",
+    "timestamp",
+    "unix",
+    "epoch",
+    "iso",
+    "utc",
+    "local",
+    "timezone",
+    "persian",
+    "jalali",
+  ],
   parameters: [
     {
       name: "target",

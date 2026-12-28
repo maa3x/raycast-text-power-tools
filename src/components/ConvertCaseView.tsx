@@ -221,23 +221,40 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
   };
 
   function chooseOccurrences(toCase: SelectiveCaseType) {
-    const matches:{word:string;line:number}[]=[];
-    convertCaseToCase(inputText,fromCase,toCase,undefined,(word,line)=>matches.push({word,line}));
-    if(!matches.length) return void showToast({style:Toast.Style.Failure,title:"No matching identifiers"});
-    push(<Form navigationTitle="Choose Identifiers" actions={<ActionPanel>
-      <Action.SubmitForm title="Preview Selection" onSubmit={(values:{indices:string[]})=>{
-        if(!values.indices?.length) return void showToast({style:Toast.Style.Failure,title:"Choose at least one match"});
-        pop();
-        void runTarget(toCase,"detail",values.indices.join(","));
-      }} />
-    </ActionPanel>}>
-      <Form.TagPicker id="indices" title="Occurrences" placeholder="Choose by line and occurrence number">
-        {matches.map(({word,line},i)=><Form.TagPicker.Item key={i} value={String(i+1)} title={`#${i+1} · Line ${line} · ${word}`}/>)}
-      </Form.TagPicker>
-    </Form>);
+    const matches: { word: string; line: number }[] = [];
+    convertCaseToCase(inputText, fromCase, toCase, undefined, (word, line) => matches.push({ word, line }));
+    if (!matches.length) return void showToast({ style: Toast.Style.Failure, title: "No matching identifiers" });
+    push(
+      <Form
+        navigationTitle="Choose Identifiers"
+        actions={
+          <ActionPanel>
+            <Action.SubmitForm
+              title="Preview Selection"
+              onSubmit={(values: { indices: string[] }) => {
+                if (!values.indices?.length)
+                  return void showToast({ style: Toast.Style.Failure, title: "Choose at least one match" });
+                pop();
+                void runTarget(toCase, "detail", values.indices.join(","));
+              }}
+            />
+          </ActionPanel>
+        }
+      >
+        <Form.TagPicker id="indices" title="Occurrences" placeholder="Choose by line and occurrence number">
+          {matches.map(({ word, line }, i) => (
+            <Form.TagPicker.Item key={i} value={String(i + 1)} title={`#${i + 1} · Line ${line} · ${word}`} />
+          ))}
+        </Form.TagPicker>
+      </Form>,
+    );
   }
 
-  async function runTarget(toCase: SelectiveCaseType, mode: "detail" | "paste" | "copy" | "useAsInput",occurrences="") {
+  async function runTarget(
+    toCase: SelectiveCaseType,
+    mode: "detail" | "paste" | "copy" | "useAsInput",
+    occurrences = "",
+  ) {
     const execParams = { fromCase, toCase, occurrences };
     try {
       const res = await executeCommandDefinition(command, execParams, inputText, clipboardText, { chainSteps });
@@ -361,7 +378,11 @@ export function ConvertCaseView({ command, initialInput, chainSteps, onUseAsInpu
                       shortcut={viewShortcut}
                       onAction={() => void runTarget(opt.value, "detail")}
                     />
-                    <Action title="Choose Identifiers…" icon={Icon.List} onAction={()=>chooseOccurrences(opt.value)}/>
+                    <Action
+                      title="Choose Identifiers…"
+                      icon={Icon.List}
+                      onAction={() => chooseOccurrences(opt.value)}
+                    />
                     <Action
                       title="Use Result as Input"
                       icon={Icon.ArrowClockwise}

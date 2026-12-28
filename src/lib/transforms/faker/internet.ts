@@ -25,9 +25,7 @@ export function generateFakeInternet(
         case "domain":
           return fakerEN.internet.domainName();
         case "email":
-          return cleanedDomain
-            ? fakerEN.internet.email({ provider: cleanedDomain })
-            : fakerEN.internet.email();
+          return cleanedDomain ? fakerEN.internet.email({ provider: cleanedDomain }) : fakerEN.internet.email();
         case "username":
           return fakerEN.internet.username();
         case "filepath":

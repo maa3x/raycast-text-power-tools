@@ -52,11 +52,7 @@ export function parseSlotMetadataMap(raw: string | undefined): SlotMetadataMap {
   }
 }
 
-export function updateSlotMetadata(
-  existing: SlotMetadataMap,
-  slotId: number,
-  patch: SlotMetadata,
-): SlotMetadataMap {
+export function updateSlotMetadata(existing: SlotMetadataMap, slotId: number, patch: SlotMetadata): SlotMetadataMap {
   if (!Number.isInteger(slotId) || slotId < 1) {
     throw new Error("Slot ID must be a positive integer.");
   }
@@ -91,10 +87,7 @@ export function updateSlotMetadata(
   return next;
 }
 
-export function searchSlotsByNameOrContent<T extends SearchableSlot>(
-  slots: readonly T[],
-  query: string,
-): T[] {
+export function searchSlotsByNameOrContent<T extends SearchableSlot>(slots: readonly T[], query: string): T[] {
   const normalized = query.trim().toLocaleLowerCase();
   if (!normalized) {
     return [...slots];

@@ -59,7 +59,10 @@ function parseSchema(rawSchema: string): Map<string, DataTypeTarget> {
       throw new Error(`Invalid schema entry "${entry}". Expected "field:type".`);
     }
     const field = entry.slice(0, colonIdx).trim();
-    const typeName = entry.slice(colonIdx + 1).trim().toLowerCase();
+    const typeName = entry
+      .slice(colonIdx + 1)
+      .trim()
+      .toLowerCase();
     if (!field || UNSAFE_KEYS.has(field)) {
       throw new Error(`Invalid schema field name "${field}".`);
     }
@@ -213,7 +216,9 @@ function convertFieldValue(
       }
       if (typeof value === "number") {
         if (!Number.isFinite(value)) {
-          return { error: `Row ${rowNumber}, field "${field}": non-finite number cannot be converted safely to string.` };
+          return {
+            error: `Row ${rowNumber}, field "${field}": non-finite number cannot be converted safely to string.`,
+          };
         }
         if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
           return {
@@ -262,7 +267,9 @@ function convertFieldValue(
         }
         return { converted: num };
       }
-      return { error: `Row ${rowNumber}, field "${field}": value ${JSON.stringify(value)} cannot be converted to number.` };
+      return {
+        error: `Row ${rowNumber}, field "${field}": value ${JSON.stringify(value)} cannot be converted to number.`,
+      };
     }
 
     case "boolean": {
@@ -276,7 +283,9 @@ function convertFieldValue(
         if (value === 0) {
           return { converted: false };
         }
-        return { error: `Row ${rowNumber}, field "${field}": numeric value ${value} cannot be converted to boolean (expected 0 or 1).` };
+        return {
+          error: `Row ${rowNumber}, field "${field}": numeric value ${value} cannot be converted to boolean (expected 0 or 1).`,
+        };
       }
       if (typeof value === "string") {
         const lower = value.trim().toLowerCase();
@@ -291,7 +300,9 @@ function convertFieldValue(
         }
         return { error: `Row ${rowNumber}, field "${field}": "${value}" is not a valid boolean.` };
       }
-      return { error: `Row ${rowNumber}, field "${field}": value ${JSON.stringify(value)} cannot be converted to boolean.` };
+      return {
+        error: `Row ${rowNumber}, field "${field}": value ${JSON.stringify(value)} cannot be converted to boolean.`,
+      };
     }
 
     case "date": {
@@ -306,7 +317,9 @@ function convertFieldValue(
         if (UNIX_MS_RE.test(text)) {
           return { converted: new Date(value).toISOString() };
         }
-        return { error: `Row ${rowNumber}, field "${field}": numeric value ${value} is not a recognized unix timestamp (10 or 13 digits).` };
+        return {
+          error: `Row ${rowNumber}, field "${field}": numeric value ${value} is not a recognized unix timestamp (10 or 13 digits).`,
+        };
       }
       if (typeof value === "string") {
         const trimmed = value.trim();
@@ -339,7 +352,9 @@ function convertFieldValue(
         }
         return { converted: new Date(ts).toISOString() };
       }
-      return { error: `Row ${rowNumber}, field "${field}": value ${JSON.stringify(value)} cannot be converted to date.` };
+      return {
+        error: `Row ${rowNumber}, field "${field}": value ${JSON.stringify(value)} cannot be converted to date.`,
+      };
     }
   }
 }

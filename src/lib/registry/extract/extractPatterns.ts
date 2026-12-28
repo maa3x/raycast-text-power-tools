@@ -2,15 +2,7 @@ import { ExtractPatternType, UuidVersionFilter, extractPatterns } from "../../tr
 import { CommandDefinition } from "../../types";
 
 function parseUuidVersion(raw: string | undefined): UuidVersionFilter {
-  if (
-    raw === "1" ||
-    raw === "3" ||
-    raw === "4" ||
-    raw === "5" ||
-    raw === "6" ||
-    raw === "7" ||
-    raw === "8"
-  ) {
+  if (raw === "1" || raw === "3" || raw === "4" || raw === "5" || raw === "6" || raw === "7" || raw === "8") {
     return raw;
   }
   return "any";

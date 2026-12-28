@@ -50,13 +50,21 @@ export const convertCaseToCaseCommand: CommandDefinition = {
       inline: false,
       options: SELECTIVE_CASE_PARAM_OPTIONS,
     },
-    {name:"occurrences",type:"text",label:"Occurrence Numbers",placeholder:"All or e.g. 1,3",inline:false,persist:false},
+    {
+      name: "occurrences",
+      type: "text",
+      label: "Occurrence Numbers",
+      placeholder: "All or e.g. 1,3",
+      inline: false,
+      persist: false,
+    },
   ],
   execute: (ctx) => ({
     output: convertCaseToCase(
       ctx.input,
       parseSelectiveCase(ctx.params.fromCase, "snakeCase"),
-      parseSelectiveCase(ctx.params.toCase, "camelCase"),ctx.params.occurrences,
+      parseSelectiveCase(ctx.params.toCase, "camelCase"),
+      ctx.params.occurrences,
     ),
   }),
 };

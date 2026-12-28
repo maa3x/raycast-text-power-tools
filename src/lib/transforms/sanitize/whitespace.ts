@@ -43,10 +43,7 @@ export function removeEmptyOrBlankLines(
   input: string,
   options: { type: "empty" | "blank"; onlySurplus: boolean; maxBlankLines?: number },
 ): string {
-  if (
-    options.maxBlankLines !== undefined &&
-    (!Number.isInteger(options.maxBlankLines) || options.maxBlankLines < 0)
-  ) {
+  if (options.maxBlankLines !== undefined && (!Number.isInteger(options.maxBlankLines) || options.maxBlankLines < 0)) {
     throw new Error("Max blank lines must be a non-negative integer.");
   }
 

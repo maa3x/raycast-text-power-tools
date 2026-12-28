@@ -2,12 +2,7 @@ import { formatUnifiedDiff } from "../diff";
 import { ExecutionResult } from "../types";
 
 export type CompareMode =
-  | "unifiedDiff"
-  | "intersection"
-  | "diffFirstOnly"
-  | "diffSecondOnly"
-  | "symmetricDiff"
-  | "union";
+  "unifiedDiff" | "intersection" | "diffFirstOnly" | "diffSecondOnly" | "symmetricDiff" | "union";
 
 export interface CompareTextOptions {
   mode: CompareMode;

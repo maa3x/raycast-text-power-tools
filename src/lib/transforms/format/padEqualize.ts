@@ -129,7 +129,10 @@ function measureWidth(text: string, widthMetric: WidthMetric): number {
   return widthMetric === "display" ? measureDisplayWidth(text) : countGraphemes(text);
 }
 
-function makePadGenerator(fillString: string, widthMetric: WidthMetric): {
+function makePadGenerator(
+  fillString: string,
+  widthMetric: WidthMetric,
+): {
   pad: string;
   byteRatio: number;
   make: (needed: number) => string;

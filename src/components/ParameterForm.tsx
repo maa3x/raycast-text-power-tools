@@ -260,8 +260,13 @@ export function ParameterForm({
                 hasInitialParam && p.options.some((opt) => opt.value === initialParam) ? initialParam : undefined;
               const validSaved =
                 savedParam !== undefined && p.options.some((opt) => opt.value === savedParam) ? savedParam : undefined;
-              const effectiveDefault = validPreset ?? validInitial ?? validSaved ?? p.defaultValue ?? p.options[0]?.value;
-              if (p.persist !== false && currentValuesRef.current[p.name] === undefined && effectiveDefault !== undefined) {
+              const effectiveDefault =
+                validPreset ?? validInitial ?? validSaved ?? p.defaultValue ?? p.options[0]?.value;
+              if (
+                p.persist !== false &&
+                currentValuesRef.current[p.name] === undefined &&
+                effectiveDefault !== undefined
+              ) {
                 currentValuesRef.current[p.name] = effectiveDefault;
               }
               return (

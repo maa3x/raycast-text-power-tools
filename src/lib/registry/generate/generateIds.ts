@@ -27,10 +27,13 @@ export const generateIdsCommand: CommandDefinition = {
       ],
     },
     { name: "count", label: "Count", type: "number", defaultValue: "5", required: false },
-    {name:"prefix",type:"text",label:"ID Prefix",inline:false},
-    {name:"separator",type:"text",label:"Between IDs",placeholder:"New line",inline:false},
+    { name: "prefix", type: "text", label: "ID Prefix", inline: false },
+    { name: "separator", type: "text", label: "Between IDs", placeholder: "New line", inline: false },
   ],
   execute: (ctx) => ({
-    output: generateIds((ctx.params.type as IdType) || "uuidV4", parseCount(ctx.params.count, 5)).split("\n").map(id=>(ctx.params.prefix??"")+id).join(ctx.params.separator||"\n"),
+    output: generateIds((ctx.params.type as IdType) || "uuidV4", parseCount(ctx.params.count, 5))
+      .split("\n")
+      .map((id) => (ctx.params.prefix ?? "") + id)
+      .join(ctx.params.separator || "\n"),
   }),
 };

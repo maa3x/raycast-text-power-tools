@@ -37,7 +37,7 @@ export const generateRandomStringCommand: CommandDefinition = {
       required: false,
       inline: false,
     },
-    {name:"exclude",type:"text",label:"Exclude Characters",placeholder:"0O1l",inline:false},
+    { name: "exclude", type: "text", label: "Exclude Characters", placeholder: "0O1l", inline: false },
   ],
   execute: (ctx) => {
     const minLength = parseIntParam(ctx.params.minLength, 16, "Min length");
@@ -57,9 +57,11 @@ export const generateRandomStringCommand: CommandDefinition = {
       charset === "hex"
         ? getHexCharTable(ctx.settings)
         : (CHAR_TABLES[charset as keyof typeof CHAR_TABLES] ?? CHAR_TABLES.alphanumeric);
-    const excluded=new Set(ctx.params.exclude??"");
-    const allowed=Array.from(table).filter(ch=>!excluded.has(ch)).join("");
-    if(!allowed)throw new Error("Exclusions remove every available character.");
+    const excluded = new Set(ctx.params.exclude ?? "");
+    const allowed = Array.from(table)
+      .filter((ch) => !excluded.has(ch))
+      .join("");
+    if (!allowed) throw new Error("Exclusions remove every available character.");
     return { output: generateRandomCharWords(allowed, minLength, maxLength, parseCount(ctx.params.count, 5)) };
   },
 };

@@ -51,7 +51,7 @@ export function TextSlotsView({ initialInput }: TextSlotsViewProps) {
         const [{ input, clipboard }, entries, loadedMeta] = await Promise.all([
           readInputAndClipboard(),
           Promise.all(SLOT_IDS.map(async (id) => [id, await getTextSlot(id)] as const)),
-          getSlotMetadataMap().catch(() => ({} as SlotMetadataMap)),
+          getSlotMetadataMap().catch(() => ({}) as SlotMetadataMap),
         ]);
         const nextSlots: Record<number, string> = {};
         for (const [id, content] of entries) {
@@ -280,11 +280,7 @@ export function TextSlotsView({ initialInput }: TextSlotsViewProps) {
                         shortcut={Keyboard.Shortcut.Common.Edit}
                         onAction={() => openEditSlot(slotId)}
                       />
-                      <Action
-                        title="Rename Slot"
-                        icon={Icon.Tag}
-                        onAction={() => openRenameSlot(slotId)}
-                      />
+                      <Action title="Rename Slot" icon={Icon.Tag} onAction={() => openRenameSlot(slotId)} />
                     </>
                   ) : (
                     <>
@@ -312,22 +308,14 @@ export function TextSlotsView({ initialInput }: TextSlotsViewProps) {
                         shortcut={Keyboard.Shortcut.Common.Save}
                         onAction={() => void saveToSlot(slotId, inputText || clipText)}
                       />
-                      <Action
-                        title="Append to Slot"
-                        icon={Icon.Plus}
-                        onAction={() => openAppendSlot(slotId)}
-                      />
+                      <Action title="Append to Slot" icon={Icon.Plus} onAction={() => openAppendSlot(slotId)} />
                       <Action
                         title="Edit Slot Content"
                         icon={Icon.Pencil}
                         shortcut={Keyboard.Shortcut.Common.Edit}
                         onAction={() => openEditSlot(slotId)}
                       />
-                      <Action
-                        title="Rename Slot"
-                        icon={Icon.Tag}
-                        onAction={() => openRenameSlot(slotId)}
-                      />
+                      <Action title="Rename Slot" icon={Icon.Tag} onAction={() => openRenameSlot(slotId)} />
                       <Action
                         title="Clear Slot"
                         icon={Icon.Trash}
@@ -451,7 +439,14 @@ export function TextSlotsDirectCommand({ command, inlineArguments }: TextSlotsDi
     return () => {
       cancelled = true;
     };
-  }, [command, hasSlotArg, inlineArguments?.slot, inlineArguments?.content, inlineArguments?.mode, inlineArguments?.separator]);
+  }, [
+    command,
+    hasSlotArg,
+    inlineArguments?.slot,
+    inlineArguments?.content,
+    inlineArguments?.mode,
+    inlineArguments?.separator,
+  ]);
 
   if (state.status === "loading") {
     return <Detail isLoading markdown={`Loading **${command.title}**...`} />;

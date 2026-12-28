@@ -1,9 +1,27 @@
-import { Action, ActionPanel, Alert, Form, Icon, Keyboard, List, Toast, confirmAlert, showToast, useNavigation } from "@raycast/api";
+import {
+  Action,
+  ActionPanel,
+  Alert,
+  Form,
+  Icon,
+  Keyboard,
+  List,
+  Toast,
+  confirmAlert,
+  showToast,
+  useNavigation,
+} from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
 import { useCallback, useEffect, useState } from "react";
 import { ToolPreset } from "../lib/presets";
 import { CommandDefinition } from "../lib/types";
-import { deleteToolPresetById, duplicateToolPresetById, getToolPresets, renameToolPresetById, saveToolPreset } from "./storage";
+import {
+  deleteToolPresetById,
+  duplicateToolPresetById,
+  getToolPresets,
+  renameToolPresetById,
+  saveToolPreset,
+} from "./storage";
 
 function formatPresetSummary(params: Record<string, string>): string {
   const entries = Object.entries(params).filter(([, v]) => v !== "");
@@ -149,11 +167,7 @@ export function ManagePresetsList({ command, onLoadPreset, onPresetsChanged }: M
   }
 
   return (
-    <List
-      navigationTitle={`Presets — ${command.title}`}
-      isLoading={isLoading}
-      searchBarPlaceholder="Search presets..."
-    >
+    <List navigationTitle={`Presets — ${command.title}`} isLoading={isLoading} searchBarPlaceholder="Search presets...">
       {presets.length === 0 ? (
         <List.EmptyView
           title="No Saved Presets"

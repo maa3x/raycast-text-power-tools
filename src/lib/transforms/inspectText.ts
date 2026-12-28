@@ -135,16 +135,29 @@ function utf8HexBytes(ch: string): string {
   return Array.from(buf, (b) => b.toString(16).toUpperCase().padStart(2, "0")).join(" ");
 }
 
-export function suspiciousLocations(input:string) {
-  const hasLatin=/[a-z]/i.test(input);
-  const hits:{location:string;label:string}[]=[];
-  let line=1,column=1;
-  for(const ch of input.replace(/\r\n?/g,"\n")){
-    const cp=ch.codePointAt(0)??0;
-    if(isInvisibleOrBidi(cp)||isControlChar(cp)||isSmartQuote(cp)||isDashChar(cp)||(hasLatin && HOMOGLYPH_CONFUSABLES[cp])){
-      hits.push({location:`${line}:${column}`,label:formatCodePoint(cp)+" "+(NAMED_SPECIAL_CHARS[cp]?.label??"Suspicious character")});
+export function suspiciousLocations(input: string) {
+  const hasLatin = /[a-z]/i.test(input);
+  const hits: { location: string; label: string }[] = [];
+  let line = 1,
+    column = 1;
+  for (const ch of input.replace(/\r\n?/g, "\n")) {
+    const cp = ch.codePointAt(0) ?? 0;
+    if (
+      isInvisibleOrBidi(cp) ||
+      isControlChar(cp) ||
+      isSmartQuote(cp) ||
+      isDashChar(cp) ||
+      (hasLatin && HOMOGLYPH_CONFUSABLES[cp])
+    ) {
+      hits.push({
+        location: `${line}:${column}`,
+        label: formatCodePoint(cp) + " " + (NAMED_SPECIAL_CHARS[cp]?.label ?? "Suspicious character"),
+      });
     }
-    if(ch==="\n"){line++;column=1;}else column++;
+    if (ch === "\n") {
+      line++;
+      column = 1;
+    } else column++;
   }
   return hits;
 }

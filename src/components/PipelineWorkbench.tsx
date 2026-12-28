@@ -306,11 +306,13 @@ function PipelineEditor({ mode, initialPipeline, commandsById, privateIds, onSav
             </ActionPanel>
           }
         >
-          {steps.slice(0, index + 1).map((step, i) =>
-            step.enabled !== false && needsSigningKey(step) ? (
-              <Form.PasswordField key={i} id={String(i)} title={`Step ${i + 1} Signing Key`} />
-            ) : null,
-          )}
+          {steps
+            .slice(0, index + 1)
+            .map((step, i) =>
+              step.enabled !== false && needsSigningKey(step) ? (
+                <Form.PasswordField key={i} id={String(i)} title={`Step ${i + 1} Signing Key`} />
+              ) : null,
+            )}
         </Form>,
       );
       return;
@@ -323,15 +325,7 @@ function PipelineEditor({ mode, initialPipeline, commandsById, privateIds, onSav
           ? { ...step, params: { ...step.params, secret: keys?.[String(i)] ?? "" } }
           : step,
       );
-      const res = runPipeline(
-        runnableSteps,
-        commandsById,
-        input,
-        clipboard,
-        getTransformSettings(),
-        false,
-        index,
-      );
+      const res = runPipeline(runnableSteps, commandsById, input, clipboard, getTransformSettings(), false, index);
       const partialPipeline: PipelineDefinition = {
         ...initialPipeline,
         name: `${initialPipeline.name || "Pipeline"} (Steps 1–${index + 1})`,
@@ -503,11 +497,7 @@ function PipelineEditor({ mode, initialPipeline, commandsById, privateIds, onSav
               accessories={[{ text: isDisabled ? `Step ${index + 1} (Off)` : `Step ${index + 1}` }]}
               actions={
                 <ActionPanel>
-                  <Action
-                    title="Run up to This Step"
-                    icon={Icon.Play}
-                    onAction={() => void runUpToStep(index)}
-                  />
+                  <Action title="Run up to This Step" icon={Icon.Play} onAction={() => void runUpToStep(index)} />
                   <Action
                     title={isDisabled ? "Enable Step" : "Disable Step"}
                     icon={isDisabled ? Icon.CheckCircle : Icon.CircleDisabled}
@@ -591,10 +581,7 @@ export function PipelineWorkbench() {
 
   const loadSavedPipelines = useCallback(async () => {
     try {
-      const [loaded, priv] = await Promise.all([
-        getSavedPipelines(),
-        getPrivateIds().catch(() => [] as string[]),
-      ]);
+      const [loaded, priv] = await Promise.all([getSavedPipelines(), getPrivateIds().catch(() => [] as string[])]);
       setSavedPipelines(loaded);
       setPrivateIds(priv);
     } catch {

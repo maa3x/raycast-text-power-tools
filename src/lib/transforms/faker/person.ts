@@ -34,13 +34,7 @@ export const FAKE_LOCALE_OPTIONS: Array<{ title: string; value: FakeLocale }> = 
 ];
 
 export type FakePersonField =
-  | "fullName"
-  | "firstName"
-  | "middleName"
-  | "lastName"
-  | "title"
-  | "recordCsv"
-  | "recordJson";
+  "fullName" | "firstName" | "middleName" | "lastName" | "title" | "recordCsv" | "recordJson";
 export type FakeGender = "any" | "male" | "female";
 
 export interface FakePersonRecord {

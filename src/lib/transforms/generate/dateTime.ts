@@ -2,14 +2,7 @@ import { normalizeLocale } from "../../text";
 import { TransformSettings } from "../../types";
 
 export type DateTimeFactKind =
-  | "date"
-  | "localDate"
-  | "time"
-  | "localTime"
-  | "timestamp"
-  | "localTimestamp"
-  | "utcTimestamp"
-  | "unixTimestamp";
+  "date" | "localDate" | "time" | "localTime" | "timestamp" | "localTimestamp" | "utcTimestamp" | "unixTimestamp";
 
 export interface InsertFactOptions {
   customFormat?: string;
@@ -108,7 +101,11 @@ function formatCustomDateTime(date: Date, pattern: string, timeZone: string | un
   );
 }
 
-export function insertFact(what: DateTimeFactKind, settings: TransformSettings, options: InsertFactOptions = {}): string {
+export function insertFact(
+  what: DateTimeFactKind,
+  settings: TransformSettings,
+  options: InsertFactOptions = {},
+): string {
   const locale = normalizeLocale(settings.customLocale);
   const now = options.now ?? new Date();
   const timeZone = validateTimeZone(options.timezone);

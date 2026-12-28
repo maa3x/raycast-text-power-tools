@@ -1,7 +1,8 @@
 import { parseCsvRows } from "./csv";
 import { ExecutionResult } from "../types";
 
-export type JsonTransformMode = "flatten" | "unflatten" | "jsonToCsv" | "csvToJson" | "jsonToTypeScript" | "extractPath";
+export type JsonTransformMode =
+  "flatten" | "unflatten" | "jsonToCsv" | "csvToJson" | "jsonToTypeScript" | "extractPath";
 export type MissingBehavior = "skip" | "strict";
 
 export interface JsonTransformOptions {
@@ -587,10 +588,7 @@ function jsonToTypeScript(input: string): ExecutionResult {
   };
 }
 
-type JsonPathSegment =
-  | { kind: "key"; key: string }
-  | { kind: "index"; index: number }
-  | { kind: "wildcard" };
+type JsonPathSegment = { kind: "key"; key: string } | { kind: "index"; index: number } | { kind: "wildcard" };
 
 function parseJsonPath(rawPath: string): JsonPathSegment[] {
   const path = rawPath.trim();
@@ -810,8 +808,7 @@ function extractByPath(input: string, rawPath: string, missingBehavior: MissingB
     return String(val);
   });
 
-  const warning =
-    skipped > 0 ? `Skipped ${skipped} missing value${skipped === 1 ? "" : "s"}.` : undefined;
+  const warning = skipped > 0 ? `Skipped ${skipped} missing value${skipped === 1 ? "" : "s"}.` : undefined;
 
   return {
     output: lines.join("\n"),

@@ -285,9 +285,7 @@ function srgbChannelToLinear(channel: number): number {
 
 function relativeLuminance(rgb: { r: number; g: number; b: number }): number {
   return (
-    0.2126 * srgbChannelToLinear(rgb.r) +
-    0.7152 * srgbChannelToLinear(rgb.g) +
-    0.0722 * srgbChannelToLinear(rgb.b)
+    0.2126 * srgbChannelToLinear(rgb.r) + 0.7152 * srgbChannelToLinear(rgb.g) + 0.0722 * srgbChannelToLinear(rgb.b)
   );
 }
 

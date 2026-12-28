@@ -1,9 +1,4 @@
-import {
-  LogErrorMode,
-  LogInputFormat,
-  LogOutputFormat,
-  parseLogs,
-} from "../../transforms/logParser";
+import { LogErrorMode, LogInputFormat, LogOutputFormat, parseLogs } from "../../transforms/logParser";
 import { CommandDefinition } from "../../types";
 
 function parseLogFormat(raw: string | undefined): LogInputFormat {

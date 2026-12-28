@@ -183,7 +183,10 @@ export function commaizeNumbers(
     const sep = escapeRegExp(effectiveSep);
     const digitChar = "[0-9۰-۹٠-٩]";
     return input.replace(
-      new RegExp(`(?<![\\w.۰-۹٠-٩]|${digitChar}${sep})${digitChar}{1,3}(?:${sep}${digitChar}{3})+(?![\\w۰-۹٠-٩]|${sep}${digitChar})`, "g"),
+      new RegExp(
+        `(?<![\\w.۰-۹٠-٩]|${digitChar}${sep})${digitChar}{1,3}(?:${sep}${digitChar}{3})+(?![\\w۰-۹٠-٩]|${sep}${digitChar})`,
+        "g",
+      ),
       (m) => mapDigits(toLatinDigits(m.split(effectiveSep).join("")), digits),
     );
   }
@@ -202,7 +205,9 @@ export function commaizeNumbers(
 
   const effectiveSep = digits !== "latin" && separator === "," ? NON_LATIN_THOUSANDS_SEP : separator;
   const effectiveDec =
-    digits !== "latin" && (!decimalSeparator || decimalSeparator === ".") ? NON_LATIN_DECIMAL_SEP : decimalSeparator || ".";
+    digits !== "latin" && (!decimalSeparator || decimalSeparator === ".")
+      ? NON_LATIN_DECIMAL_SEP
+      : decimalSeparator || ".";
 
   return input.replace(
     /(?<![\w.,۰-۹٠-٩])(?<!\w-)(-?[0-9۰-۹٠-٩]+)(?:[.\u066B]([0-9۰-۹٠-٩]+))?(?![\w۰-۹٠-٩]|-\d)/g,

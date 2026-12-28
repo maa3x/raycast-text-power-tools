@@ -4,15 +4,7 @@ import { EMAIL_REGEX_SOURCE, IP_REGEX_SOURCE, URL_REGEX_SOURCE, trimTrailingUrlP
 export { EMAIL_REGEX_SOURCE, IP_REGEX_SOURCE, URL_REGEX_SOURCE, trimTrailingUrlPunctuation };
 
 export type ExtractPatternType =
-  | "emails"
-  | "urls"
-  | "ips"
-  | "numbers"
-  | "dates"
-  | "filepaths"
-  | "mentions"
-  | "hashtags"
-  | "uuids";
+  "emails" | "urls" | "ips" | "numbers" | "dates" | "filepaths" | "mentions" | "hashtags" | "uuids";
 
 export type UuidVersionFilter = "any" | "1" | "3" | "4" | "5" | "6" | "7" | "8";
 

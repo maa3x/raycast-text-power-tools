@@ -16,9 +16,7 @@ export type TemplateVariable = (typeof SUPPORTED_TEMPLATE_VARIABLES)[number];
 const SUPPORTED_SET: ReadonlySet<string> = new Set(SUPPORTED_TEMPLATE_VARIABLES);
 const TOKEN_REGEX = /\{\{([^}]*)\}\}/g;
 
-type TemplateToken =
-  | { type: "literal"; text: string }
-  | { type: "var"; name: TemplateVariable };
+type TemplateToken = { type: "literal"; text: string } | { type: "var"; name: TemplateVariable };
 
 export function parseTemplate(template: string): TemplateToken[] {
   if (!template) {

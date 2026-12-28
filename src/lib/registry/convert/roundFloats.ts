@@ -15,7 +15,19 @@ export const roundFloatsCommand: CommandDefinition = {
   title: "Round Floating-Point Numbers",
   category: "Convert",
   kind: "transform",
-  keywords: ["round", "floor", "ceil", "trunc", "fixed", "sigfigs", "significant", "float", "decimal", "precision", "number"],
+  keywords: [
+    "round",
+    "floor",
+    "ceil",
+    "trunc",
+    "fixed",
+    "sigfigs",
+    "significant",
+    "float",
+    "decimal",
+    "precision",
+    "number",
+  ],
   parameters: [
     { name: "decimals", label: "Decimal Places", type: "number", defaultValue: "2", required: false },
     {
