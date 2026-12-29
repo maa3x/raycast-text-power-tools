@@ -16,6 +16,7 @@ export const redactObfuscateCommand: CommandDefinition = {
       defaultValue: "redactAll",
       options: [
         { title: "Redact all (IP, email, URL)", value: "redactAll" },
+        { title: "Redact named fields (JSON/YAML/KV)", value: "redactFields" },
         { title: "Redact emails", value: "redactEmail" },
         { title: "Redact IP addresses (IPv4 & IPv6)", value: "redactIp" },
         { title: "Redact URLs", value: "redactUrl" },
@@ -42,6 +43,15 @@ export const redactObfuscateCommand: CommandDefinition = {
         { title: "Yes (stable labels per run)", value: "yes" },
       ],
     },
+    {
+      name: "redactFieldNames",
+      label: "Field Names to Redact (JSON/YAML/KV)",
+      type: "text",
+      defaultValue: "",
+      placeholder: "email, phone, token, password",
+      required: false,
+      inline: false,
+    },
   ],
   execute: (ctx) => ({
     output: redactObfuscate(
@@ -49,6 +59,7 @@ export const redactObfuscateCommand: CommandDefinition = {
       (ctx.params.mode as RedactObfuscateMode) || "redactAll",
       ctx.params.replacement ?? "[REDACTED]",
       ctx.params.consistent === "yes",
+      ctx.params.redactFieldNames ?? "",
     ),
   }),
 };

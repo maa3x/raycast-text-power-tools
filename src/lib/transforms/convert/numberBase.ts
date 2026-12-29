@@ -76,6 +76,7 @@ function formatBaseBigInt(
   settings: TransformSettings,
   prefixMode: NumberPrefixMode = "none",
   groupDigits: NumberGroupDigits = "none",
+  minWidth = 0,
 ): string | null {
   if (target === "roman") {
     const effective = arithmetic === undefined ? num : BigInt.asIntN(arithmetic, num);
@@ -90,7 +91,7 @@ function formatBaseBigInt(
   }
 
   const raw = formatRadixBigInt(num, target, arithmetic, settings);
-  if (prefixMode === "none" && groupDigits === "none") {
+  if (prefixMode === "none" && groupDigits === "none" && minWidth <= 0) {
     return raw;
   }
 
@@ -105,6 +106,11 @@ function formatBaseBigInt(
     if (body.length < hexWidth) {
       body = body.padStart(hexWidth, "0");
     }
+  }
+
+  // Apply explicit minimum width zero-padding without truncating wider values.
+  if (minWidth > 0 && body.length < minWidth) {
+    body = body.padStart(minWidth, "0");
   }
 
   if (groupDigits === "4" || groupDigits === "8") {
@@ -123,10 +129,14 @@ export function convertNumberBase(
     arithmetic?: NumberArithmetic;
     prefix?: NumberPrefixMode;
     groupDigits?: NumberGroupDigits;
+    minWidth?: number;
     settings: TransformSettings;
   },
 ): ExecutionResult {
-  const { fromBase, toBase, arithmetic, prefix = "none", groupDigits = "none", settings } = options;
+  const { fromBase, toBase, arithmetic, prefix = "none", groupDigits = "none", minWidth = 0, settings } = options;
+  if (!Number.isInteger(minWidth) || minWidth < 0) {
+    throw new Error("Minimum Width must be a non-negative integer.");
+  }
   const lines = splitLinesPreserveEmpty(input);
   const outputLines: string[] = [];
   let hasValid = false;
@@ -155,7 +165,7 @@ export function convertNumberBase(
       continue;
     }
 
-    const formatted = formatBaseBigInt(parsed, toBase, arithmetic, settings, prefix, groupDigits);
+    const formatted = formatBaseBigInt(parsed, toBase, arithmetic, settings, prefix, groupDigits, minWidth);
     if (formatted === null) {
       hasInvalid = true;
       outputLines.push(originalLine);

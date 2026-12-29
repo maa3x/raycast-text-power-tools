@@ -19,6 +19,7 @@ export const sanitizeTextCommand: CommandDefinition = {
         { title: "ANSI escape codes & control chars", value: "ansiAndControl" },
         { title: "ANSI escape codes only", value: "ansi" },
         { title: "Control characters only", value: "control" },
+        { title: "Invisible characters (selective)", value: "invisible" },
         { title: "Strip HTML tags", value: "htmlTags" },
         { title: "Remove non-ASCII characters", value: "nonAscii" },
         { title: "Remove diacritics / accents", value: "diacritics" },
@@ -33,11 +34,61 @@ export const sanitizeTextCommand: CommandDefinition = {
       required: false,
       inline: false,
     },
+    {
+      name: "removeZwsp",
+      label: "Remove Zero-Width Space (U+200B)",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No", value: "no" },
+        { title: "Yes", value: "yes" },
+      ],
+    },
+    {
+      name: "removeBom",
+      label: "Remove BOM (U+FEFF)",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No", value: "no" },
+        { title: "Yes", value: "yes" },
+      ],
+    },
+    {
+      name: "preserveZwnj",
+      label: "Preserve Persian ZWNJ (U+200C)",
+      type: "select",
+      defaultValue: "yes",
+      inline: false,
+      options: [
+        { title: "Yes", value: "yes" },
+        { title: "No (remove)", value: "no" },
+      ],
+    },
+    {
+      name: "preserveEmojiZwj",
+      label: "Preserve Emoji ZWJ (U+200D)",
+      type: "select",
+      defaultValue: "yes",
+      inline: false,
+      options: [
+        { title: "Yes", value: "yes" },
+        { title: "No (remove)", value: "no" },
+      ],
+    },
   ],
   execute: (ctx) => {
     const mode = (ctx.params.mode as SanitizeTextMode) || "ansiAndControl";
     const allowedControl = ctx.params.allowedControl ?? "tab,newline";
-    const output = sanitizeText(ctx.input, mode, allowedControl);
+    const invisibleOptions = {
+      removeZwsp: ctx.params.removeZwsp === "yes",
+      removeBom: ctx.params.removeBom === "yes",
+      preserveZwnj: ctx.params.preserveZwnj !== "no",
+      preserveEmojiZwj: ctx.params.preserveEmojiZwj !== "no",
+    };
+    const output = sanitizeText(ctx.input, mode, allowedControl, invisibleOptions);
     if (mode === "control" || mode === "ansiAndControl") {
       const { labels } = parseAllowedControlChars(allowedControl);
       const allowedSummary = labels.length > 0 ? labels.join(", ") : "none";

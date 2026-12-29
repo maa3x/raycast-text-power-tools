@@ -53,11 +53,21 @@ export const convertDataTypesCommand: CommandDefinition = {
         { title: "Keep original (warn)", value: "keep" },
       ],
     },
+    {
+      name: "customNullValues",
+      label: "Custom Null Values",
+      type: "text",
+      defaultValue: "",
+      placeholder: "e.g. N/A,NULL,- or col:N/A",
+      required: false,
+      inline: false,
+    },
   ],
   execute: (ctx) =>
     convertDataTypes(ctx.input, {
       inputFormat: parseInputFormat(ctx.params.inputFormat),
       schema: ctx.params.schema ?? "",
       onError: parseErrorMode(ctx.params.onError),
+      customNullValues: ctx.params.customNullValues,
     }),
 };

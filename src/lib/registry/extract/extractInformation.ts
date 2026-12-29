@@ -1,4 +1,4 @@
-import { extractInformation } from "../../transforms/extract";
+import { NamedGroupsFormat, extractInformation } from "../../transforms/extract";
 import { CommandDefinition } from "../../types";
 
 export const extractInformationCommand: CommandDefinition = {
@@ -36,9 +36,27 @@ export const extractInformationCommand: CommandDefinition = {
         { title: "Yes (1-based line:col)", value: "yes" },
       ],
     },
+    {
+      name: "namedGroupsFormat",
+      label: "Named Groups Format",
+      type: "select",
+      defaultValue: "off",
+      inline: false,
+      options: [
+        { title: "Off (use replacement rule)", value: "off" },
+        { title: "CSV", value: "csv" },
+        { title: "TSV", value: "tsv" },
+        { title: "Markdown Table", value: "markdown" },
+      ],
+    },
   ],
-  execute: (ctx) =>
-    extractInformation(ctx.input, ctx.params.filter ?? "", ctx.params.replacement ?? "", ctx.settings, {
+  execute: (ctx) => {
+    const rawFmt = ctx.params.namedGroupsFormat;
+    const namedGroupsFormat: NamedGroupsFormat =
+      rawFmt === "csv" || rawFmt === "tsv" || rawFmt === "markdown" ? rawFmt : "off";
+    return extractInformation(ctx.input, ctx.params.filter ?? "", ctx.params.replacement ?? "", ctx.settings, {
       includePosition: ctx.params.includePosition === "yes",
-    }),
+      namedGroupsFormat,
+    });
+  },
 };

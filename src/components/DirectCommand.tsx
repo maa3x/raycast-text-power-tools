@@ -99,17 +99,25 @@ export function DirectCommand({ command, inlineArguments, renderOptionList }: Di
           return;
         }
         if (res.sideEffectOnly) {
-          await deliverResult(command, res, "paste", { useHUD: true });
-          if (!cancelled) {
-            setViewState({ status: "done", message: res.message ?? command.title });
-          }
-        } else if (action === "paste" && !res.warning) {
-          await deliverResult(command, res, "paste", { useHUD: true });
+          const delivery = await deliverResult(command, res, "paste", { useHUD: true });
           if (!cancelled) {
             setViewState({
               status: "done",
-              message: res.message ?? `${res.copyOnly ? "Copied" : "Pasted"}: ${command.title}`,
+              message:
+                delivery.status === "cancelled" ? "Cancelled — no changes made." : (res.message ?? command.title),
             });
+          }
+        } else if (action === "paste" && !res.warning && !res.requiresManualConfirmation) {
+          const delivery = await deliverResult(command, res, "paste", { useHUD: true });
+          if (!cancelled) {
+            if (delivery.status === "cancelled") {
+              setViewState({ status: "result", result: res });
+            } else {
+              setViewState({
+                status: "done",
+                message: res.message ?? `${res.copyOnly ? "Copied" : "Pasted"}: ${command.title}`,
+              });
+            }
           }
         } else {
           setViewState({ status: "result", result: res });

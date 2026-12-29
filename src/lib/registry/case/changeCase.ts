@@ -34,6 +34,7 @@ export const changeCaseCommand: CommandDefinition = {
         { title: "PascalCase", value: "pascalCase" },
         { title: "snake_case", value: "snakeCase" },
         { title: "dash-case (kebab-case)", value: "dashCase" },
+        { title: "KEBAB-UPPER-CASE", value: "kebabUpperCase" },
         { title: "CONSTANT_CASE", value: "constantCase" },
         { title: "dot.case", value: "dotCase" },
         { title: "Pascal_Snake_Case", value: "pascalSnakeCase" },
@@ -46,12 +47,35 @@ export const changeCaseCommand: CommandDefinition = {
       ],
     },
     { name: "exceptions", label: "Title Case Exceptions", type: "text", placeholder: "iOS, API", inline: false },
+    {
+      name: "preserveAcronyms",
+      label: "Preserve Acronyms",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No", value: "no" },
+        { title: "Yes", value: "yes" },
+      ],
+    },
+    {
+      name: "acronyms",
+      label: "Acronyms Dictionary",
+      type: "text",
+      placeholder: "API, URL, HTTP, ID, JSON, SQL, HTML, CSS, OAuth2",
+      required: false,
+      inline: false,
+    },
   ],
   execute: (ctx) => ({
     output: changeCaseLines(
       ctx.input,
       (ctx.params.caseType as CaseTransformType) || "camelCase",
       ctx.params.exceptions,
+      {
+        preserveAcronyms: ctx.params.preserveAcronyms === "yes",
+        acronyms: ctx.params.acronyms,
+      },
     ),
   }),
 };

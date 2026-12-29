@@ -113,3 +113,55 @@ export const COMMAND_ICONS: Record<string, string> = {
   "textPowerTools.parseLogs": "icons/extract-info.png",
   "textPowerTools.convertDataTypes": "icons/json-transform.png",
 };
+
+export interface StatusIndicator {
+  icon: "Lock" | "Star" | "Clock" | "ExclamationMark" | "Warning" | "Info" | "XMarkCircle";
+  label: string;
+}
+
+export const STATUS_INDICATORS = {
+  private: { icon: "Lock", label: "Private" },
+  favorite: { icon: "Star", label: "Pinned" },
+  recent: { icon: "Clock", label: "Recent" },
+  manualConfirmation: { icon: "ExclamationMark", label: "Review Required" },
+  approximate: { icon: "Warning", label: "Approximate" },
+  truncated: { icon: "Info", label: "Partial Preview" },
+  halted: { icon: "XMarkCircle", label: "Halted" },
+} as const satisfies Record<string, StatusIndicator>;
+
+export interface StatusBadgeFlags {
+  isPrivate?: boolean;
+  isFavorite?: boolean;
+  pinIndex?: number;
+  isRecent?: boolean;
+  requiresManualConfirmation?: boolean;
+  approximate?: boolean;
+  truncated?: boolean;
+}
+
+/**
+ * Formats concise non-color-only status labels (paired with icons in UI)
+ * so status remains readable across both light and dark themes.
+ */
+export function formatStatusBadgeText(flags: StatusBadgeFlags): string {
+  const parts: string[] = [];
+  if (flags.requiresManualConfirmation) {
+    parts.push("Review");
+  }
+  if (flags.isPrivate) {
+    parts.push("Private");
+  }
+  if (flags.isFavorite) {
+    parts.push(flags.pinIndex !== undefined && flags.pinIndex >= 0 ? `Pin #${flags.pinIndex + 1}` : "Pinned");
+  }
+  if (flags.isRecent) {
+    parts.push("Recent");
+  }
+  if (flags.approximate) {
+    parts.push("Approx");
+  }
+  if (flags.truncated) {
+    parts.push("Partial");
+  }
+  return parts.join(" · ");
+}

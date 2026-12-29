@@ -320,6 +320,248 @@ test("prettifyMinify: JSON prettify/minify + invalid JSON error", () => {
   assert.throws(() => run(prettifyMinifyCommand, "{bad json", { language: "json", mode: "prettify" }), /Invalid JSON/);
 });
 
+function stripJsonOutsideStringWhitespace(text) {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      out += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r") {
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+test("prettifyMinify JSON (B43): lossless tokens, key order, escapes, arrays, all indents, minify", () => {
+  const raw =
+    '{\n  "2": 9007199254740993,\n  "1": 3.00,\n  "10": 1e400,\n  "negZero": -0,\n  "esc": "  a\\nb\\u0020c\\/d\\"e  ",\n  "nested": [[], [1, [2, 3]], {}]\n}';
+  const expectedCompact =
+    '{"2":9007199254740993,"1":3.00,"10":1e400,"negZero":-0,"esc":"  a\\nb\\u0020c\\/d\\"e  ","nested":[[],[1,[2,3]],{}]}';
+
+  // Verify all 3 indent modes preserve exact raw tokens and key order
+  for (const indent of ["2", "4", "tab"]) {
+    const unit = indent === "tab" ? "\t" : " ".repeat(Number(indent));
+    const pretty = run(prettifyMinifyCommand, raw, { language: "json", mode: "prettify", indent });
+    assert.equal(pretty.requiresManualConfirmation, undefined);
+    assert.equal(pretty.duplicateKeys, undefined);
+    assert.equal(pretty.warning, undefined);
+    assert.equal(stripJsonOutsideStringWhitespace(pretty.output), stripJsonOutsideStringWhitespace(raw));
+    assert.ok(pretty.output.includes(`${unit}"2": 9007199254740993,`));
+    assert.ok(pretty.output.includes(`${unit}"1": 3.00,`));
+    assert.ok(pretty.output.includes(`${unit}"10": 1e400,`));
+    assert.ok(pretty.output.includes(`${unit}"negZero": -0,`));
+    assert.ok(pretty.output.includes(`${unit}"esc": "  a\\nb\\u0020c\\/d\\"e  ",`));
+    assert.ok(pretty.output.indexOf('"2"') < pretty.output.indexOf('"1"'));
+    assert.ok(pretty.output.indexOf('"1"') < pretty.output.indexOf('"10"'));
+    assert.ok(pretty.output.includes(`${unit}${unit}[]`));
+    assert.ok(pretty.output.includes(`${unit}${unit}{}`));
+
+    const minified = run(prettifyMinifyCommand, pretty.output, { language: "json", mode: "minify", indent });
+    assert.equal(minified.output, expectedCompact);
+    assert.equal(stripJsonOutsideStringWhitespace(minified.output), stripJsonOutsideStringWhitespace(raw));
+  }
+});
+
+test("prettifyMinify JSON (B43): strict validation rejects JSONC and malformed syntax", () => {
+  const invalidInputs = [
+    '// line comment\n{"a":1}',
+    '{"a":1 /* block comment */}',
+    '{"a":1,}',
+    "[1,2,]",
+    "{'a':1}",
+    "{a:1}",
+    '{"a":01}',
+    '{"a":+1}',
+    '{"a":1.}',
+    '{"a":.1}',
+    '{"a":NaN}',
+    '{"a":Infinity}',
+    '{"a":"line1\nline2"}',
+    '{"a":"\\x20"}',
+    '{"a":"\\u123"}',
+    '{"a":1} trailing',
+    '\uFEFF{"a":1}',
+  ];
+  for (const bad of invalidInputs) {
+    assert.throws(
+      () => run(prettifyMinifyCommand, bad, { language: "json", mode: "prettify", indent: "2" }),
+      /Invalid JSON/,
+      `expected rejection for: ${JSON.stringify(bad)}`,
+    );
+    assert.throws(
+      () => run(prettifyMinifyCommand, bad, { language: "json", mode: "minify", indent: "2" }),
+      /Invalid JSON/,
+      `expected minify rejection for: ${JSON.stringify(bad)}`,
+    );
+  }
+});
+
+test("prettifyMinify JSON (B43): duplicate key detection per object scope with escape decoding", () => {
+  const dup = '{\n  "status": "draft",\n  "st\\u0061tus": "ready",\n  "ok": 1\n}';
+  const pretty = run(prettifyMinifyCommand, dup, { language: "json", mode: "prettify", indent: "2" });
+  assert.equal(pretty.requiresManualConfirmation, true);
+  assert.ok(pretty.confirmationReason);
+  assert.ok(pretty.warning);
+  assert.ok(!pretty.output.includes("Duplicate"));
+  assert.equal(stripJsonOutsideStringWhitespace(pretty.output), stripJsonOutsideStringWhitespace(dup));
+  assert.ok(pretty.output.includes('"status": "draft"'));
+  assert.ok(pretty.output.includes('"st\\u0061tus": "ready"'));
+  assert.deepEqual(pretty.duplicateKeys, [
+    {
+      key: "status",
+      occurrences: [
+        { line: 2, column: 3 },
+        { line: 3, column: 3 },
+      ],
+    },
+  ]);
+
+  const minified = run(prettifyMinifyCommand, dup, { language: "json", mode: "minify", indent: "2" });
+  assert.equal(minified.requiresManualConfirmation, true);
+  assert.equal(minified.output, '{"status":"draft","st\\u0061tus":"ready","ok":1}');
+  assert.deepEqual(minified.duplicateKeys, pretty.duplicateKeys);
+
+  // __proto__ duplicate keys handled safely via Map
+  const protoDup = '{"__proto__":1,"__proto__":2}';
+  const protoRes = run(prettifyMinifyCommand, protoDup, { language: "json", mode: "minify", indent: "2" });
+  assert.equal(protoRes.requiresManualConfirmation, true);
+  assert.deepEqual(protoRes.duplicateKeys, [
+    {
+      key: "__proto__",
+      occurrences: [
+        { line: 1, column: 2 },
+        { line: 1, column: 16 },
+      ],
+    },
+  ]);
+
+  // Same key in separate objects is allowed
+  const distinct = '{"a":{"id":1},"b":{"id":2},"list":[{"id":3},{"id":4}]}';
+  const distinctRes = run(prettifyMinifyCommand, distinct, { language: "json", mode: "prettify", indent: "2" });
+  assert.equal(distinctRes.requiresManualConfirmation, undefined);
+  assert.equal(distinctRes.duplicateKeys, undefined);
+  assert.equal(distinctRes.warning, undefined);
+});
+
+test("B43 preview & pipeline propagation and halt semantics", () => {
+  const { buildCommandPreview } = require("../src/lib/preview.ts");
+  const { runPipeline } = require("../src/lib/pipelines.ts");
+
+  const dupJson = '{"status":"draft","status":"ready"}';
+  const preview = buildCommandPreview({
+    command: prettifyMinifyCommand,
+    input: dupJson,
+    clipboard: "",
+    inputSourceLabel: "Selection",
+    savedParams: { language: "json", mode: "minify", indent: "2" },
+    settings: DEFAULT_SETTINGS,
+  });
+  assert.equal(preview.canQuickRun, false);
+  assert.equal(preview.requiresManualConfirmation, true);
+  assert.ok(preview.confirmationReason);
+  assert.equal(preview.duplicateKeys?.length, 1);
+  assert.equal(preview.result?.requiresManualConfirmation, true);
+  assert.equal(preview.result?.output, dupJson);
+  assert.ok(preview.markdown.includes("Manual Confirmation Required"));
+
+  // Cache key invalidates when input or params change
+  const previewOtherParam = buildCommandPreview({
+    command: prettifyMinifyCommand,
+    input: dupJson,
+    clipboard: "",
+    inputSourceLabel: "Selection",
+    savedParams: { language: "json", mode: "prettify", indent: "4" },
+    settings: DEFAULT_SETTINGS,
+  });
+  assert.notEqual(preview.cacheKey, previewOtherParam.cacheKey);
+
+  // Truncated preview never authorizes delivering full output
+  const longDup = `{"status":"draft","status":"ready","pad":"${"x".repeat(2100)}"}`;
+  const truncatedPreview = buildCommandPreview({
+    command: prettifyMinifyCommand,
+    input: longDup,
+    clipboard: "",
+    inputSourceLabel: "Selection",
+    savedParams: { language: "json", mode: "minify", indent: "2" },
+    settings: DEFAULT_SETTINGS,
+  });
+  assert.equal(truncatedPreview.result, undefined);
+  assert.equal(truncatedPreview.canQuickRun, false);
+
+  // approximateDiff propagates from execute through preview
+  const approxCmd = {
+    ...prettifyMinifyCommand,
+    id: "test.approx",
+    execute: () => ({ output: "diff", approximateDiff: true }),
+  };
+  const approxPreview = buildCommandPreview({
+    command: approxCmd,
+    input: "a\nb",
+    clipboard: "",
+    inputSourceLabel: "Selection",
+    settings: DEFAULT_SETTINGS,
+  });
+  assert.equal(approxPreview.approximateDiff, true);
+  assert.equal(approxPreview.result?.approximateDiff, true);
+
+  // Pipeline halts immediately before executing step 2
+  let step2Calls = 0;
+  const spyStep = {
+    id: "test.spy",
+    title: "Spy Step",
+    category: "Convert",
+    kind: "transform",
+    execute: (ctx) => {
+      step2Calls += 1;
+      return { output: `MUTATED:${ctx.input}` };
+    },
+  };
+  const commandsById = new Map([
+    [prettifyMinifyCommand.id, prettifyMinifyCommand],
+    [spyStep.id, spyStep],
+  ]);
+  const pipeRes = runPipeline(
+    [
+      { commandId: prettifyMinifyCommand.id, params: { language: "json", mode: "prettify", indent: "2" } },
+      { commandId: spyStep.id, params: {} },
+    ],
+    commandsById,
+    dupJson,
+    "",
+    DEFAULT_SETTINGS,
+  );
+  assert.equal(step2Calls, 0);
+  assert.equal(pipeRes.requiresManualConfirmation, true);
+  assert.equal(pipeRes.haltedAtStep?.stepIndex, 0);
+  assert.equal(pipeRes.haltedAtStep?.title, prettifyMinifyCommand.title);
+  assert.match(pipeRes.confirmationReason, /step 1/i);
+  assert.match(pipeRes.confirmationReason, /1:2/);
+  assert.match(pipeRes.confirmationReason, /1:19/);
+  assert.equal(pipeRes.steps.length, 1);
+  assert.equal(pipeRes.steps[0].requiresManualConfirmation, true);
+  assert.ok(pipeRes.output.includes('"status": "draft"'));
+  assert.ok(pipeRes.output.includes('"status": "ready"'));
+  assert.ok(!pipeRes.output.includes("MUTATED:"));
+});
+
 test("prettifyMinify: SQL prettify/minify preserving strings and stripping comments", () => {
   const sql = "SELECT a, b FROM users -- line comment\nWHERE name = 'O''Brien -- keep' /* block\ncomment */ AND id IN ( 1 , 2 );";
   const pretty = run(prettifyMinifyCommand, sql, { language: "sql", mode: "prettify", indent: "2" }).output;

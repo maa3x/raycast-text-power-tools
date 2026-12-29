@@ -3,6 +3,7 @@ import { ExecutionResult, TransformSettings, joinLines, splitLinesPreserveEmpty 
 export type FilterType = "include" | "exclude";
 export type FilterSourceType = "string" | "regex";
 export type FilterTarget = "replace" | "copy" | "cut";
+export type FilterMatchLogic = "all" | "any";
 
 function buildLineMatcher(
   pattern: string,
@@ -38,6 +39,8 @@ export function filterLines(
     contextAfter?: number;
     blockStart?: string;
     blockEnd?: string;
+    extraPatterns?: string[];
+    matchLogic?: FilterMatchLogic;
   },
 ): ExecutionResult {
   const blockStart = options.blockStart ?? "";
@@ -64,7 +67,24 @@ export function filterLines(
   }
 
   const caseSensitive = options.settings.caseSensitiveFiltering;
-  const matchesFilter = filter ? buildLineMatcher(filter, options.sourceType, caseSensitive) : () => false;
+  const extraPatterns = (options.extraPatterns ?? []).filter((p) => p.length > 0);
+  const matchLogic: FilterMatchLogic = options.matchLogic === "any" ? "any" : "all";
+  let matchesFilter: (line: string) => boolean;
+  if (filter) {
+    const primaryMatcher = buildLineMatcher(filter, options.sourceType, caseSensitive);
+    if (extraPatterns.length > 0 && options.filterType === "include") {
+      const matchers = [
+        primaryMatcher,
+        ...extraPatterns.map((p) => buildLineMatcher(p, options.sourceType, caseSensitive)),
+      ];
+      matchesFilter =
+        matchLogic === "any" ? (line) => matchers.some((m) => m(line)) : (line) => matchers.every((m) => m(line));
+    } else {
+      matchesFilter = primaryMatcher;
+    }
+  } else {
+    matchesFilter = () => false;
+  }
   const lines = splitLinesPreserveEmpty(input);
   const selected = new Array<boolean>(lines.length).fill(false);
 

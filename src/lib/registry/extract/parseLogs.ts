@@ -2,7 +2,7 @@ import { LogErrorMode, LogInputFormat, LogOutputFormat, parseLogs } from "../../
 import { CommandDefinition } from "../../types";
 
 function parseLogFormat(raw: string | undefined): LogInputFormat {
-  if (raw === "jsonl" || raw === "kv") {
+  if (raw === "jsonl" || raw === "kv" || raw === "stackTrace") {
     return raw;
   }
   return "auto";
@@ -30,7 +30,23 @@ export const parseLogsCommand: CommandDefinition = {
   kind: "transform",
   lineBased: false,
   customView: "optionList",
-  keywords: ["log", "logs", "jsonl", "ndjson", "kv", "key", "value", "parse", "extract", "structured"],
+  keywords: [
+    "log",
+    "logs",
+    "jsonl",
+    "ndjson",
+    "kv",
+    "key",
+    "value",
+    "parse",
+    "extract",
+    "structured",
+    "stack",
+    "trace",
+    "stacktrace",
+    "error",
+    "path",
+  ],
   parameters: [
     {
       name: "format",
@@ -41,6 +57,7 @@ export const parseLogsCommand: CommandDefinition = {
         { title: "Auto-detect", value: "auto" },
         { title: "JSONL (JSON Lines)", value: "jsonl" },
         { title: "Key=Value (logfmt)", value: "kv" },
+        { title: "Stack Trace / Error Paths", value: "stackTrace" },
       ],
     },
     {
@@ -71,6 +88,17 @@ export const parseLogsCommand: CommandDefinition = {
         { title: "Strict (throw error)", value: "strict" },
       ],
     },
+    {
+      name: "excludeLibraries",
+      label: "Exclude Library Frames",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No (keep all frames)", value: "no" },
+        { title: "Yes (filter node_modules / site-packages / stdlib)", value: "yes" },
+      ],
+    },
   ],
   execute: (ctx) =>
     parseLogs(ctx.input, {
@@ -78,5 +106,6 @@ export const parseLogsCommand: CommandDefinition = {
       fields: ctx.params.fields,
       outputFormat: parseLogOutputFormat(ctx.params.outputFormat),
       onError: parseLogErrorMode(ctx.params.onError),
+      excludeLibraries: ctx.params.excludeLibraries === "yes",
     }),
 };

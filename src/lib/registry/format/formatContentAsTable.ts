@@ -1,4 +1,4 @@
-import { TablePaddingMode, formatContentAsTable } from "../../transforms/format/table";
+import { TablePaddingMode, TableRaggedPolicy, formatContentAsTable } from "../../transforms/format/table";
 import { CommandDefinition } from "../../types";
 
 export const formatContentAsTableCommand: CommandDefinition = {
@@ -7,7 +7,7 @@ export const formatContentAsTableCommand: CommandDefinition = {
   title: "Format as Table",
   category: "Format",
   kind: "transform",
-  keywords: ["table", "align", "csv", "tsv", "pipe", "semicolon", "markdown", "gfm"],
+  keywords: ["table", "align", "csv", "tsv", "pipe", "semicolon", "markdown", "gfm", "transpose"],
   parameters: [
     {
       name: "delimiter",
@@ -37,12 +37,40 @@ export const formatContentAsTableCommand: CommandDefinition = {
       required: false,
       inline: false,
     },
+    {
+      name: "transpose",
+      label: "Transpose Rows & Columns",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No", value: "no" },
+        { title: "Yes (swap rows and columns)", value: "yes" },
+      ],
+    },
+    {
+      name: "raggedPolicy",
+      label: "Ragged Row Policy",
+      type: "select",
+      defaultValue: "pad",
+      inline: false,
+      options: [
+        { title: "Pad missing cells", value: "pad" },
+        { title: "Error on uneven row length", value: "error" },
+      ],
+    },
   ],
   execute: (ctx) => {
     const raw = ctx.params.delimiter || "|";
     const delimiter = raw === "\\t" ? "\t" : raw;
     const mode: TablePaddingMode =
       ctx.params.padding === "compact" ? "compact" : ctx.params.padding === "markdown" ? "markdown" : "padded";
-    return { output: formatContentAsTable(ctx.input, delimiter, mode, ctx.params.alignments) };
+    const raggedPolicy: TableRaggedPolicy = ctx.params.raggedPolicy === "error" ? "error" : "pad";
+    return {
+      output: formatContentAsTable(ctx.input, delimiter, mode, ctx.params.alignments, {
+        transpose: ctx.params.transpose === "yes",
+        raggedPolicy,
+      }),
+    };
   },
 };

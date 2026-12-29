@@ -65,6 +65,17 @@ export const findReplaceCommand: CommandDefinition = {
         { title: "First match per line", value: "firstPerLine" },
       ],
     },
+    {
+      name: "wholeWord",
+      label: "Whole Word (Unicode & Persian-aware)",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No", value: "no" },
+        { title: "Yes", value: "yes" },
+      ],
+    },
   ],
   execute: (ctx) =>
     findAndReplace(
@@ -73,5 +84,6 @@ export const findReplaceCommand: CommandDefinition = {
       ctx.params.replace ?? "",
       parseFindReplaceMode(ctx.params.mode),
       parseFindReplaceScope(ctx.params.scope),
+      ctx.params.wholeWord === "yes",
     ),
 };

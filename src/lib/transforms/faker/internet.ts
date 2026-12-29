@@ -2,7 +2,18 @@ import { faker as fakerEN } from "@faker-js/faker/locale/en";
 import { normalizeCount } from "../../params";
 import { joinLines } from "../../types";
 
-export type FakeInternetField = "ipv4" | "ipv6" | "domain" | "email" | "username" | "filepath" | "url";
+export type FakeInternetField =
+  | "ipv4"
+  | "ipv6"
+  | "domain"
+  | "email"
+  | "username"
+  | "filepath"
+  | "url"
+  | "macAddress"
+  | "mimeType"
+  | "fileExtension"
+  | "semver";
 
 export interface FakeInternetOptions {
   emailDomain?: string;
@@ -32,6 +43,14 @@ export function generateFakeInternet(
           return fakerEN.system.filePath();
         case "url":
           return fakerEN.internet.url();
+        case "macAddress":
+          return fakerEN.internet.mac();
+        case "mimeType":
+          return fakerEN.system.mimeType();
+        case "fileExtension":
+          return fakerEN.system.fileExt();
+        case "semver":
+          return fakerEN.system.semver();
         default:
           throw new Error(`Unknown internet field: "${String(field)}".`);
       }

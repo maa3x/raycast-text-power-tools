@@ -32,17 +32,20 @@ function normalizeLineKey(line: string, ignoreWhitespace: boolean, ignoreCase: b
   return key;
 }
 
-function buildLargeInputWarning(countA: number, countB: number, isUnifiedDiff: boolean): string | undefined {
+function buildLargeInputWarning(countA: number, countB: number): string | undefined {
   const pairs = countA * countB;
   if (pairs <= MAX_DIFF_CELLS) {
     return undefined;
   }
   const formattedA = countA.toLocaleString("en-US");
   const formattedB = countB.toLocaleString("en-US");
-  if (isUnifiedDiff) {
-    return `Large input (${formattedA} × ${formattedB} line pairs exceeds 2,000,000): showing fast summary diff instead of full LCS.`;
-  }
   return `Large input (${formattedA} × ${formattedB} line pairs exceeds 2,000,000): summary computed via linear-time set comparison.`;
+}
+
+function buildApproximateDiffWarning(countA: number, countB: number): string {
+  const formattedA = countA.toLocaleString("en-US");
+  const formattedB = countB.toLocaleString("en-US");
+  return `Large input (${formattedA} × ${formattedB} line pairs; middle section exceeds 2,000,000): showing approximate summary diff instead of full LCS.`;
 }
 
 function collectFiltered(
@@ -79,7 +82,6 @@ export function compareText(firstInput: string, secondInput: string, options: Co
 
   const linesA = splitCompareLines(rawA);
   const linesB = splitCompareLines(rawB);
-  const warning = buildLargeInputWarning(linesA.length, linesB.length, options.mode === "unifiedDiff");
 
   const keyOf = (line: string) => normalizeLineKey(line, ignoreWhitespace, ignoreCase);
 
@@ -89,14 +91,17 @@ export function compareText(firstInput: string, secondInput: string, options: Co
     const diff = formatUnifiedDiff(normA, normB);
 
     if (!diff.changed) {
-      return warning
-        ? { output: "No changes", message: "No changes — inputs are identical", warning }
-        : { output: "No changes", message: "No changes — inputs are identical" };
+      return { output: "No changes", message: "No changes — inputs are identical", approximateDiff: diff.approximate };
     }
 
+    const warning = diff.approximate ? buildApproximateDiffWarning(linesA.length, linesB.length) : undefined;
     const message = `+${diff.added} / -${diff.removed} line(s)`;
-    return warning ? { output: diff.diff, message, warning } : { output: diff.diff, message };
+    return warning
+      ? { output: diff.diff, message, warning, approximateDiff: diff.approximate }
+      : { output: diff.diff, message, approximateDiff: diff.approximate };
   }
+
+  const warning = buildLargeInputWarning(linesA.length, linesB.length);
 
   const setA = new Set(linesA.map(keyOf));
   const setB = new Set(linesB.map(keyOf));

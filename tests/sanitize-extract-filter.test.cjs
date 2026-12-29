@@ -530,6 +530,44 @@ describe("Phase 5: sanitize, extract, filter, and historyFilter upgrades", () =>
     assert.equal(normal.report, undefined);
   });
 
+  it("A21: unicodeNormalize supports optional Persian letter mapping (ي→ی, ك→ک) across all 4 forms", () => {
+    const persianParam = unicodeNormalizeCommand.parameters.find((p) => p.name === "normalizePersian");
+    assert.ok(persianParam);
+    assert.equal(persianParam.inline, false);
+    assert.equal(persianParam.defaultValue, "no");
+
+    const source = "\u0645\u064A\u200C\u0643\u0646\u0645"; // مي\u200Cكنم
+    const expected = "\u0645\u06CC\u200C\u06A9\u0646\u0645"; // می\u200Cکنم
+
+    for (const form of ["nfc", "nfd", "nfkc", "nfkd"]) {
+      const res = run(unicodeNormalizeCommand, source, { form, report: "changedOnly", normalizePersian: "yes" });
+      assert.equal(res.output, expected, `form=${form} output`);
+      assert.equal(res.message, "2 changed characters", `form=${form} message`);
+      assert.ok(res.report.includes("U+064A") && res.report.includes("U+06CC"), `form=${form} report ي→ی`);
+      assert.ok(res.report.includes("U+0643") && res.report.includes("U+06A9"), `form=${form} report ك→ک`);
+    }
+
+    // Preserves ZWNJ, emoji, newlines, and only maps ي and ك (leaves other Arabic letters untouched)
+    const mixed = `${source} 😀\r\nكتاب مدرسة ةؤإأى\r\n`;
+    const mixedRes = run(unicodeNormalizeCommand, mixed, {
+      form: "nfc",
+      report: "changedOnly",
+      normalizePersian: "yes",
+    });
+    assert.equal(mixedRes.output, `${expected} 😀\r\nکتاب مدرسة ةؤإأى\r\n`);
+    assert.equal(mixedRes.message, "3 changed characters");
+
+    // Disabled (explicit "no" and omitted legacy param) leaves Arabic letters untouched
+    const offRes = run(unicodeNormalizeCommand, source, { form: "nfc", report: "changedOnly", normalizePersian: "no" });
+    assert.equal(offRes.output, source);
+    assert.equal(offRes.report, "No characters changed.");
+    assert.equal(offRes.message, "0 changed characters");
+
+    const omittedRes = run(unicodeNormalizeCommand, source, { form: "nfc", report: "changedOnly" });
+    assert.equal(omittedRes.output, source);
+    assert.equal(omittedRes.report, "No characters changed.");
+  });
+
   it("truncateLines supports word boundary truncation including Persian text", () => {
     assert.equal(truncateLines("سلام دوستان", 8, "end", "…", "word"), "سلام…");
     assert.equal(truncateLines("hello world foo", 12, "end", "…", "word"), "hello world…");

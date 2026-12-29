@@ -15,7 +15,15 @@ const LATIN_REPLACEMENTS: Record<string, string> = {
   Œ: "OE",
 };
 
-export type SanitizeTextMode = "htmlTags" | "ansi" | "control" | "ansiAndControl" | "nonAscii" | "diacritics";
+export type SanitizeTextMode =
+  "htmlTags" | "ansi" | "control" | "ansiAndControl" | "invisible" | "nonAscii" | "diacritics";
+
+export interface InvisibleSanitizeOptions {
+  removeZwsp?: boolean;
+  removeBom?: boolean;
+  preserveZwnj?: boolean;
+  preserveEmojiZwj?: boolean;
+}
 
 const CONTROL_CHAR_ALIASES: Record<string, { char: string; label: string }> = {
   nul: { char: "\u0000", label: "nul" },
@@ -127,16 +135,60 @@ export function removeDiacritics(input: string): string {
     .replace(/[łŁđĐøØßæÆœŒ]/g, (ch) => LATIN_REPLACEMENTS[ch] ?? ch);
 }
 
-export function sanitizeText(input: string, mode: SanitizeTextMode, allowedControl?: string): string {
+export function removeInvisibleCharacters(input: string, options: InvisibleSanitizeOptions = {}): string {
+  const removeZwsp = options.removeZwsp === true;
+  const removeBom = options.removeBom === true;
+  const preserveZwnj = options.preserveZwnj !== false;
+  const preserveEmojiZwj = options.preserveEmojiZwj !== false;
+
+  let out = input;
+  if (removeZwsp) {
+    out = out.replace(/\u200B/g, "");
+  }
+  if (removeBom) {
+    out = out.replace(/\uFEFF/g, "");
+  }
+  if (!preserveZwnj) {
+    out = out.replace(/\u200C/g, "");
+  }
+  if (!preserveEmojiZwj) {
+    out = out.replace(/\u200D/g, "");
+  }
+  return out;
+}
+
+function applySelectiveInvisibleCleanup(input: string, options?: InvisibleSanitizeOptions): string {
+  if (!options) {
+    return input;
+  }
+  return removeInvisibleCharacters(input, {
+    removeZwsp: options.removeZwsp,
+    removeBom: options.removeBom,
+    preserveZwnj: true,
+    preserveEmojiZwj: true,
+  });
+}
+
+export function sanitizeText(
+  input: string,
+  mode: SanitizeTextMode,
+  allowedControl?: string,
+  invisibleOptions?: InvisibleSanitizeOptions,
+): string {
   switch (mode) {
     case "htmlTags":
       return stripHtmlTags(input);
     case "ansi":
       return removeAnsiEscapeCodes(input);
     case "control":
-      return removeControlCharacters(input, allowedControl);
+      return applySelectiveInvisibleCleanup(removeControlCharacters(input, allowedControl), invisibleOptions);
     case "ansiAndControl":
-      return removeControlCharacters(removeAnsiEscapeCodes(input), allowedControl);
+      return applySelectiveInvisibleCleanup(
+        removeControlCharacters(removeAnsiEscapeCodes(input), allowedControl),
+        invisibleOptions,
+      );
+    case "invisible":
+      return removeInvisibleCharacters(input, invisibleOptions);
     case "nonAscii":
       return removeNonAscii(input);
     case "diacritics":

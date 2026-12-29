@@ -1,5 +1,5 @@
 import { parseIntParam } from "../../params";
-import { FilterSourceType, FilterTarget, filterLines } from "../../transforms/filter";
+import { FilterMatchLogic, FilterSourceType, FilterTarget, filterLines } from "../../transforms/filter";
 import { CommandDefinition } from "../../types";
 
 export const filterLinesIncludeCommand: CommandDefinition = {
@@ -57,14 +57,41 @@ export const filterLinesIncludeCommand: CommandDefinition = {
       required: false,
       inline: false,
     },
+    {
+      name: "extraPatterns",
+      label: "Additional Patterns (one per line)",
+      type: "text",
+      multiline: true,
+      required: false,
+      inline: false,
+      placeholder: "Optional extra patterns, one per line...",
+    },
+    {
+      name: "matchLogic",
+      label: "Multiple Pattern Logic",
+      type: "select",
+      defaultValue: "all",
+      inline: false,
+      options: [
+        { title: "Match ALL patterns (AND)", value: "all" },
+        { title: "Match ANY pattern (OR)", value: "any" },
+      ],
+    },
   ],
-  execute: (ctx) =>
-    filterLines(ctx.input, ctx.params.filter ?? "", {
+  execute: (ctx) => {
+    const extraPatterns = ctx.params.extraPatterns
+      ? ctx.params.extraPatterns.split(/\r?\n/).filter((p) => p.length > 0)
+      : undefined;
+    const matchLogic: FilterMatchLogic = ctx.params.matchLogic === "any" ? "any" : "all";
+    return filterLines(ctx.input, ctx.params.filter ?? "", {
       filterType: "include",
       sourceType: (ctx.params.sourceType as FilterSourceType) || "string",
       target: (ctx.params.target as FilterTarget) || "replace",
       settings: ctx.settings,
       contextBefore: parseIntParam(ctx.params.contextBefore, 0, "Context before"),
       contextAfter: parseIntParam(ctx.params.contextAfter, 0, "Context after"),
-    }),
+      extraPatterns,
+      matchLogic,
+    });
+  },
 };

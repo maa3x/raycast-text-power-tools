@@ -1,3 +1,4 @@
+import { parseIntParam } from "../../params";
 import {
   NumberBase,
   NumberGroupDigits,
@@ -89,14 +90,29 @@ export const convertNumberBaseCommand: CommandDefinition = {
       inline: false,
       options: GROUP_DIGITS_OPTIONS,
     },
+    {
+      name: "minWidth",
+      label: "Minimum Width (zero-pad)",
+      type: "number",
+      defaultValue: "0",
+      placeholder: "0 (no padding)",
+      required: false,
+      inline: false,
+    },
   ],
-  execute: (ctx) =>
-    convertNumberBase(ctx.input, {
+  execute: (ctx) => {
+    const minWidth = parseIntParam(ctx.params.minWidth, 0, "Minimum Width");
+    if (minWidth < 0) {
+      throw new Error("Minimum Width must be a non-negative integer.");
+    }
+    return convertNumberBase(ctx.input, {
       fromBase: parseSourceBase(ctx.params.fromBase),
       toBase: parseTargetBase(ctx.params.toBase),
       arithmetic: parseArithmetic(ctx.params.arithmetic),
       prefix: parsePrefixMode(ctx.params.prefix),
       groupDigits: parseGroupDigits(ctx.params.groupDigits),
+      minWidth,
       settings: ctx.settings,
-    }),
+    });
+  },
 };

@@ -7,11 +7,30 @@ export interface SpreadPasteOptions {
   skipEmpty: boolean;
   placement?: SpreadPastePlacement;
   placementSeparator?: string;
+  strictLineMatch?: boolean;
 }
 
 export interface SpreadPasteResult {
   output: string;
   warning?: string;
+  report?: string;
+}
+
+function formatSpreadPastePreview(targetLines: string[], clipLines: string[]): string {
+  const count = Math.max(targetLines.length, clipLines.length);
+  const rows: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const hasTarget = i < targetLines.length;
+    const hasClip = i < clipLines.length;
+    if (hasTarget && hasClip) {
+      rows.push(`${i + 1}: ${targetLines[i]} <-> ${clipLines[i]}`);
+    } else if (hasTarget) {
+      rows.push(`${i + 1}: ${targetLines[i]} <-> (unmatched)`);
+    } else {
+      rows.push(`${i + 1}: (unmatched) <-> ${clipLines[i]}`);
+    }
+  }
+  return joinLines(rows);
 }
 
 export function spreadPasteWithWarning(
@@ -26,10 +45,20 @@ export function spreadPasteWithWarning(
   }
   const rawClipLines = splitLinesPreserveEmpty(normalizedClipboard);
   const clipLines = options.skipEmpty ? rawClipLines.filter((l) => l !== "") : rawClipLines;
+  const isMismatch = targetLines.length !== clipLines.length;
+
+  if (options.strictLineMatch && isMismatch) {
+    const preview = formatSpreadPastePreview(targetLines, clipLines);
+    throw new Error(
+      `Line count mismatch: ${targetLines.length} input line(s) vs ${clipLines.length} clipboard line(s).\n${preview}`,
+    );
+  }
+
   if (clipLines.length === 0) {
     return {
       output: input,
       warning: targetLines.length > 0 ? "Clipboard has no lines to paste; input was left unchanged." : undefined,
+      report: targetLines.length > 0 ? formatSpreadPastePreview(targetLines, clipLines) : undefined,
     };
   }
 
@@ -53,7 +82,9 @@ export function spreadPasteWithWarning(
   );
 
   let warning: string | undefined;
-  if (targetLines.length !== clipLines.length) {
+  let report: string | undefined;
+  if (isMismatch) {
+    report = formatSpreadPastePreview(targetLines, clipLines);
     if (options.repeat) {
       warning = `Line count mismatch: ${targetLines.length} input line(s) vs ${clipLines.length} clipboard line(s). Clipboard lines were repeated.`;
     } else if (targetLines.length > clipLines.length) {
@@ -65,7 +96,7 @@ export function spreadPasteWithWarning(
     }
   }
 
-  return { output, warning };
+  return { output, warning, report };
 }
 
 export function spreadPaste(input: string, clipboard: string, options: SpreadPasteOptions): string {

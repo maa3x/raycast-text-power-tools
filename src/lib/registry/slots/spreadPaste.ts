@@ -51,6 +51,17 @@ export const spreadPasteCommand: CommandDefinition = {
       required: false,
       inline: false,
     },
+    {
+      name: "strictLineMatch",
+      label: "Strict Line Match",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No (allow mismatch)", value: "no" },
+        { title: "Yes (require equal line counts)", value: "yes" },
+      ],
+    },
   ],
   execute: (ctx) => {
     const placement: SpreadPastePlacement =
@@ -60,10 +71,12 @@ export const spreadPasteCommand: CommandDefinition = {
       skipEmpty: ctx.params.emptyLines === "skip",
       placement,
       placementSeparator: ctx.params.placementSeparator ?? "",
+      strictLineMatch: ctx.params.strictLineMatch === "yes",
     });
     return {
       output: res.output,
       warning: res.warning,
+      report: res.report,
     };
   },
 };

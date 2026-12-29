@@ -1,4 +1,10 @@
-import { parseCount, parseIntParam, parseStrictDecimalBigInt, parseStrictHexBigInt } from "../../params";
+import {
+  parseCount,
+  parseIntParam,
+  parseStrictDecimalBigInt,
+  parseStrictFiniteNumber,
+  parseStrictHexBigInt,
+} from "../../params";
 import { generateNumberSequence } from "../../transforms/generate/numberSequence";
 import { NumeralSystem } from "../../transforms/numbers";
 import { CommandDefinition } from "../../types";
@@ -34,6 +40,14 @@ export const insertNumberSequenceCommand: CommandDefinition = {
       required: false,
       inline: false,
     },
+    {
+      name: "endValue",
+      label: "End Value (optional)",
+      type: "float",
+      defaultValue: "",
+      required: false,
+      inline: false,
+    },
   ],
   execute: (ctx) => {
     const base = ctx.params.base || "decimal";
@@ -45,14 +59,27 @@ export const insertNumberSequenceCommand: CommandDefinition = {
       throw new Error("Increment must be a non-zero number.");
     }
     const padWidth = parseIntParam(ctx.params.padWidth, 0, "Pad Width");
+    const rawEnd = ctx.params.endValue?.trim() ?? "";
+    let endValue: bigint | undefined;
+    if (rawEnd !== "") {
+      if (numeralSystem === "hexadecimal") {
+        endValue = parseStrictHexBigInt(rawEnd, "1", "End Value");
+      } else if (/^-?\d+$/.test(rawEnd)) {
+        endValue = parseStrictDecimalBigInt(rawEnd, "1", "End Value");
+      } else {
+        const endNum = parseStrictFiniteNumber(rawEnd, 0, "End Value");
+        endValue = step > 0n ? BigInt(Math.floor(endNum)) : BigInt(Math.ceil(endNum));
+      }
+    }
     return {
       output: generateNumberSequence(
         numeralSystem,
         start,
         step,
-        parseCount(ctx.params.count, 10),
+        endValue !== undefined ? 1 : parseCount(ctx.params.count, 10),
         ctx.settings,
         padWidth,
+        { endValue },
       ),
     };
   },

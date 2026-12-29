@@ -1,6 +1,10 @@
 export type HistoryClearScope = "both" | "filter" | "extract";
 export type HistoryEntryCategory = "filter" | "extract";
 
+export function isHistoryClearScope(value: unknown): value is HistoryClearScope {
+  return value === "both" || value === "filter" || value === "extract";
+}
+
 export interface TimestampedHistoryEntry {
   value: string;
   createdAt?: number | string;

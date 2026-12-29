@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
+const { runDefinition } = require("../src/lib/execute.ts");
 const { DEFAULT_SETTINGS } = require("../src/lib/types.ts");
 const { countStats, deduplicateLines, keepRandomLines, countOccurrences } = require("../src/lib/transforms/count.ts");
 const {
@@ -277,6 +278,86 @@ test("sortLines supports alphabeticalInsensitive and natural plus existing metho
   assert.equal(
     sortLinesAtColumnCommand.execute(makeCtx("a3\nb1\nc2", { column: "2", sensitivity: "sensitive" })).output,
     "b1\nc2\na3",
+  );
+});
+
+test("A05: sortLines keeps fixed headerLines unchanged before full-text or paragraph sorting", () => {
+  const headerParam = sortLinesCommand.parameters.find((p) => p.name === "headerLines");
+  assert.ok(headerParam);
+  assert.equal(headerParam.inline, false);
+  assert.equal(headerParam.defaultValue, "0");
+
+  const runDef = (input, params) => runDefinition(sortLinesCommand, makeCtx(input, params));
+
+  // Header = 1 with Persian title and numeric ascending sort
+  assert.equal(
+    runDef("عنوان\n10\n2", { method: "decimal", direction: "ascending", headerLines: "1" }).output,
+    "عنوان\n2\n10",
+  );
+
+  // Header omitted (defaults to 0) and explicit 0
+  assert.equal(runDef("عنوان\n10\n2", { method: "decimal", direction: "ascending" }).output, "2\n10\nعنوان");
+  assert.equal(
+    runDef("عنوان\n10\n2", { method: "decimal", direction: "ascending", headerLines: "0" }).output,
+    "2\n10\nعنوان",
+  );
+
+  // Descending sort
+  assert.equal(
+    runDef("عنوان\n2\n10\n5", { method: "decimal", direction: "descending", headerLines: "1" }).output,
+    "عنوان\n10\n5\n2",
+  );
+
+  // Multiple headers
+  assert.equal(
+    runDef("H2\nH1\n3\n1\n2", { method: "decimal", direction: "ascending", headerLines: "2" }).output,
+    "H2\nH1\n1\n2\n3",
+  );
+
+  // headerLines >= doc length leaves input unchanged
+  assert.equal(
+    runDef("H2\nH1", { method: "decimal", direction: "ascending", headerLines: "2" }).output,
+    "H2\nH1",
+  );
+  assert.equal(
+    runDef("H2\nH1", { method: "decimal", direction: "ascending", headerLines: "5" }).output,
+    "H2\nH1",
+  );
+
+  // Negative and decimal rejected
+  assert.throws(
+    () => runDef("H\n2\n1", { method: "decimal", direction: "ascending", headerLines: "-1" }),
+    /non-negative integer/i,
+  );
+  assert.throws(
+    () => runDef("H\n2\n1", { method: "decimal", direction: "ascending", headerLines: "1.5" }),
+    /valid integer/i,
+  );
+
+  // Paragraph scope splits header ONCE from document start before sorting each paragraph
+  assert.equal(
+    runDef("H1\nb\na\n\nd\nc", {
+      method: "alphabeticalInsensitive",
+      direction: "ascending",
+      scope: "paragraphs",
+      headerLines: "1",
+    }).output,
+    "H1\na\nb\n\nc\nd",
+  );
+  assert.equal(
+    runDef("Header\n\n10\n2\n\n20\n5", {
+      method: "decimal",
+      direction: "ascending",
+      scope: "paragraphs",
+      headerLines: "1",
+    }).output,
+    "Header\n\n2\n10\n\n5\n20",
+  );
+
+  // CRLF and trailing newline preserved via runDefinition
+  assert.equal(
+    runDef("عنوان\r\n10\r\n2\r\n", { method: "decimal", direction: "ascending", headerLines: "1" }).output,
+    "عنوان\r\n2\r\n10\r\n",
   );
 });
 

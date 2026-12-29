@@ -13,12 +13,17 @@ export function affixLines(
   prefix: string,
   suffix: string,
   useVariables: AffixVariablesMode = "auto",
+  skipEmptyLines = false,
 ): string {
   const lines = splitLinesPreserveEmpty(input);
   if (useVariables === "literal") {
-    return joinLines(lines.map((line) => `${prefix}${line}${suffix}`));
+    return joinLines(lines.map((line) => (skipEmptyLines && line.trim() === "" ? line : `${prefix}${line}${suffix}`)));
   }
   return joinLines(
-    lines.map((line, idx) => `${renderAffix(prefix, idx + 1, line)}${line}${renderAffix(suffix, idx + 1, line)}`),
+    lines.map((line, idx) =>
+      skipEmptyLines && line.trim() === ""
+        ? line
+        : `${renderAffix(prefix, idx + 1, line)}${line}${renderAffix(suffix, idx + 1, line)}`,
+    ),
   );
 }

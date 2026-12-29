@@ -1,4 +1,4 @@
-import { SplitLinesMode, splitLines } from "../../transforms/joinSplit/split";
+import { ChunkUnit, SplitLinesMode, splitLinesResult } from "../../transforms/joinSplit/split";
 import { CommandDefinition } from "../../types";
 
 export const splitLinesCommand: CommandDefinition = {
@@ -7,7 +7,7 @@ export const splitLinesCommand: CommandDefinition = {
   title: "Split Lines",
   category: "JoinSplit",
   kind: "transform",
-  keywords: ["split", "explode", "delimiter", "wrap", "max", "length", "group", "blank"],
+  keywords: ["split", "explode", "delimiter", "wrap", "max", "length", "group", "blank", "regex", "chunks"],
   parameters: [
     {
       name: "mode",
@@ -17,6 +17,8 @@ export const splitLinesCommand: CommandDefinition = {
       requireInlineSelection: true,
       options: [
         { title: "By separator", value: "bySeparator" },
+        { title: "By regex pattern", value: "byRegex" },
+        { title: "Bounded numbered chunks", value: "boundedChunks" },
         { title: "Every N lines (insert blank line)", value: "everyNthLine" },
         { title: "Wrap at max length (word boundary)", value: "atMaxLengthWord" },
         { title: "Wrap at max length (hard wrap)", value: "atMaxLengthHard" },
@@ -24,10 +26,10 @@ export const splitLinesCommand: CommandDefinition = {
     },
     {
       name: "value",
-      label: "Separator or Positive Integer",
+      label: "Separator, Regex, or Positive Integer",
       type: "text",
       defaultValue: ",",
-      placeholder: ", ; | or max length / N",
+      placeholder: ", ; | regex or max length / N",
       required: false,
     },
     {
@@ -41,13 +43,35 @@ export const splitLinesCommand: CommandDefinition = {
         { title: "Yes (ignore separator inside quotes)", value: "yes" },
       ],
     },
+    {
+      name: "keepDelimiter",
+      label: "Keep Regex Delimiter",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No (discard delimiter)", value: "no" },
+        { title: "Yes (keep delimiter as line)", value: "yes" },
+      ],
+    },
+    {
+      name: "chunkUnit",
+      label: "Chunk Size Unit",
+      type: "select",
+      defaultValue: "chars",
+      inline: false,
+      options: [
+        { title: "Characters (graphemes)", value: "chars" },
+        { title: "UTF-8 bytes", value: "bytes" },
+      ],
+    },
   ],
-  execute: (ctx) => ({
-    output: splitLines(
-      ctx.input,
-      (ctx.params.mode || "bySeparator") as SplitLinesMode,
-      ctx.params.value ?? ",",
-      ctx.params.respectQuotes === "yes",
-    ),
-  }),
+  execute: (ctx) => {
+    const chunkUnit: ChunkUnit = ctx.params.chunkUnit === "bytes" ? "bytes" : "chars";
+    return splitLinesResult(ctx.input, (ctx.params.mode || "bySeparator") as SplitLinesMode, ctx.params.value ?? ",", {
+      respectQuotes: ctx.params.respectQuotes === "yes",
+      keepDelimiter: ctx.params.keepDelimiter === "yes",
+      chunkUnit,
+    });
+  },
 };

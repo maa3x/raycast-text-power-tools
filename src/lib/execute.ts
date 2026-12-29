@@ -53,5 +53,9 @@ export function runDefinition(
     ...result,
     output: restore(result.output, true),
     clipboardText: result.clipboardText === undefined ? undefined : restore(result.clipboardText, false),
+    requiresManualConfirmation: result.requiresManualConfirmation,
+    confirmationReason: result.confirmationReason,
+    duplicateKeys: result.duplicateKeys,
+    approximateDiff: result.approximateDiff,
   };
 }

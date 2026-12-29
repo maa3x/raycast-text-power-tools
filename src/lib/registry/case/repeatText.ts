@@ -13,8 +13,24 @@ export const repeatTextCommand: CommandDefinition = {
   parameters: [
     { name: "repeatCount", label: "Repeat Count (≥ 2)", type: "number", defaultValue: "2", required: false },
     { name: "separator", label: "Between Copies", type: "text", inline: false },
+    {
+      name: "repeatEachLine",
+      label: "Repeat Each Line Individually",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No (repeat whole text)", value: "no" },
+        { title: "Yes (repeat each line)", value: "yes" },
+      ],
+    },
   ],
   execute: (ctx) => ({
-    output: repeatText(ctx.input, parseIntParam(ctx.params.repeatCount, 2, "Repeat count"), ctx.params.separator),
+    output: repeatText(
+      ctx.input,
+      parseIntParam(ctx.params.repeatCount, 2, "Repeat count"),
+      ctx.params.separator,
+      ctx.params.repeatEachLine === "yes",
+    ),
   }),
 };

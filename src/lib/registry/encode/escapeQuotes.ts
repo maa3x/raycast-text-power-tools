@@ -34,6 +34,17 @@ export const escapeQuotesCommand: CommandDefinition = {
         { title: "SQL single quotes (' -> '')", value: "sql" },
       ],
     },
+    {
+      name: "preserveExistingEscapes",
+      label: "Preserve Existing Escapes",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No (default)", value: "no" },
+        { title: "Yes (idempotent)", value: "yes" },
+      ],
+    },
   ],
   execute: (ctx) => {
     const direction = ctx.params.direction === "unescape" ? "unescape" : "escape";
@@ -45,7 +56,7 @@ export const escapeQuotesCommand: CommandDefinition = {
         ? ctx.params.quoteType
         : "all";
     return {
-      output: escapeQuotes(ctx.input, direction, quoteType),
+      output: escapeQuotes(ctx.input, direction, quoteType, ctx.params.preserveExistingEscapes === "yes"),
     };
   },
 };

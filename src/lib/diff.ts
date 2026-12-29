@@ -3,6 +3,7 @@ export interface UnifiedDiffResult {
   added: number;
   removed: number;
   changed: boolean;
+  approximate: boolean;
 }
 
 type DiffOpKind = "equal" | "remove" | "add";
@@ -59,11 +60,11 @@ function normalizeChangeOrder(ops: DiffOp[]): DiffOp[] {
   return result;
 }
 
-function buildUnifiedOutput(rawOps: DiffOp[], contextLines: number): UnifiedDiffResult {
+function buildUnifiedOutput(rawOps: DiffOp[], contextLines: number, approximate = false): UnifiedDiffResult {
   const ops = normalizeChangeOrder(rawOps);
   const ranges = groupHunkRanges(ops, contextLines);
   if (ranges.length === 0) {
-    return { diff: "", added: 0, removed: 0, changed: false };
+    return { diff: "", added: 0, removed: 0, changed: false, approximate };
   }
 
   const oldPos: number[] = new Array(ops.length + 1);
@@ -112,12 +113,13 @@ function buildUnifiedOutput(rawOps: DiffOp[], contextLines: number): UnifiedDiff
     added,
     removed,
     changed: added > 0 || removed > 0,
+    approximate,
   };
 }
 
 export function formatUnifiedDiff(before: string, after: string, contextLines = 3): UnifiedDiffResult {
   if (before === after) {
-    return { diff: "", added: 0, removed: 0, changed: false };
+    return { diff: "", added: 0, removed: 0, changed: false, approximate: false };
   }
 
   const ctx = Math.max(0, Math.floor(contextLines));
@@ -144,7 +146,17 @@ export function formatUnifiedDiff(before: string, after: string, contextLines = 
   const midA = linesA.slice(prefix, linesA.length - suffix);
   const midB = linesB.slice(prefix, linesB.length - suffix);
 
-  if (linesA.length * linesB.length > MAX_LCS_CELLS) {
+  let approximate = false;
+  if (midA.length === 0) {
+    for (const line of midB) {
+      ops.push({ kind: "add", line });
+    }
+  } else if (midB.length === 0) {
+    for (const line of midA) {
+      ops.push({ kind: "remove", line });
+    }
+  } else if (midA.length * midB.length > MAX_LCS_CELLS) {
+    approximate = true;
     for (const line of midA) {
       ops.push({ kind: "remove", line });
     }
@@ -201,5 +213,106 @@ export function formatUnifiedDiff(before: string, after: string, contextLines = 
     ops.push({ kind: "equal", line: linesA[i] });
   }
 
-  return buildUnifiedOutput(ops, ctx);
+  return buildUnifiedOutput(ops, ctx, approximate);
+}
+
+export interface InlineChangeHighlight {
+  before: string;
+  after: string;
+  changed: boolean;
+  summary: string;
+}
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+/**
+ * Produces a concise inline diff highlight for short strings using `[-removed-]`
+ * and `[+added+]` markers without splitting UTF-16 surrogate pairs or injecting
+ * any BiDi control characters.
+ */
+export function formatInlineChangeHighlight(before: string, after: string, maxChars = 240): InlineChangeHighlight {
+  if (before === after) {
+    return { before, after, changed: false, summary: before };
+  }
+
+  const minLen = Math.min(before.length, after.length);
+  let prefixLen = 0;
+  while (prefixLen < minLen && before.charCodeAt(prefixLen) === after.charCodeAt(prefixLen)) {
+    prefixLen += 1;
+  }
+  if (
+    prefixLen > 0 &&
+    isHighSurrogate(before.charCodeAt(prefixLen - 1)) &&
+    ((prefixLen < before.length && isLowSurrogate(before.charCodeAt(prefixLen))) ||
+      (prefixLen < after.length && isLowSurrogate(after.charCodeAt(prefixLen))))
+  ) {
+    prefixLen -= 1;
+  }
+
+  const maxSuffix = minLen - prefixLen;
+  let suffixLen = 0;
+  while (
+    suffixLen < maxSuffix &&
+    before.charCodeAt(before.length - 1 - suffixLen) === after.charCodeAt(after.length - 1 - suffixLen)
+  ) {
+    suffixLen += 1;
+  }
+  if (
+    suffixLen > 0 &&
+    isLowSurrogate(before.charCodeAt(before.length - suffixLen)) &&
+    ((before.length - suffixLen > 0 && isHighSurrogate(before.charCodeAt(before.length - suffixLen - 1))) ||
+      (after.length - suffixLen > 0 && isHighSurrogate(after.charCodeAt(after.length - suffixLen - 1))))
+  ) {
+    suffixLen -= 1;
+  }
+
+  const prefix = before.slice(0, prefixLen);
+  const midBefore = before.slice(prefixLen, before.length - suffixLen);
+  const midAfter = after.slice(prefixLen, after.length - suffixLen);
+  const suffix = before.slice(before.length - suffixLen);
+
+  const clipSide = (text: string, limit: number, fromEnd: boolean): string => {
+    if (text.length <= limit) return text;
+    if (fromEnd) {
+      let start = text.length - limit;
+      if (start > 0 && isLowSurrogate(text.charCodeAt(start)) && isHighSurrogate(text.charCodeAt(start - 1))) {
+        start += 1;
+      }
+      return `…${text.slice(start)}`;
+    }
+    let end = limit;
+    if (end > 0 && end < text.length && isHighSurrogate(text.charCodeAt(end - 1))) {
+      end -= 1;
+    }
+    return `${text.slice(0, end)}…`;
+  };
+
+  const ctxLimit = Math.max(12, Math.floor(maxChars / 4));
+  const midLimit = Math.max(24, Math.floor(maxChars / 2));
+  const displayPrefix = clipSide(prefix, ctxLimit, true);
+  const displaySuffix = clipSide(suffix, ctxLimit, false);
+  const displayBefore = clipSide(midBefore, midLimit, false);
+  const displayAfter = clipSide(midAfter, midLimit, false);
+
+  const parts = [displayPrefix];
+  if (displayBefore.length > 0) {
+    parts.push(`[-${displayBefore}-]`);
+  }
+  if (displayAfter.length > 0) {
+    parts.push(`[+${displayAfter}+]`);
+  }
+  parts.push(displaySuffix);
+
+  return {
+    before: midBefore,
+    after: midAfter,
+    changed: true,
+    summary: parts.join(""),
+  };
 }

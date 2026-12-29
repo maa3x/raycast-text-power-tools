@@ -9,6 +9,53 @@ export interface ConvertDataTypesOptions {
   inputFormat?: DataTypeInputFormat;
   schema: string;
   onError?: DataTypeErrorMode;
+  customNullValues?: string;
+}
+
+interface ParsedNullRules {
+  globalNulls: Set<string>;
+  columnNulls: Map<string, Set<string>>;
+}
+
+function parseCustomNullValues(raw: string | undefined): ParsedNullRules {
+  const globalNulls = new Set<string>();
+  const columnNulls = new Map<string, Set<string>>();
+  if (!raw || !raw.trim()) {
+    return { globalNulls, columnNulls };
+  }
+  for (const part of raw.split(",")) {
+    const token = part.trim();
+    if (!token) {
+      continue;
+    }
+    const colonIdx = token.indexOf(":");
+    if (colonIdx > 0 && colonIdx < token.length - 1) {
+      const col = token.slice(0, colonIdx).trim();
+      const val = token.slice(colonIdx + 1).trim();
+      if (col && val && !UNSAFE_KEYS.has(col)) {
+        let set = columnNulls.get(col);
+        if (!set) {
+          set = new Set<string>();
+          columnNulls.set(col, set);
+        }
+        set.add(val);
+        continue;
+      }
+    }
+    globalNulls.add(token);
+  }
+  return { globalNulls, columnNulls };
+}
+
+function isCustomNullValue(value: unknown, field: string, rules: ParsedNullRules): boolean {
+  if (typeof value !== "string") {
+    return false;
+  }
+  const trimmed = value.trim();
+  if (rules.columnNulls.get(field)?.has(trimmed)) {
+    return true;
+  }
+  return rules.globalNulls.has(trimmed);
 }
 
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -203,9 +250,13 @@ function convertFieldValue(
   targetType: DataTypeTarget,
   field: string,
   rowNumber: number,
+  nullRules?: ParsedNullRules,
 ): { converted?: unknown; error?: string } {
   // Preserve explicit null without coercion
   if (value === null) {
+    return { converted: null };
+  }
+  if (nullRules && isCustomNullValue(value, field, nullRules)) {
     return { converted: null };
   }
 
@@ -365,6 +416,7 @@ export function convertDataTypes(input: string, options: ConvertDataTypesOptions
   }
 
   const schema = parseSchema(options.schema);
+  const nullRules = parseCustomNullValues(options.customNullValues);
   const inputFormat = options.inputFormat ?? "auto";
   const onError = options.onError ?? "strict";
 
@@ -409,7 +461,7 @@ export function convertDataTypes(input: string, options: ConvertDataTypesOptions
       if (!hasOwn(row, key)) {
         continue;
       }
-      const res = convertFieldValue(val, targetType, key, rowNumber);
+      const res = convertFieldValue(val, targetType, key, rowNumber, nullRules);
       if (res.error) {
         if (onError === "strict") {
           throw new Error(res.error);

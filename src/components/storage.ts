@@ -1,9 +1,13 @@
 import { LocalStorage } from "@raycast/api";
 import {
-  SENSITIVE_HISTORY_SKIP_IDS,
+  DEFAULT_OUTPUT_HISTORY_RETENTION,
   OutputHistoryEntry,
+  OutputHistoryRetentionPolicy,
+  SENSITIVE_HISTORY_SKIP_IDS,
   parseOutputHistory,
   prependOutputHistory,
+  previewOutputHistoryRetention,
+  validateOutputHistoryRetentionPolicy,
 } from "../lib/outputHistory";
 import { PipelineDefinition, PipelineStep, savedStep } from "../lib/pipelines";
 import {
@@ -23,6 +27,7 @@ import { SavedCommandParamsMap, filterPersistableParams, parseSavedCommandParams
 import {
   HistoryClearScope,
   HistoryEntry,
+  HistoryEntryCategory,
   filterHistoryEntries,
   getHistoryKeyCategory,
   shouldClearHistoryKey,
@@ -95,6 +100,7 @@ const PIPELINES_KEY = "pipelines.v1";
 const LAST_PARAMS_KEY = "lastParams.v1";
 const LAST_OPERATION_KEY = "lastOperation.v1";
 const OUTPUT_HISTORY_KEY = "outputHistory.v1";
+const OUTPUT_HISTORY_RETENTION_KEY = "outputHistoryRetention.v1";
 export const MIN_SLOT_ID = 1;
 export const MAX_SLOT_ID = 5;
 
@@ -149,6 +155,127 @@ export async function pushHistory(key: string, value: string, nowMs = Date.now()
   const deduped = existing.filter((entry) => getHistoryEntryValue(entry) !== value);
   const next: HistoryEntry[] = [{ value, createdAt: nowMs }, ...deduped].slice(0, MAX_HISTORY_ITEMS);
   await LocalStorage.setItem(key, JSON.stringify(next));
+}
+
+export interface ClearHistoryKeyPlan {
+  key: string;
+  category: HistoryEntryCategory;
+  rawSnapshot: string | undefined;
+  kept: HistoryEntry[];
+  removedCount: number;
+}
+
+export interface ClearHistoryPlan {
+  scope: HistoryClearScope;
+  olderThanDays: number;
+  nowMs: number;
+  keys: ClearHistoryKeyPlan[];
+  counts: {
+    filter: number;
+    extract: number;
+    total: number;
+  };
+}
+
+export interface ApplyClearHistoryResult {
+  status: "cleared" | "conflict" | "partial_failure" | "nothing_to_clear";
+  deletedCounts: {
+    filter: number;
+    extract: number;
+    total: number;
+  };
+  failedKeys: string[];
+}
+
+export async function planClearHistory(
+  keys: readonly string[],
+  options: ClearHistoryOptions = {},
+): Promise<ClearHistoryPlan> {
+  const scope = options.scope ?? "both";
+  const olderThanDays = options.olderThanDays ?? 0;
+
+  if (!Number.isFinite(olderThanDays) || olderThanDays < 0) {
+    throw new Error("olderThanDays must be a non-negative number.");
+  }
+
+  const nowMs = options.now ?? Date.now();
+  const keyPlans: ClearHistoryKeyPlan[] = [];
+  const counts = { filter: 0, extract: 0, total: 0 };
+
+  for (const key of keys) {
+    if (!shouldClearHistoryKey(key, scope)) {
+      continue;
+    }
+    const category = getHistoryKeyCategory(key);
+    if (!category) {
+      continue;
+    }
+    const rawSnapshot = await LocalStorage.getItem<string>(key);
+    if (!rawSnapshot) {
+      keyPlans.push({ key, category, rawSnapshot, kept: [], removedCount: 0 });
+      continue;
+    }
+    const parsed = requireStoredArray(key, parseStoredJson(key, rawSnapshot));
+    const entries = parsed.filter(isValidHistoryEntry);
+    const { kept, removed } = filterHistoryEntries(entries, {
+      scope,
+      entryCategory: category,
+      olderThanDays,
+      now: nowMs,
+    });
+    counts[category] += removed.length;
+    counts.total += removed.length;
+    keyPlans.push({ key, category, rawSnapshot, kept, removedCount: removed.length });
+  }
+
+  return { scope, olderThanDays, nowMs, keys: keyPlans, counts };
+}
+
+export async function applyClearHistoryPlan(plan: ClearHistoryPlan): Promise<ApplyClearHistoryResult> {
+  if (plan.counts.total === 0) {
+    return {
+      status: "nothing_to_clear",
+      deletedCounts: { filter: 0, extract: 0, total: 0 },
+      failedKeys: [],
+    };
+  }
+
+  for (const keyPlan of plan.keys) {
+    const currentRaw = await LocalStorage.getItem<string>(keyPlan.key);
+    if (currentRaw !== keyPlan.rawSnapshot) {
+      return {
+        status: "conflict",
+        deletedCounts: { filter: 0, extract: 0, total: 0 },
+        failedKeys: [],
+      };
+    }
+  }
+
+  const deletedCounts = { filter: 0, extract: 0, total: 0 };
+  const failedKeys: string[] = [];
+
+  for (const keyPlan of plan.keys) {
+    if (keyPlan.removedCount === 0) {
+      continue;
+    }
+    try {
+      if (keyPlan.kept.length === 0) {
+        await LocalStorage.removeItem(keyPlan.key);
+      } else {
+        await LocalStorage.setItem(keyPlan.key, JSON.stringify(keyPlan.kept));
+      }
+      deletedCounts[keyPlan.category] += keyPlan.removedCount;
+      deletedCounts.total += keyPlan.removedCount;
+    } catch {
+      failedKeys.push(keyPlan.key);
+    }
+  }
+
+  if (failedKeys.length > 0) {
+    return { status: "partial_failure", deletedCounts, failedKeys };
+  }
+
+  return { status: "cleared", deletedCounts, failedKeys: [] };
 }
 
 export async function clearHistory(keys: readonly string[], options: ClearHistoryOptions = {}): Promise<void> {
@@ -296,6 +423,39 @@ export async function toggleFavoriteCommand(commandId: string): Promise<string[]
   return next;
 }
 
+export type FavoriteMoveDirection = "up" | "down";
+
+export async function setFavoriteOrder(ids: readonly string[]): Promise<string[]> {
+  const seen = new Set<string>();
+  const next: string[] = [];
+  for (const id of ids) {
+    if (typeof id === "string" && id.length > 0 && !seen.has(id)) {
+      seen.add(id);
+      next.push(id);
+    }
+  }
+  await LocalStorage.setItem(COMMAND_FAVORITES_KEY, JSON.stringify(next));
+  return next;
+}
+
+export async function moveFavoriteCommand(commandId: string, direction: FavoriteMoveDirection): Promise<string[]> {
+  const favorites = await getFavoriteCommands();
+  const index = favorites.indexOf(commandId);
+  if (index === -1) {
+    return favorites;
+  }
+  const targetIndex = direction === "up" ? index - 1 : index + 1;
+  if (targetIndex < 0 || targetIndex >= favorites.length) {
+    return favorites;
+  }
+  const next = [...favorites];
+  const tmp = next[index];
+  next[index] = next[targetIndex];
+  next[targetIndex] = tmp;
+  await LocalStorage.setItem(COMMAND_FAVORITES_KEY, JSON.stringify(next));
+  return next;
+}
+
 export async function clearFavoriteCommands(): Promise<void> {
   await LocalStorage.removeItem(COMMAND_FAVORITES_KEY);
 }
@@ -417,7 +577,16 @@ export async function getOutputHistory(): Promise<OutputHistoryEntry[]> {
     return [];
   }
   requireStoredArray(OUTPUT_HISTORY_KEY, parseStoredJson(OUTPUT_HISTORY_KEY, raw));
-  return parseOutputHistory(raw);
+  const policy = await getOutputHistoryRetentionPolicy().catch(() => DEFAULT_OUTPUT_HISTORY_RETENTION);
+  return parseOutputHistory(raw, policy.maxItems);
+}
+
+export interface RecordOutputHistoryResult {
+  saved: boolean;
+  entryId?: string;
+  entries?: OutputHistoryEntry[];
+  reason?: "empty_entry" | "corrupt_storage" | "write_error";
+  error?: unknown;
 }
 
 export async function recordOutputHistoryEntry(entry: OutputHistoryEntry | null): Promise<OutputHistoryEntry[]> {
@@ -425,9 +594,25 @@ export async function recordOutputHistoryEntry(entry: OutputHistoryEntry | null)
   if (entry === null) {
     return existing;
   }
-  const next = prependOutputHistory(existing, entry);
+  const policy = await getOutputHistoryRetentionPolicy().catch(() => DEFAULT_OUTPUT_HISTORY_RETENTION);
+  const next = prependOutputHistory(existing, entry, policy.maxItems);
   await LocalStorage.setItem(OUTPUT_HISTORY_KEY, JSON.stringify(next));
   return next;
+}
+
+export async function recordOutputHistoryEntrySafe(
+  entry: OutputHistoryEntry | null,
+): Promise<RecordOutputHistoryResult> {
+  if (entry === null) {
+    return { saved: false, reason: "empty_entry" };
+  }
+  try {
+    const entries = await recordOutputHistoryEntry(entry);
+    return { saved: true, entryId: entry.id, entries };
+  } catch (err) {
+    const reason = err instanceof CorruptStorageError ? "corrupt_storage" : "write_error";
+    return { saved: false, reason, error: err };
+  }
 }
 
 export async function deleteOutputHistoryEntry(id: string): Promise<OutputHistoryEntry[]> {
@@ -439,6 +624,46 @@ export async function deleteOutputHistoryEntry(id: string): Promise<OutputHistor
 
 export async function clearOutputHistory(): Promise<void> {
   await LocalStorage.removeItem(OUTPUT_HISTORY_KEY);
+}
+
+export async function getOutputHistoryRetentionPolicy(): Promise<OutputHistoryRetentionPolicy> {
+  const raw = await LocalStorage.getItem<string>(OUTPUT_HISTORY_RETENTION_KEY);
+  if (!raw) {
+    return { ...DEFAULT_OUTPUT_HISTORY_RETENTION };
+  }
+  const parsed = requireStoredObject(OUTPUT_HISTORY_RETENTION_KEY, parseStoredJson(OUTPUT_HISTORY_RETENTION_KEY, raw));
+  const maxItems = parsed.maxItems;
+  const maxAgeDays = parsed.maxAgeDays;
+  if (typeof maxItems !== "number" || typeof maxAgeDays !== "number") {
+    throw new CorruptStorageError(OUTPUT_HISTORY_RETENTION_KEY);
+  }
+  return validateOutputHistoryRetentionPolicy({ maxItems, maxAgeDays });
+}
+
+export async function saveOutputHistoryRetentionPolicy(
+  policy: OutputHistoryRetentionPolicy,
+): Promise<OutputHistoryRetentionPolicy> {
+  const valid = validateOutputHistoryRetentionPolicy(policy);
+  await LocalStorage.setItem(OUTPUT_HISTORY_RETENTION_KEY, JSON.stringify(valid));
+  return valid;
+}
+
+export async function applyOutputHistoryRetention(
+  policy: OutputHistoryRetentionPolicy,
+  nowMs = Date.now(),
+): Promise<{ policy: OutputHistoryRetentionPolicy; removedCount: number; keptCount: number }> {
+  const valid = validateOutputHistoryRetentionPolicy(policy);
+  const existing = await getOutputHistory();
+  const preview = previewOutputHistoryRetention(existing, valid, nowMs);
+  await saveOutputHistoryRetentionPolicy(valid);
+  if (preview.removedCount > 0) {
+    await LocalStorage.setItem(OUTPUT_HISTORY_KEY, JSON.stringify(preview.kept));
+  }
+  return {
+    policy: valid,
+    removedCount: preview.removedCount,
+    keptCount: preview.kept.length,
+  };
 }
 
 // --- Named Tool Presets ---

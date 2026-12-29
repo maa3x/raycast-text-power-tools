@@ -4,6 +4,12 @@ import { parseCsvRows } from "../csv";
 
 export type TablePaddingMode = "padded" | "compact" | "markdown";
 export type TableColumnAlignment = "none" | "left" | "center" | "right";
+export type TableRaggedPolicy = "pad" | "error";
+
+export interface FormatTableOptions {
+  transpose?: boolean;
+  raggedPolicy?: TableRaggedPolicy;
+}
 
 function parseCsvForTable(input: string): string[][] {
   try {
@@ -79,21 +85,49 @@ export function formatContentAsTable(
   splitChar: string,
   padAlignCharOrMode: boolean | TablePaddingMode,
   alignments?: string,
+  options: FormatTableOptions = {},
 ): string {
   if (!splitChar) {
     throw new Error("Delimiter cannot be empty.");
   }
   const mode: TablePaddingMode =
     typeof padAlignCharOrMode === "string" ? padAlignCharOrMode : padAlignCharOrMode ? "padded" : "compact";
+  const raggedPolicy: TableRaggedPolicy = options.raggedPolicy === "error" ? "error" : "pad";
 
   if (input === "") {
     return "";
   }
 
-  const rawRows: string[][] =
+  let rawRows: string[][] =
     splitChar === ","
       ? parseCsvForTable(input)
       : splitLinesPreserveEmpty(input).map((line) => line.split(splitChar).map((val) => val.trim()));
+
+  if (rawRows.length > 0) {
+    const expectedCols = rawRows[0].length;
+    if (raggedPolicy === "error") {
+      for (let r = 1; r < rawRows.length; r++) {
+        if (rawRows[r].length !== expectedCols) {
+          throw new Error(
+            `Ragged table row ${r + 1}: expected ${expectedCols} column${expectedCols === 1 ? "" : "s"}, got ${rawRows[r].length}.`,
+          );
+        }
+      }
+    }
+
+    if (options.transpose) {
+      const maxCols = Math.max(...rawRows.map((row) => row.length));
+      const transposed: string[][] = [];
+      for (let c = 0; c < maxCols; c++) {
+        const colRow: string[] = [];
+        for (let r = 0; r < rawRows.length; r++) {
+          colRow.push(rawRows[r][c] ?? "");
+        }
+        transposed.push(colRow);
+      }
+      rawRows = transposed;
+    }
+  }
 
   const maxColumnLengths: number[] = [];
   const splitRows: Array<Array<{ text: string; width: number }>> = rawRows.map((cellsRaw) => {

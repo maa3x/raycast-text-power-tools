@@ -1,5 +1,12 @@
-import { EncodingMode, convertEncoding } from "../../transforms/convert/encoding";
+import { BomMode, EncodingMode, convertEncoding } from "../../transforms/convert/encoding";
 import { CommandDefinition } from "../../types";
+
+function parseBomMode(raw: string | undefined): BomMode {
+  if (raw === "add" || raw === "strip") {
+    return raw;
+  }
+  return "keep";
+}
 
 const ENCODING_MODES: readonly EncodingMode[] = [
   "toUtf8Hex",
@@ -57,6 +64,19 @@ export const convertEncodingCommand: CommandDefinition = {
         { title: "Fix Mojibake (UTF-8 → Latin-1)", value: "fixMojibakeUtf8ToLatin1" },
       ],
     },
+    {
+      name: "bomMode",
+      label: "BOM Handling",
+      type: "select",
+      defaultValue: "keep",
+      inline: false,
+      options: [
+        { title: "Keep as-is", value: "keep" },
+        { title: "Add BOM", value: "add" },
+        { title: "Strip BOM", value: "strip" },
+      ],
+    },
   ],
-  execute: (ctx) => convertEncoding(ctx.input, parseEncodingMode(ctx.params.mode), ctx.settings),
+  execute: (ctx) =>
+    convertEncoding(ctx.input, parseEncodingMode(ctx.params.mode), ctx.settings, parseBomMode(ctx.params.bomMode)),
 };

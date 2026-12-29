@@ -16,6 +16,7 @@ const FLAG_OPTIONS = [
   { title: "gim (global, insensitive, multiline)", value: "gim" },
   { title: "g (global)", value: "g" },
   { title: "gi (global, insensitive)", value: "gi" },
+  { title: "gu (global, unicode)", value: "gu" },
   { title: "gms (global, multiline, dotAll)", value: "gms" },
   { title: "gims (all flags)", value: "gims" },
 ];
@@ -92,7 +93,10 @@ export function RegexTesterView({ command, initialInput, chainSteps, onUseAsInpu
 
   async function sendMatches(mode: "copy" | "paste", output = allMatchesText) {
     try {
-      await deliverResult(command, { output, history }, mode);
+      const delivery = await deliverResult(command, { output, history }, mode);
+      if (delivery.status === "cancelled") {
+        return;
+      }
       await recordUse();
     } catch (error) {
       await showFailureToast(error, { title: "Could not deliver matches" });

@@ -34,10 +34,26 @@ export const separateWordsCommand: CommandDefinition = {
         { title: "Separate Numbers", value: "split" },
       ],
     },
+    {
+      name: "compoundWords",
+      label: "Compound Words Dictionary",
+      type: "text",
+      placeholder: "OAuth2, GraphQL",
+      required: false,
+      inline: false,
+    },
   ],
   execute: (ctx) => {
     const sep =
       ctx.params.separator === "forwardSlash" || ctx.params.separator === "backslash" ? ctx.params.separator : "space";
-    return { output: separateWords(ctx.input, sep, ctx.params.customSeparator, ctx.params.digits === "split") };
+    return {
+      output: separateWords(
+        ctx.input,
+        sep,
+        ctx.params.customSeparator,
+        ctx.params.digits === "split",
+        ctx.params.compoundWords,
+      ),
+    };
   },
 };

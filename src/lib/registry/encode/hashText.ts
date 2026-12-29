@@ -1,4 +1,4 @@
-import { HashAlgorithm, HashMode, HashOutputFormat, hashText } from "../../transforms/encode/hash";
+import { HashAlgorithm, HashMode, HashOutputFormat, hashTextWithVerification } from "../../transforms/encode/hash";
 import { CommandDefinition } from "../../types";
 
 export const hashTextCommand: CommandDefinition = {
@@ -9,7 +9,7 @@ export const hashTextCommand: CommandDefinition = {
   category: "EncodeDecode",
   kind: "transform",
   customView: "optionList",
-  keywords: ["hash", "digest", "checksum", "md5", "sha1", "sha224", "sha256", "sha384", "sha512", "random"],
+  keywords: ["hash", "digest", "checksum", "file", "md5", "sha1", "sha224", "sha256", "sha384", "sha512", "random"],
   parameters: [
     {
       name: "algorithm",
@@ -35,6 +35,7 @@ export const hashTextCommand: CommandDefinition = {
         { title: "Whole text", value: "whole" },
         { title: "Each line", value: "eachLine" },
         { title: "Random hashes", value: "random" },
+        { title: "Local file(s)", value: "file" },
       ],
     },
     {
@@ -56,19 +57,36 @@ export const hashTextCommand: CommandDefinition = {
         { title: "Base64", value: "base64" },
       ],
     },
+    {
+      name: "expectedHash",
+      label: "Expected Hash (Verify)",
+      type: "text",
+      placeholder: "Optional digest to compare against",
+      required: false,
+      inline: false,
+      persist: false,
+    },
   ],
   execute: (ctx) => {
     const allowed: HashAlgorithm[] = ["md5", "sha1", "sha224", "sha256", "sha384", "sha512"];
     const algorithm: HashAlgorithm = allowed.includes(ctx.params.algorithm as HashAlgorithm)
       ? (ctx.params.algorithm as HashAlgorithm)
       : "sha256";
-    const mode: HashMode = ctx.params.mode === "eachLine" || ctx.params.mode === "random" ? ctx.params.mode : "whole";
+    const mode: HashMode =
+      ctx.params.mode === "eachLine" || ctx.params.mode === "random" || ctx.params.mode === "file"
+        ? ctx.params.mode
+        : "whole";
     const outputFormat: HashOutputFormat =
       ctx.params.outputFormat === "hexUpper" || ctx.params.outputFormat === "base64"
         ? ctx.params.outputFormat
         : "hexLower";
-    return {
-      output: hashText(ctx.input, algorithm, mode, ctx.params.count, outputFormat),
-    };
+    return hashTextWithVerification(
+      ctx.input,
+      algorithm,
+      mode,
+      ctx.params.count,
+      outputFormat,
+      ctx.params.expectedHash,
+    );
   },
 };

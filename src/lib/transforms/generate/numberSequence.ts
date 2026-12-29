@@ -1,7 +1,11 @@
 import RomanNumeral from "js-roman-numerals";
-import { MAX_PAD_LENGTH, normalizeCount } from "../../params";
+import { MAX_GENERATED_COUNT, MAX_PAD_LENGTH, normalizeCount } from "../../params";
 import { TransformSettings, joinLines } from "../../types";
 import { NumeralSystem } from "../numbers";
+
+export interface NumberSequenceOptions {
+  endValue?: bigint;
+}
 
 function padMagnitude(value: string, isNegative: boolean, padWidth: number): string {
   if (padWidth <= 0) {
@@ -18,6 +22,7 @@ export function generateNumberSequence(
   count: number,
   settings: TransformSettings,
   padWidth = 0,
+  options: NumberSequenceOptions = {},
 ): string {
   if (increment === 0n) {
     throw new Error("Increment must be a non-zero number.");
@@ -28,7 +33,29 @@ export function generateNumberSequence(
   if (padWidth > MAX_PAD_LENGTH) {
     throw new Error(`Pad width cannot exceed ${MAX_PAD_LENGTH}.`);
   }
-  const n = normalizeCount(count);
+
+  let n: number;
+  if (options.endValue !== undefined) {
+    const end = options.endValue;
+    if (increment > 0n && end < start) {
+      throw new Error("Step must move toward End Value (use a negative step when End Value < Start).");
+    }
+    if (increment < 0n && end > start) {
+      throw new Error("Step must move toward End Value (use a positive step when End Value > Start).");
+    }
+    const distance = increment > 0n ? end - start : start - end;
+    const stepMag = increment > 0n ? increment : -increment;
+    const itemsBig = distance / stepMag + 1n;
+    if (itemsBig > BigInt(MAX_GENERATED_COUNT)) {
+      throw new Error(
+        `Sequence from Start to End Value would generate ${itemsBig} items (maximum is ${MAX_GENERATED_COUNT}).`,
+      );
+    }
+    n = Number(itemsBig);
+  } else {
+    n = normalizeCount(count);
+  }
+
   const items: string[] = [];
   let current = start;
   for (let i = 0; i < n; i++) {

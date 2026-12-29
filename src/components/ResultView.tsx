@@ -1,13 +1,32 @@
-import { pasteShortcut, syntaxHighlightShortcut, toggleDiffShortcut, useAsInputShortcut } from "./shortcuts";
-import { Action, ActionPanel, Detail, Icon, Keyboard, Toast, showToast, useNavigation } from "@raycast/api";
+import {
+  pasteShortcut,
+  shortcutHelpShortcut,
+  syntaxHighlightShortcut,
+  toggleDiffShortcut,
+  useAsInputShortcut,
+} from "./shortcuts";
+import {
+  Action,
+  ActionPanel,
+  Alert,
+  Detail,
+  Icon,
+  Keyboard,
+  Toast,
+  confirmAlert,
+  showToast,
+  useNavigation,
+} from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
 import { useMemo, useState } from "react";
-import { formatUnifiedDiff } from "../lib/diff";
+import { formatInlineChangeHighlight, formatUnifiedDiff } from "../lib/diff";
+import { STATUS_INDICATORS } from "../lib/icons";
 import { PipelineStep } from "../lib/pipelines";
 import { getSafeFence } from "../lib/text";
 import { buildColorPreviewMarkdown } from "../lib/transforms/convert";
-import { CommandDefinition, ExecutionResult } from "../lib/types";
+import { CommandDefinition, DuplicateKeyOccurrence, ExecutionResult } from "../lib/types";
 import { SavePipelineForm } from "./SavePipelineForm";
+import { ShortcutHelpView } from "./ShortcutHelpView";
 import { SuspiciousPositionsView } from "./SuspiciousPositionsView";
 import { deliverResult } from "./executor";
 import { getDefaultResultViewMode } from "./settings";
@@ -17,6 +36,8 @@ interface ResultViewProps {
   result: ExecutionResult;
   input?: string;
   inputSourceLabel?: string;
+  effectiveParams?: Record<string, string>;
+  coverageLabel?: string;
   statusLabel?: "Full Result" | "Sample" | "Source" | string;
   chainSteps?: PipelineStep[];
   onUseAsInput?: (text: string) => void | boolean | Promise<void | boolean>;
@@ -198,11 +219,79 @@ function detectLanguage(command: CommandDefinition, output: string): HighlightLa
   return "text";
 }
 
+export function formatDuplicateKeysSummary(duplicateKeys?: DuplicateKeyOccurrence[]): string[] {
+  if (!duplicateKeys || duplicateKeys.length === 0) {
+    return [];
+  }
+  return duplicateKeys.map((entry) => {
+    const locs = entry.occurrences.map((loc) => `line ${loc.line}, col ${loc.column}`).join("; ");
+    return `\`${entry.key}\` (${locs})`;
+  });
+}
+
+export function buildManualConfirmationMarkdown(result: {
+  requiresManualConfirmation?: boolean;
+  confirmationReason?: string;
+  warning?: string;
+  duplicateKeys?: DuplicateKeyOccurrence[];
+}): string {
+  if (!result.requiresManualConfirmation) {
+    return "";
+  }
+  const reason = result.confirmationReason ?? result.warning ?? "Manual review required before delivering this output.";
+  const dupLines = formatDuplicateKeysSummary(result.duplicateKeys);
+  const parts = [`> **Manual Confirmation Required:** ${reason}`];
+  if (dupLines.length > 0) {
+    parts.push(`**Duplicate key locations:**\n${dupLines.map((line) => `- ${line}`).join("\n")}`);
+  }
+  return parts.join("\n\n");
+}
+
+export async function confirmManualResultAction(
+  result: {
+    requiresManualConfirmation?: boolean;
+    confirmationReason?: string;
+    warning?: string;
+    duplicateKeys?: DuplicateKeyOccurrence[];
+  },
+  actionLabel: "copy" | "paste" | "use as input",
+): Promise<boolean> {
+  if (!result.requiresManualConfirmation) {
+    return true;
+  }
+  const reason = result.confirmationReason ?? result.warning ?? "This output requires manual confirmation.";
+  const dupSummary = (result.duplicateKeys ?? [])
+    .map((entry) => {
+      const locs = entry.occurrences.map((loc) => `L${loc.line}:C${loc.column}`).join(", ");
+      return `- "${entry.key}" (${locs})`;
+    })
+    .join("\n");
+  const messageParts = [reason];
+  if (dupSummary) {
+    messageParts.push(dupSummary);
+  }
+  messageParts.push(`Proceed to ${actionLabel} this raw output anyway?`);
+  const actionTitle =
+    actionLabel === "copy" ? "Copy Raw Output" : actionLabel === "paste" ? "Paste Raw Output" : "Use Output as Input";
+  try {
+    return await confirmAlert({
+      title: "Manual confirmation required",
+      message: messageParts.join("\n\n"),
+      primaryAction: { title: actionTitle, style: Alert.ActionStyle.Destructive },
+      dismissAction: { title: "Cancel", style: Alert.ActionStyle.Cancel },
+    });
+  } catch {
+    return false;
+  }
+}
+
 export function ResultView({
   command,
   result,
   input,
   inputSourceLabel,
+  effectiveParams,
+  coverageLabel,
   statusLabel = "Full Result",
   chainSteps,
   onUseAsInput,
@@ -225,9 +314,26 @@ export function ResultView({
   const diffFence = useMemo(() => getSafeFence(diffResult?.diff ?? ""), [diffResult]);
 
   const markdown = useMemo(() => {
+    const manualConfirmationNote = buildManualConfirmationMarkdown(result);
+    const paramPairs = effectiveParams
+      ? Object.entries(effectiveParams).filter(([, v]) => v !== undefined && v !== "")
+      : [];
+    const paramsLine =
+      paramPairs.length > 0
+        ? `**Parameters:** ${paramPairs.map(([k, v]) => `${k}: \`${v.replace(/\r?\n/g, "↵")}\``).join(", ")}`
+        : "";
+    const metaHeader = [
+      inputSourceLabel && input !== undefined ? `**Input Source:** ${inputSourceLabel}` : "",
+      paramsLine,
+      coverageLabel ? `**Coverage:** ${coverageLabel}` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
     const sections = [
       `### ${command.title}`,
-      result.warning ? `> **Warning:** ${result.warning}` : "",
+      metaHeader,
+      manualConfirmationNote || (result.warning ? `> **Warning:** ${result.warning}` : ""),
       result.message ? `_${result.message}_` : "",
     ];
 
@@ -235,11 +341,28 @@ export function ResultView({
       if (!diffResult.changed) {
         sections.push("No changes — output matches input.");
       } else {
-        sections.push(`**Diff:** +${diffResult.added} / -${diffResult.removed} lines`);
+        const approxSuffix = diffResult.approximate ? " (approximate)" : "";
+        sections.push(`**Diff:** +${diffResult.added} / -${diffResult.removed} lines${approxSuffix}`);
         sections.push(`${diffFence}diff\n${diffResult.diff}\n${diffFence}`);
       }
     } else {
       sections.push(`${fence}${activeLanguage}\n${display || "(empty)"}\n${fence}`);
+      if (
+        input !== undefined &&
+        input !== display &&
+        input.length <= 240 &&
+        display.length <= 240 &&
+        !input.includes("\n") &&
+        !display.includes("\n")
+      ) {
+        const inline = formatInlineChangeHighlight(input, display);
+        if (inline.changed) {
+          const inlineFence = getSafeFence(`${inline.before}\n${inline.after}`);
+          sections.push(
+            `**Inline Change:**\n${inlineFence}text\n- ${inline.before}\n+ ${inline.after}\n${inlineFence}`,
+          );
+        }
+      }
     }
     if (result.report) {
       const reportFence = getSafeFence(result.report);
@@ -253,9 +376,11 @@ export function ResultView({
   }, [
     command.id,
     command.title,
-    result.warning,
-    result.message,
-    result.report,
+    input,
+    inputSourceLabel,
+    effectiveParams,
+    coverageLabel,
+    result,
     showDiff,
     diffResult,
     diffFence,
@@ -285,8 +410,26 @@ export function ResultView({
           ) : null}
           {input !== undefined ? <Detail.Metadata.Label title="Input" text={formatStats(input)} /> : null}
           <Detail.Metadata.Label title="Output" text={formatStats(display)} />
+          {coverageLabel ? <Detail.Metadata.Label title="Coverage" text={coverageLabel} icon={Icon.Info} /> : null}
+          {result.requiresManualConfirmation ? (
+            <Detail.Metadata.Label
+              title="Confirmation"
+              text={STATUS_INDICATORS.manualConfirmation.label}
+              icon={Icon.ExclamationMark}
+            />
+          ) : null}
+          {result.approximateDiff ? (
+            <Detail.Metadata.Label
+              title="Diff Accuracy"
+              text={STATUS_INDICATORS.approximate.label}
+              icon={Icon.Warning}
+            />
+          ) : null}
           {showDiff && diffResult && diffResult.changed ? (
-            <Detail.Metadata.Label title="Changes" text={`+${diffResult.added} / -${diffResult.removed} lines`} />
+            <Detail.Metadata.Label
+              title="Changes"
+              text={`+${diffResult.added} / -${diffResult.removed} lines${diffResult.approximate ? " (approximate)" : ""}`}
+            />
           ) : null}
         </Detail.Metadata>
       }
@@ -299,6 +442,9 @@ export function ResultView({
               icon={Icon.Clipboard}
               onAction={async () => {
                 try {
+                  if (!(await confirmManualResultAction(result, "copy"))) {
+                    return;
+                  }
                   await deliverResult(command, result, "copy", { useHUD: true });
                 } catch (err) {
                   await showFailureToast(err, { title: "Failed to copy result" });
@@ -313,6 +459,9 @@ export function ResultView({
                 icon={Icon.Document}
                 onAction={async () => {
                   try {
+                    if (!(await confirmManualResultAction(result, "paste"))) {
+                      return;
+                    }
                     await deliverResult(command, result, "paste", { useHUD: true });
                   } catch (err) {
                     await showFailureToast(err, { title: "Failed to paste result" });
@@ -325,6 +474,9 @@ export function ResultView({
                 shortcut={Keyboard.Shortcut.Common.Copy}
                 onAction={async () => {
                   try {
+                    if (!(await confirmManualResultAction(result, "copy"))) {
+                      return;
+                    }
                     await deliverResult(command, result, "copy", { useHUD: true });
                   } catch (err) {
                     await showFailureToast(err, { title: "Failed to copy result" });
@@ -364,6 +516,9 @@ export function ResultView({
               shortcut={useAsInputShortcut}
               onAction={async () => {
                 try {
+                  if (!(await confirmManualResultAction(result, "use as input"))) {
+                    return;
+                  }
                   const ok = await onUseAsInput(display);
                   if (ok !== false) {
                     await showToast({ style: Toast.Style.Success, title: "Result loaded as input" });
@@ -387,6 +542,9 @@ export function ResultView({
               icon={Icon.Clipboard}
               onAction={async () => {
                 try {
+                  if (!(await confirmManualResultAction(result, "copy"))) {
+                    return;
+                  }
                   await deliverResult(
                     command,
                     { ...result, copyOnly: true, message: "Copied matched text to clipboard" },
@@ -408,6 +566,50 @@ export function ResultView({
               />
             ))}
           </ActionPanel.Submenu>
+          <Action
+            title="Shortcut Help"
+            icon={Icon.QuestionMarkCircle}
+            shortcut={shortcutHelpShortcut}
+            onAction={() =>
+              push(
+                <ShortcutHelpView
+                  screenTitle={`Result — ${command.title}`}
+                  shiftRMeaning="Not bound on Result View (use Cmd+E / Ctrl+E to change parameters)."
+                  entries={[
+                    {
+                      shortcut: "Cmd/Ctrl+Shift+Enter",
+                      action: "Paste result",
+                      note: result.copyOnly ? "Disabled (copy-only)" : "Active",
+                    },
+                    { shortcut: "Cmd/Ctrl+C", action: "Copy result to clipboard" },
+                    {
+                      shortcut: "Cmd/Ctrl+D",
+                      action: "Toggle unified diff",
+                      note: canShowDiff ? "Active" : "No input available",
+                    },
+                    { shortcut: "Cmd/Ctrl+L", action: "Syntax highlight language" },
+                    {
+                      shortcut: "Cmd/Ctrl+Shift+U",
+                      action: "Use result as input",
+                      note: onUseAsInput ? "Active" : "Unavailable here",
+                    },
+                    {
+                      shortcut: "Cmd/Ctrl+S",
+                      action: "Save chain as pipeline",
+                      note: chainSteps && chainSteps.length >= 2 ? "Active" : "Needs 2+ steps",
+                    },
+                  ]}
+                  disabledReasons={[
+                    ...(result.copyOnly ? ["Paste is disabled because this result is copy-only."] : []),
+                    ...(result.requiresManualConfirmation
+                      ? ["Delivery requires confirmation due to flagged duplicate keys."]
+                      : []),
+                    ...(!canShowDiff ? ["Diff toggle requires original input."] : []),
+                  ]}
+                />,
+              )
+            }
+          />
         </ActionPanel>
       }
     />

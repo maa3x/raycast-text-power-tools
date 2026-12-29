@@ -1,11 +1,16 @@
 import { MAX_RANDOM_STRING_LENGTH, parseCount, parseIntParam } from "../../params";
-import { CHAR_TABLES, generateRandomCharWords, getHexCharTable } from "../../transforms/generate/randomString";
+import {
+  CHAR_TABLES,
+  generatePasswordWords,
+  generateRandomCharWords,
+  getHexCharTable,
+} from "../../transforms/generate/randomString";
 import { CommandDefinition } from "../../types";
 
 export const generateRandomStringCommand: CommandDefinition = {
   id: "textPowerTools.generateRandomString",
   cliName: "cmd-generate-random-string",
-  title: "Generate Random String",
+  title: "Random String",
   category: "Generate",
   kind: "generate",
   customView: "optionList",
@@ -19,10 +24,11 @@ export const generateRandomStringCommand: CommandDefinition = {
       requireInlineSelection: true,
       options: [
         { title: "Alphanumeric (a-z A-Z 0-9)", value: "alphanumeric" },
+        { title: "Password (mixed lower/upper/digit/symbol)", value: "password" },
         { title: "Lowercase letters", value: "lowercase" },
         { title: "Uppercase letters", value: "uppercase" },
-        { title: "All letters", value: "letters" },
-        { title: "ASCII printable", value: "ascii" },
+        { title: "All letters (alpha)", value: "letters" },
+        { title: "ASCII printable (any)", value: "ascii" },
         { title: "Decimal digits", value: "decimal" },
         { title: "Hex characters", value: "hex" },
       ],
@@ -38,6 +44,15 @@ export const generateRandomStringCommand: CommandDefinition = {
       inline: false,
     },
     { name: "exclude", type: "text", label: "Exclude Characters", placeholder: "0O1l", inline: false },
+    {
+      name: "customAlphabet",
+      type: "text",
+      label: "Custom Alphabet (optional)",
+      defaultValue: "",
+      placeholder: "e.g. ABC123!@#",
+      required: false,
+      inline: false,
+    },
   ],
   execute: (ctx) => {
     const minLength = parseIntParam(ctx.params.minLength, 16, "Min length");
@@ -52,16 +67,23 @@ export const generateRandomStringCommand: CommandDefinition = {
     if (maxLength > MAX_RANDOM_STRING_LENGTH) {
       throw new Error(`Length cannot exceed ${MAX_RANDOM_STRING_LENGTH}.`);
     }
+    const customAlphabet = ctx.params.customAlphabet ?? "";
     const charset = ctx.params.charset || "alphanumeric";
-    const table =
-      charset === "hex"
-        ? getHexCharTable(ctx.settings)
-        : (CHAR_TABLES[charset as keyof typeof CHAR_TABLES] ?? CHAR_TABLES.alphanumeric);
-    const excluded = new Set(ctx.params.exclude ?? "");
-    const allowed = Array.from(table)
+    const excluded = new Set(Array.from(ctx.params.exclude ?? ""));
+    const count = parseCount(ctx.params.count, 5);
+    if (customAlphabet.length === 0 && charset === "password") {
+      return { output: generatePasswordWords(minLength, maxLength, count, excluded) };
+    }
+    const baseTable =
+      customAlphabet.length > 0
+        ? customAlphabet
+        : charset === "hex"
+          ? getHexCharTable(ctx.settings)
+          : (CHAR_TABLES[charset as keyof typeof CHAR_TABLES] ?? CHAR_TABLES.alphanumeric);
+    const allowed = Array.from(new Set(Array.from(baseTable)))
       .filter((ch) => !excluded.has(ch))
       .join("");
     if (!allowed) throw new Error("Exclusions remove every available character.");
-    return { output: generateRandomCharWords(allowed, minLength, maxLength, parseCount(ctx.params.count, 5)) };
+    return { output: generateRandomCharWords(allowed, minLength, maxLength, count) };
   },
 };

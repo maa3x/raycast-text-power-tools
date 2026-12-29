@@ -99,6 +99,7 @@ const NON_PERSISTABLE_PARAM_NAMES: Readonly<Record<string, readonly string[]>> =
   "textPowerTools.compareTextLists": ["secondInput"],
   "textPowerTools.convertCaseToCase": ["occurrences"],
   "textPowerTools.prettifyMinify": ["autoDetect"],
+  "textPowerTools.hashText": ["expectedHash"],
 };
 
 export function stripNonPersistableParams(commandId: string, params: Record<string, string>): Record<string, string> {

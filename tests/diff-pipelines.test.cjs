@@ -1,5 +1,9 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const Module = require("node:module");
+const ts = require("typescript");
 
 const { ALL_COMMANDS } = require("../src/lib/commands.ts");
 const { formatUnifiedDiff } = require("../src/lib/diff.ts");
@@ -13,6 +17,87 @@ const {
 } = require("../src/lib/pipelines.ts");
 const { DEFAULT_SETTINGS } = require("../src/lib/types.ts");
 
+function loadTsxExports(relPath, customStubs = {}) {
+  const filename = path.resolve(__dirname, "..", relPath);
+  const source = fs.readFileSync(filename, "utf8");
+  const { outputText } = ts.transpileModule(source, {
+    fileName: filename,
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.ReactJSX,
+      esModuleInterop: true,
+    },
+  });
+  const mod = new Module(filename);
+  mod.filename = filename;
+  mod.paths = Module._nodeModulePaths(path.dirname(filename));
+  const origRequire = mod.require.bind(mod);
+  mod.require = (request) => {
+    if (Object.prototype.hasOwnProperty.call(customStubs, request)) {
+      return customStubs[request];
+    }
+    if (request === "react" || request === "react/jsx-runtime") {
+      return { jsx: () => null, jsxs: () => null, Fragment: "Fragment" };
+    }
+    if (request === "@raycast/api") {
+      return {
+        Action: Object.assign(() => null, { Style: { Destructive: "destructive" } }),
+        ActionPanel: Object.assign(() => null, { Section: () => null, Submenu: () => null }),
+        Alert: { ActionStyle: { Default: "default", Destructive: "destructive", Cancel: "cancel" } },
+        Detail: Object.assign(() => null, { Metadata: { Label: () => null, Separator: () => null } }),
+        Form: Object.assign(() => null, {
+          Description: () => null,
+          TextField: () => null,
+          TextArea: () => null,
+          Dropdown: Object.assign(() => null, { Item: () => null }),
+          PasswordField: () => null,
+        }),
+        Grid: Object.assign(() => null, {
+          Fit: { Contain: "contain" },
+          Inset: { Small: "small" },
+          Item: () => null,
+          Section: () => null,
+          Dropdown: Object.assign(() => null, { Item: () => null }),
+        }),
+        Icon: new Proxy({}, { get: (_, k) => String(k) }),
+        Keyboard: { Shortcut: { Common: {} } },
+        LaunchType: { UserInitiated: "userInitiated" },
+        List: Object.assign(() => null, {
+          Item: Object.assign(() => null, { Detail: () => null }),
+          Section: () => null,
+          EmptyView: () => null,
+          Dropdown: Object.assign(() => null, { Item: () => null, Section: () => null }),
+        }),
+        Toast: { Style: { Success: "success", Failure: "failure" } },
+        confirmAlert: async () => false,
+        launchCommand: async () => {},
+        showToast: async () => {},
+        useNavigation: () => ({ push() {}, pop() {} }),
+      };
+    }
+    if (request === "@raycast/utils") {
+      return { showFailureToast: async () => {} };
+    }
+    if (request.startsWith("./")) {
+      const resolvedBase = path.resolve(path.dirname(filename), request);
+      if (
+        request === "./executor" ||
+        request === "./settings" ||
+        request === "./storage" ||
+        request === "./shortcuts" ||
+        fs.existsSync(`${resolvedBase}.tsx`) ||
+        (!fs.existsSync(`${resolvedBase}.ts`) && !fs.existsSync(resolvedBase))
+      ) {
+        return new Proxy({}, { get: () => () => null });
+      }
+    }
+    return origRequire(request);
+  };
+  mod._compile(outputText, filename);
+  return mod.exports;
+}
+
 function makeCommandsById() {
   return new Map(ALL_COMMANDS.map((cmd) => [cmd.id, cmd]));
 }
@@ -20,8 +105,8 @@ function makeCommandsById() {
 describe("formatUnifiedDiff", () => {
   it("reports no changes for identical inputs", () => {
     const res = formatUnifiedDiff("hello\nworld", "hello\nworld");
-    assert.deepEqual(res, { diff: "", added: 0, removed: 0, changed: false });
-    assert.deepEqual(formatUnifiedDiff("", ""), { diff: "", added: 0, removed: 0, changed: false });
+    assert.deepEqual(res, { diff: "", added: 0, removed: 0, changed: false, approximate: false });
+    assert.deepEqual(formatUnifiedDiff("", ""), { diff: "", added: 0, removed: 0, changed: false, approximate: false });
   });
 
   it("handles insertions", () => {
@@ -84,6 +169,7 @@ describe("formatUnifiedDiff", () => {
 
     const res = formatUnifiedDiff(linesA.join("\n"), linesB.join("\n"));
     assert.equal(res.changed, true);
+    assert.equal(res.approximate, false);
     assert.equal(res.removed, 1);
     assert.equal(res.added, 2);
     assert.match(res.diff, /^-line-750$/m);
@@ -320,5 +406,190 @@ describe("pipelines", () => {
       }).params,
       { fromCase: "snakeCase", toCase: "camelCase" },
     );
+  });
+});
+
+describe("B43 duplicate JSON key pipeline halt and manual confirmation", () => {
+  it("halts pipeline before next step, preserves both duplicate values, and keeps output free of warnings", () => {
+    let laterStepRuns = 0;
+    const commandsById = makeCommandsById();
+    commandsById.set("test.spyNext", {
+      id: "test.spyNext",
+      title: "Spy Next Step",
+      category: "Format",
+      kind: "transform",
+      execute: ({ input }) => {
+        laterStepRuns += 1;
+        return { output: input.toUpperCase() };
+      },
+    });
+
+    const input = '{"status":"draft","status":"ready"}';
+    const res = runPipeline(
+      [
+        { commandId: "textPowerTools.prettifyMinify", params: { language: "json", mode: "prettify", indent: "2" } },
+        { commandId: "test.spyNext", params: {} },
+      ],
+      commandsById,
+      input,
+      "",
+      DEFAULT_SETTINGS,
+    );
+
+    assert.equal(laterStepRuns, 0);
+    assert.equal(res.requiresManualConfirmation, true);
+    assert.ok(res.haltedAtStep);
+    assert.equal(res.haltedAtStep.stepIndex, 0);
+    assert.equal(res.haltedAtStep.commandId, "textPowerTools.prettifyMinify");
+    assert.ok(res.duplicateKeys && res.duplicateKeys.length === 1);
+    assert.equal(res.duplicateKeys[0].key, "status");
+    assert.deepEqual(res.duplicateKeys[0].occurrences, [
+      { line: 1, column: 2 },
+      { line: 1, column: 19 },
+    ]);
+    assert.equal(res.output, '{\n  "status": "draft",\n  "status": "ready"\n}');
+    assert.doesNotMatch(res.output, /warning|duplicate|manual confirmation/i);
+  });
+
+  it("confirmManualResultAction returns false on cancel and true on confirm without mutating output", async () => {
+    const alertCalls = [];
+    let alertResponse = false;
+    const { confirmManualResultAction, buildManualConfirmationMarkdown } = loadTsxExports(
+      "src/components/ResultView.tsx",
+      {
+        "@raycast/api": {
+          Action: () => null,
+          ActionPanel: Object.assign(() => null, { Submenu: () => null }),
+          Alert: { ActionStyle: { Default: "default", Destructive: "destructive", Cancel: "cancel" } },
+          Detail: Object.assign(() => null, { Metadata: { Label: () => null, Separator: () => null } }),
+          Icon: new Proxy({}, { get: (_, k) => String(k) }),
+          Keyboard: { Shortcut: { Common: {} } },
+          Toast: { Style: { Success: "success", Failure: "failure" } },
+          confirmAlert: async (opts) => {
+            alertCalls.push(opts);
+            return alertResponse;
+          },
+          showToast: async () => {},
+          useNavigation: () => ({ push() {} }),
+        },
+      },
+    );
+
+    const flaggedResult = {
+      output: '{\n  "status": "draft",\n  "status": "ready"\n}',
+      requiresManualConfirmation: true,
+      confirmationReason: 'Duplicate JSON key "status" detected',
+      duplicateKeys: [
+        {
+          key: "status",
+          occurrences: [
+            { line: 1, column: 2 },
+            { line: 1, column: 19 },
+          ],
+        },
+      ],
+    };
+
+    const md = buildManualConfirmationMarkdown(flaggedResult);
+    assert.match(md, /Manual Confirmation Required/);
+    assert.match(md, /`status`/);
+    assert.match(md, /line 1, col 2/);
+    assert.match(md, /line 1, col 19/);
+
+    // Cancel path
+    alertResponse = false;
+    assert.equal(await confirmManualResultAction(flaggedResult, "copy"), false);
+    assert.equal(alertCalls.length, 1);
+    assert.match(alertCalls[0].message, /status/);
+    assert.match(alertCalls[0].message, /L1:C2/);
+    assert.match(alertCalls[0].message, /L1:C19/);
+
+    // Confirm path
+    alertResponse = true;
+    assert.equal(await confirmManualResultAction(flaggedResult, "paste"), true);
+    assert.equal(alertCalls.length, 2);
+    assert.equal(flaggedResult.output, '{\n  "status": "draft",\n  "status": "ready"\n}');
+  });
+});
+
+describe("B46 single-step undo helpers (CommandBrowser)", () => {
+  const {
+    createInitialChainState,
+    pushChainStepState,
+    undoChainStepState,
+    formatUndoChainActionTitle,
+  } = loadTsxExports("src/components/CommandBrowser.tsx");
+
+  it("supports 3 -> 4 -> 3 -> 0 undo transitions with independent manual steps and cleared diff on full undo", () => {
+    const savedPipelineDef = [
+      { commandId: "textPowerTools.trimLines", params: { direction: "both" } },
+      { commandId: "textPowerTools.sortLines", params: { method: "natural", direction: "ascending" }, enabled: false },
+      { commandId: "textPowerTools.deduplicateLines", params: { mode: "removeAll", sensitivity: "sensitive" } },
+    ];
+    const snapshot = JSON.stringify(savedPipelineDef);
+
+    // Transfer 3-step pipeline (including 1 disabled step) with empty initial text
+    const initial = createInitialChainState("alpha\nbeta", savedPipelineDef, "");
+    assert.equal(initial.steps.length, 3);
+    assert.equal(initial.steps[1].enabled, false);
+    assert.equal(initial.originInput, "");
+    assert.deepEqual(initial.undoStack, [{ previousText: "", previousStepCount: 0 }]);
+    assert.equal(formatUndoChainActionTitle(initial.steps, initial.undoStack), "Undo Transferred Pipeline (3 steps)");
+
+    // Add 4th manual step
+    const afterManual = pushChainStepState(initial, "ALPHA\nBETA", {
+      commandId: "textPowerTools.changeCase",
+      params: { caseType: "upperCase" },
+    });
+    assert.equal(afterManual.steps.length, 4);
+    assert.equal(afterManual.undoStack.length, 2);
+    assert.equal(formatUndoChainActionTitle(afterManual.steps, afterManual.undoStack), "Undo Last Chain Step");
+
+    // Undo #1: 4 -> 3
+    const undo1 = undoChainStepState(afterManual);
+    assert.equal(undo1.nextState.steps.length, 3);
+    assert.equal(undo1.nextState.steps[1].enabled, false);
+    assert.equal(undo1.restoredText, "alpha\nbeta");
+    assert.equal(undo1.nextState.originInput, "");
+    assert.equal(
+      formatUndoChainActionTitle(undo1.nextState.steps, undo1.nextState.undoStack),
+      "Undo Transferred Pipeline (3 steps)",
+    );
+
+    // Undo #2: 3 -> 0 (empty initial text restored verbatim, diff origin cleared)
+    const undo2 = undoChainStepState(undo1.nextState);
+    assert.equal(undo2.nextState.steps.length, 0);
+    assert.equal(undo2.undoneSteps.length, 3);
+    assert.equal(undo2.restoredText, "");
+    assert.equal(undo2.nextState.currentText, "");
+    assert.equal(undo2.nextState.originInput, null);
+    assert.deepEqual(undo2.nextState.undoStack, []);
+
+    // Saved pipeline definition is never mutated
+    assert.equal(JSON.stringify(savedPipelineDef), snapshot);
+  });
+
+  it("never re-runs a random/generate step on undo", () => {
+    let randomRuns = 0;
+    const randomStep = { commandId: "textPowerTools.generateRandomString", params: { length: "8" } };
+    const randomCmd = {
+      id: randomStep.commandId,
+      title: "Random",
+      category: "Generate",
+      kind: "generate",
+      execute: () => {
+        randomRuns += 1;
+        return { output: `RAND-${randomRuns}` };
+      },
+    };
+    const commandsById = new Map([[randomStep.commandId, randomCmd]]);
+    const runRes = runPipeline([randomStep], commandsById, "initial", "", DEFAULT_SETTINGS);
+    assert.equal(randomRuns, 1);
+
+    const state = createInitialChainState(runRes.output, [randomStep], "initial");
+    const undone = undoChainStepState(state);
+    assert.equal(undone.nextState.steps.length, 0);
+    assert.equal(undone.restoredText, "initial");
+    assert.equal(randomRuns, 1);
   });
 });

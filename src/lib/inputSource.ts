@@ -1,5 +1,19 @@
 export type SelectedInputSource = "selection" | "clipboard" | "custom";
 export type ResolvedInputSource = "selection" | "clipboard" | "empty";
+export type InputReadPolicy = "single" | "dual";
+
+export const DUAL_INPUT_COMMAND_IDS: ReadonlySet<string> = new Set([
+  "textPowerTools.compareTextLists",
+  "textPowerTools.spreadPaste",
+]);
+
+export function getInputReadPolicy(commandId: string | undefined): InputReadPolicy {
+  return commandId && DUAL_INPUT_COMMAND_IDS.has(commandId) ? "dual" : "single";
+}
+
+export function isDualInputCommand(commandId: string | undefined): boolean {
+  return getInputReadPolicy(commandId) === "dual";
+}
 
 export function describeInputSource(
   source: SelectedInputSource | ResolvedInputSource,

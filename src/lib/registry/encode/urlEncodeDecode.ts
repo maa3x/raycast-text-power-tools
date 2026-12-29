@@ -1,4 +1,4 @@
-import { transformUrlEncoding } from "../../transforms/encode/url";
+import { transformUrlEncodingWithReport } from "../../transforms/encode/url";
 import { CommandDefinition } from "../../types";
 import { DIRECTION_OPTIONS, SCOPE_OPTIONS_WHOLE_DEFAULT } from "./shared";
 
@@ -32,19 +32,29 @@ export const urlEncodeDecodeCommand: CommandDefinition = {
       ],
     },
     { name: "scope", label: "Scope", type: "select", defaultValue: "whole", options: SCOPE_OPTIONS_WHOLE_DEFAULT },
+    {
+      name: "preserveEncoded",
+      label: "Preserve Existing %XX",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No (encode everything)", value: "no" },
+        { title: "Yes (avoid double-encoding)", value: "yes" },
+      ],
+    },
   ],
   execute: (ctx) => {
     const mode =
       ctx.params.mode === "urlFull" || ctx.params.mode === "urlPathAndQuery" || ctx.params.mode === "formUrlEncoded"
         ? ctx.params.mode
         : "url";
-    return {
-      output: transformUrlEncoding(
-        ctx.input,
-        mode,
-        ctx.params.direction === "decode" ? "decode" : "encode",
-        ctx.params.scope === "eachLine",
-      ),
-    };
+    return transformUrlEncodingWithReport(
+      ctx.input,
+      mode,
+      ctx.params.direction === "decode" ? "decode" : "encode",
+      ctx.params.scope === "eachLine",
+      { preserveEncoded: ctx.params.preserveEncoded === "yes" },
+    );
   },
 };

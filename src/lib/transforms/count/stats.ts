@@ -10,7 +10,8 @@ export type CountStatsMode =
   | "lineOccurrencesAdjacent"
   | "duplicateLineCount"
   | "wordFrequency"
-  | "charFrequency";
+  | "charFrequency"
+  | "sequenceGaps";
 
 let _wordSegmenter: Intl.Segmenter | undefined;
 let _utf8Encoder: TextEncoder | undefined;
@@ -121,11 +122,91 @@ export function countOccurrences(
   };
 }
 
+const INTEGER_TOKEN_REGEX = /^[+-]?\d+$/;
+
+function compareBigInt(a: bigint, b: bigint): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function formatRange(start: bigint, end: bigint): string {
+  return start === end ? start.toString() : `${start.toString()}–${end.toString()}`;
+}
+
+export function findSequenceGaps(input: string): ExecutionResult {
+  if (!input.trim()) {
+    return {
+      output: "No integers found",
+      message: "No integers found",
+    };
+  }
+
+  const tokens = input.split(/[\s,;]+/).filter((t) => t.length > 0);
+  const counts = new Map<bigint, number>();
+  let totalIntegers = 0;
+  let ignoredCount = 0;
+
+  for (const token of tokens) {
+    if (!INTEGER_TOKEN_REGEX.test(token)) {
+      ignoredCount += 1;
+      continue;
+    }
+    const value = BigInt(token);
+    counts.set(value, (counts.get(value) ?? 0) + 1);
+    totalIntegers += 1;
+  }
+
+  if (counts.size === 0) {
+    return {
+      output: "No integers found",
+      message: "No integers found",
+      warning: ignoredCount > 0 ? `Ignored ${ignoredCount} non-integer token(s).` : undefined,
+    };
+  }
+
+  const sorted = Array.from(counts.keys()).sort(compareBigInt);
+  const missingRanges: string[] = [];
+  let missingCount = 0n;
+
+  for (let i = 1; i < sorted.length; i += 1) {
+    const prev = sorted[i - 1];
+    const curr = sorted[i];
+    if (curr - prev > 1n) {
+      missingRanges.push(formatRange(prev + 1n, curr - 1n));
+      missingCount += curr - prev - 1n;
+    }
+  }
+
+  const duplicates: string[] = [];
+  for (const num of sorted) {
+    const count = counts.get(num) ?? 0;
+    if (count > 1) {
+      duplicates.push(count === 2 ? num.toString() : `${num.toString()} (×${count})`);
+    }
+  }
+
+  const minVal = sorted[0];
+  const maxVal = sorted[sorted.length - 1];
+  const lines = [
+    `Range: ${formatRange(minVal, maxVal)} (${sorted.length} unique, ${totalIntegers} total)`,
+    missingRanges.length > 0 ? `Missing (${missingCount.toString()}): ${missingRanges.join(", ")}` : "Missing: none",
+    duplicates.length > 0 ? `Duplicates (${duplicates.length}): ${duplicates.join(", ")}` : "Duplicates: none",
+  ];
+
+  const warning = ignoredCount > 0 ? `Ignored ${ignoredCount} non-integer token(s).` : undefined;
+  const message = `${missingCount.toString()} missing, ${duplicates.length} duplicate value(s)`;
+  return warning ? { output: joinLines(lines), message, warning } : { output: joinLines(lines), message };
+}
+
 export function countStats(
   input: string,
-  options: { mode: CountStatsMode; sensitivity?: "sensitive" | "insensitive" },
+  options: { mode: CountStatsMode; sensitivity?: "sensitive" | "insensitive"; readingWpm?: number },
 ): ExecutionResult {
   const caseSensitive = options.sensitivity !== "insensitive";
+  const hasExplicitWpm = options.readingWpm !== undefined;
+  const readingWpm = options.readingWpm ?? 200;
+  if (!Number.isInteger(readingWpm) || readingWpm < 1) {
+    throw new Error("Reading speed (WPM) must be a positive integer.");
+  }
 
   switch (options.mode) {
     case "lineLengths": {
@@ -156,17 +237,22 @@ export function countStats(
       const chars = input.length;
       const graphemes = countGraphemes(input);
       const bytes = getUtf8Encoder().encode(input).length;
+      const readingMinutes = words.length === 0 ? 0 : Math.ceil(words.length / readingWpm);
+      const summaryLines = [
+        `Lines: ${lines.length}`,
+        `Non-empty lines: ${nonEmptyLines}`,
+        `Words: ${words.length}`,
+        `Unique words: ${uniqueWords}`,
+        `Characters: ${chars}`,
+        `Graphemes: ${graphemes}`,
+        `UTF-8 bytes: ${bytes}`,
+      ];
+      if (hasExplicitWpm || words.length > 0) {
+        summaryLines.push(`Reading time: ${readingMinutes} min (${readingWpm} WPM)`);
+      }
 
       return {
-        output: joinLines([
-          `Lines: ${lines.length}`,
-          `Non-empty lines: ${nonEmptyLines}`,
-          `Words: ${words.length}`,
-          `Unique words: ${uniqueWords}`,
-          `Characters: ${chars}`,
-          `Graphemes: ${graphemes}`,
-          `UTF-8 bytes: ${bytes}`,
-        ]),
+        output: joinLines(summaryLines),
         message: `${lines.length} line(s), ${words.length} word(s), ${graphemes} grapheme(s)`,
       };
     }
@@ -259,5 +345,8 @@ export function countStats(
         message: `${entries.length} unique character(s)`,
       };
     }
+
+    case "sequenceGaps":
+      return findSequenceGaps(input);
   }
 }

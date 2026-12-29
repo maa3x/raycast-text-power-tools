@@ -38,12 +38,25 @@ export const cleanWhitespaceCommand: CommandDefinition = {
       required: false,
       inline: false,
     },
+    {
+      name: "preserveMarkdown",
+      label: "Preserve Markdown Code Blocks & Line Breaks",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No", value: "no" },
+        { title: "Yes", value: "yes" },
+      ],
+    },
   ],
   execute: (ctx) => {
     const rawMax = ctx.params.maxBlankLines?.trim();
     const maxBlankLines = rawMax ? parseIntParam(rawMax, 0, "Max blank lines") : undefined;
     return {
-      output: cleanWhitespace(ctx.input, (ctx.params.mode as CleanWhitespaceMode) || "collapseSpaces", maxBlankLines),
+      output: cleanWhitespace(ctx.input, (ctx.params.mode as CleanWhitespaceMode) || "collapseSpaces", maxBlankLines, {
+        preserveMarkdown: ctx.params.preserveMarkdown === "yes",
+      }),
     };
   },
 };

@@ -1,5 +1,5 @@
 import { parseIntParam } from "../../params";
-import { LineNumberScope, insertLineNumbers } from "../../transforms/generate/lineNumbers";
+import { LineNumberScope, insertLineNumbers, removeLineNumbers } from "../../transforms/generate/lineNumbers";
 import { CommandDefinition } from "../../types";
 
 export const insertLineNumbersCommand: CommandDefinition = {
@@ -9,7 +9,7 @@ export const insertLineNumbersCommand: CommandDefinition = {
   category: "Generate",
   kind: "transform",
   lineBased: true,
-  keywords: ["line", "numbers", "pad", "prefix", "start", "step", "paragraph", "skip", "empty"],
+  keywords: ["line", "numbers", "pad", "prefix", "start", "step", "paragraph", "skip", "empty", "remove", "strip"],
   parameters: [
     {
       name: "style",
@@ -19,6 +19,7 @@ export const insertLineNumbersCommand: CommandDefinition = {
       options: [
         { title: "Plain (1, 2, 3...)", value: "plain" },
         { title: "Zero-padded (01, 02, ...)", value: "padded" },
+        { title: "Remove line numbers", value: "remove" },
       ],
     },
     { name: "start", label: "Start", type: "number", defaultValue: "1", required: false },
@@ -45,17 +46,32 @@ export const insertLineNumbersCommand: CommandDefinition = {
         { title: "Yes", value: "yes" },
       ],
     },
+    {
+      name: "formatTemplate",
+      label: "Format Template (optional)",
+      type: "text",
+      defaultValue: "",
+      placeholder: "{n})  or  {n}.  or  [{n}] ",
+      required: false,
+      inline: false,
+    },
   ],
-  execute: (ctx) => ({
-    output: insertLineNumbers(
-      ctx.input,
-      ctx.params.style === "padded",
-      parseIntParam(ctx.params.start, 1, "Start"),
-      parseIntParam(ctx.params.step, 1, "Step"),
-      {
-        scope: ctx.params.scope === "perParagraph" ? ("perParagraph" as LineNumberScope) : "all",
-        skipEmpty: ctx.params.skipEmpty === "yes",
-      },
-    ),
-  }),
+  execute: (ctx) => {
+    if (ctx.params.style === "remove") {
+      return { output: removeLineNumbers(ctx.input) };
+    }
+    return {
+      output: insertLineNumbers(
+        ctx.input,
+        ctx.params.style === "padded",
+        parseIntParam(ctx.params.start, 1, "Start"),
+        parseIntParam(ctx.params.step, 1, "Step"),
+        {
+          scope: ctx.params.scope === "perParagraph" ? ("perParagraph" as LineNumberScope) : "all",
+          skipEmpty: ctx.params.skipEmpty === "yes",
+          formatTemplate: ctx.params.formatTemplate || undefined,
+        },
+      ),
+    };
+  },
 };

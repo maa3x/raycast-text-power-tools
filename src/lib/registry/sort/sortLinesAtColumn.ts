@@ -1,7 +1,7 @@
 import { sortCsv } from "../../transforms/csv";
 import { normalizeLocale } from "../../text";
 import { parseIntParam } from "../../params";
-import { sortLinesAtColumn } from "../../transforms/sort/basic";
+import { parseSortKeysSpec, sortByColumns, sortLinesAtColumn } from "../../transforms/sort/basic";
 import { CommandDefinition } from "../../types";
 
 export const sortLinesAtColumnCommand: CommandDefinition = {
@@ -40,8 +40,32 @@ export const sortLinesAtColumnCommand: CommandDefinition = {
       placeholder: "Leave empty for character position",
       inline: false,
     },
+    {
+      name: "sortKeys",
+      label: "Multi-Level Sort Keys",
+      type: "text",
+      placeholder: "e.g. 1:text:asc, 3:number:desc",
+      inline: false,
+    },
+    {
+      name: "delimiter",
+      label: "Column Delimiter (for Sort Keys)",
+      type: "text",
+      placeholder: "Leave empty for CSV (or e.g. \\t, |, ;)",
+      inline: false,
+    },
   ],
   execute: (ctx) => {
+    if (ctx.params.sortKeys?.trim()) {
+      const keys = parseSortKeysSpec(ctx.params.sortKeys);
+      return {
+        output: sortByColumns(ctx.input, keys, {
+          caseSensitive: ctx.params.sensitivity !== "insensitive",
+          locale: ctx.settings.customLocale || undefined,
+          delimiter: ctx.params.delimiter || undefined,
+        }),
+      };
+    }
     if (ctx.params.csvColumn)
       return {
         output: sortCsv(

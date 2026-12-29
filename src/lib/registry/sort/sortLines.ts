@@ -1,4 +1,5 @@
-import { SortMethod, sortLines } from "../../transforms/sort/sortLines";
+import { parseIntParam } from "../../params";
+import { SortMethod, sortLines, withFixedHeaderLines } from "../../transforms/sort/sortLines";
 import { transformParagraphs } from "../../transforms/sort/basic";
 import { CommandDefinition } from "../../types";
 
@@ -53,8 +54,21 @@ export const sortLinesCommand: CommandDefinition = {
         { title: "Within Each Paragraph", value: "paragraphs" },
       ],
     },
+    {
+      name: "headerLines",
+      label: "Header Lines (fixed)",
+      type: "number",
+      defaultValue: "0",
+      placeholder: "0",
+      required: false,
+      inline: false,
+    },
   ],
   execute: (ctx) => {
+    const headerLines = parseIntParam(ctx.params.headerLines, 0, "Header lines");
+    if (headerLines < 0) {
+      throw new Error("Header lines must be a non-negative integer.");
+    }
     const sort = (input: string) =>
       sortLines(
         input,
@@ -63,6 +77,10 @@ export const sortLinesCommand: CommandDefinition = {
         1,
         ctx.settings.customLocale || undefined,
       );
-    return { output: ctx.params.scope === "paragraphs" ? transformParagraphs(ctx.input, sort) : sort(ctx.input) };
+    return {
+      output: withFixedHeaderLines(ctx.input, headerLines, (body) =>
+        ctx.params.scope === "paragraphs" ? transformParagraphs(body, sort) : sort(body),
+      ),
+    };
   },
 };

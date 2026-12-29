@@ -2,12 +2,33 @@ import { parseCsvRows } from "./csv";
 import { ExecutionResult } from "../types";
 
 export type JsonTransformMode =
-  "flatten" | "unflatten" | "jsonToCsv" | "csvToJson" | "jsonToTypeScript" | "extractPath";
+  | "flatten"
+  | "unflatten"
+  | "jsonToCsv"
+  | "csvToJson"
+  | "jsonToTypeScript"
+  | "extractPath"
+  | "arrayToJsonl"
+  | "jsonlToArray"
+  | "renameKeys"
+  | "explodeArray"
+  | "extractKeys";
 export type MissingBehavior = "skip" | "strict";
+export type JsonlErrorMode = "stop" | "skip";
+export type RenameTargetCase = "camelCase" | "snake_case" | "kebab-case" | "PascalCase";
+export type EmptyArrayPolicy = "skip" | "keepNull" | "keepEmpty";
+export type ExplodeOutputFormat = "json" | "jsonl" | "csv";
 
 export interface JsonTransformOptions {
   path?: string;
   missingBehavior?: MissingBehavior;
+  onError?: JsonlErrorMode;
+  targetCase?: RenameTargetCase;
+  maxDepth?: string | number;
+  renameRules?: string;
+  keySeparator?: string;
+  emptyArrayPolicy?: EmptyArrayPolicy;
+  outputFormat?: ExplodeOutputFormat;
 }
 
 const UNSAFE_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
@@ -817,6 +838,697 @@ function extractByPath(input: string, rawPath: string, missingBehavior: MissingB
   };
 }
 
+function isJsonWs(code: number): boolean {
+  return code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
+}
+
+function isHexCode(code: number): boolean {
+  return (code >= 0x30 && code <= 0x39) || (code >= 0x41 && code <= 0x46) || (code >= 0x61 && code <= 0x66);
+}
+
+function isDigitCode(code: number): boolean {
+  return code >= 0x30 && code <= 0x39;
+}
+
+/**
+ * Lossless strict RFC 8259 scanner: validates JSON and either emits minified raw tokens
+ * or extracts top-level array element raw minified strings without number/key-order loss.
+ */
+function scanJsonLossless(input: string, extractArrayElements: boolean): { minified: string; elements: string[] } {
+  const len = input.length;
+  let pos = 0;
+  const elements: string[] = [];
+  let activeParts: string[] = [];
+  const rootParts: string[] = [];
+  let capturingElement = false;
+
+  const emit = (text: string): void => {
+    if (capturingElement) {
+      activeParts.push(text);
+    } else {
+      rootParts.push(text);
+    }
+  };
+
+  const skipWs = (): void => {
+    while (pos < len && isJsonWs(input.charCodeAt(pos))) {
+      pos += 1;
+    }
+  };
+
+  const readString = (): string => {
+    const start = pos;
+    pos += 1;
+    while (pos < len) {
+      const code = input.charCodeAt(pos);
+      if (code === 0x22) {
+        pos += 1;
+        return input.slice(start, pos);
+      }
+      if (code < 0x20) {
+        throw new Error(`Unescaped control character in string at position ${pos + 1}`);
+      }
+      if (code === 0x5c) {
+        pos += 1;
+        if (pos >= len) {
+          throw new Error("Unterminated escape sequence in string");
+        }
+        const esc = input.charCodeAt(pos);
+        if (
+          esc === 0x22 ||
+          esc === 0x5c ||
+          esc === 0x2f ||
+          esc === 0x62 ||
+          esc === 0x66 ||
+          esc === 0x6e ||
+          esc === 0x72 ||
+          esc === 0x74
+        ) {
+          pos += 1;
+        } else if (esc === 0x75) {
+          pos += 1;
+          for (let h = 0; h < 4; h += 1) {
+            if (pos >= len || !isHexCode(input.charCodeAt(pos))) {
+              throw new Error(`Invalid Unicode escape sequence at position ${pos + 1}`);
+            }
+            pos += 1;
+          }
+        } else {
+          throw new Error(`Invalid escape sequence "\\${input[pos]}" at position ${pos + 1}`);
+        }
+        continue;
+      }
+      pos += 1;
+    }
+    throw new Error("Unterminated string");
+  };
+
+  const readNumber = (): string => {
+    const start = pos;
+    if (input.charCodeAt(pos) === 0x2d) {
+      pos += 1;
+    }
+    if (pos >= len) {
+      throw new Error("Unexpected end of number");
+    }
+    const first = input.charCodeAt(pos);
+    if (first === 0x30) {
+      pos += 1;
+    } else if (first >= 0x31 && first <= 0x39) {
+      pos += 1;
+      while (pos < len && isDigitCode(input.charCodeAt(pos))) {
+        pos += 1;
+      }
+    } else {
+      throw new Error(`Invalid number at position ${pos + 1}`);
+    }
+    if (pos < len && input.charCodeAt(pos) === 0x2e) {
+      pos += 1;
+      if (pos >= len || !isDigitCode(input.charCodeAt(pos))) {
+        throw new Error(`Expected digit after decimal point at position ${pos + 1}`);
+      }
+      while (pos < len && isDigitCode(input.charCodeAt(pos))) {
+        pos += 1;
+      }
+    }
+    if (pos < len && (input.charCodeAt(pos) === 0x65 || input.charCodeAt(pos) === 0x45)) {
+      pos += 1;
+      if (pos < len && (input.charCodeAt(pos) === 0x2b || input.charCodeAt(pos) === 0x2d)) {
+        pos += 1;
+      }
+      if (pos >= len || !isDigitCode(input.charCodeAt(pos))) {
+        throw new Error(`Expected digit in exponent at position ${pos + 1}`);
+      }
+      while (pos < len && isDigitCode(input.charCodeAt(pos))) {
+        pos += 1;
+      }
+    }
+    return input.slice(start, pos);
+  };
+
+  const readLiteral = (lit: string): string => {
+    if (!input.startsWith(lit, pos)) {
+      throw new Error(`Unexpected token "${input[pos] ?? ""}" at position ${pos + 1}`);
+    }
+    pos += lit.length;
+    return lit;
+  };
+
+  const readObject = (): void => {
+    pos += 1;
+    emit("{");
+    skipWs();
+    if (pos < len && input.charCodeAt(pos) === 0x7d) {
+      pos += 1;
+      emit("}");
+      return;
+    }
+    while (true) {
+      if (pos >= len || input.charCodeAt(pos) !== 0x22) {
+        throw new Error(`Expected object key string at position ${pos + 1}`);
+      }
+      emit(readString());
+      skipWs();
+      if (pos >= len || input.charCodeAt(pos) !== 0x3a) {
+        throw new Error(`Expected ":" after object key at position ${pos + 1}`);
+      }
+      pos += 1;
+      emit(":");
+      skipWs();
+      readValue(false);
+      skipWs();
+      if (pos >= len) {
+        throw new Error("Unterminated object");
+      }
+      const sep = input.charCodeAt(pos);
+      if (sep === 0x2c) {
+        pos += 1;
+        emit(",");
+        skipWs();
+        continue;
+      }
+      if (sep === 0x7d) {
+        pos += 1;
+        emit("}");
+        break;
+      }
+      throw new Error(`Expected "," or "}" in object at position ${pos + 1}`);
+    }
+  };
+
+  const readArray = (isRootArray: boolean): void => {
+    pos += 1;
+    emit("[");
+    skipWs();
+    if (pos < len && input.charCodeAt(pos) === 0x5d) {
+      pos += 1;
+      emit("]");
+      return;
+    }
+    while (true) {
+      if (pos >= len) {
+        throw new Error("Unterminated array");
+      }
+      if (extractArrayElements && isRootArray) {
+        activeParts = [];
+        capturingElement = true;
+        readValue(false);
+        capturingElement = false;
+        const elem = activeParts.join("");
+        elements.push(elem);
+        rootParts.push(elem);
+      } else {
+        readValue(false);
+      }
+      skipWs();
+      if (pos >= len) {
+        throw new Error("Unterminated array");
+      }
+      const sep = input.charCodeAt(pos);
+      if (sep === 0x2c) {
+        pos += 1;
+        emit(",");
+        skipWs();
+        continue;
+      }
+      if (sep === 0x5d) {
+        pos += 1;
+        emit("]");
+        break;
+      }
+      throw new Error(`Expected "," or "]" in array at position ${pos + 1}`);
+    }
+  };
+
+  const readValue = (isRoot: boolean): void => {
+    if (pos >= len) {
+      throw new Error("Unexpected end of JSON input");
+    }
+    const code = input.charCodeAt(pos);
+    if (code === 0x7b) {
+      readObject();
+      return;
+    }
+    if (code === 0x5b) {
+      readArray(isRoot);
+      return;
+    }
+    if (code === 0x22) {
+      emit(readString());
+      return;
+    }
+    if (code === 0x2d || isDigitCode(code)) {
+      emit(readNumber());
+      return;
+    }
+    if (code === 0x74) {
+      emit(readLiteral("true"));
+      return;
+    }
+    if (code === 0x66) {
+      emit(readLiteral("false"));
+      return;
+    }
+    if (code === 0x6e) {
+      emit(readLiteral("null"));
+      return;
+    }
+    throw new Error(`Unexpected token "${input[pos]}" at position ${pos + 1}`);
+  };
+
+  skipWs();
+  if (pos >= len) {
+    throw new Error("Unexpected end of JSON input");
+  }
+  if (extractArrayElements && input.charCodeAt(pos) !== 0x5b) {
+    throw new Error("Array to JSONL expects a JSON array at the root.");
+  }
+  readValue(true);
+  skipWs();
+  if (pos < len) {
+    throw new Error(`Unexpected token "${input[pos]}" at position ${pos + 1}`);
+  }
+  return { minified: rootParts.join(""), elements };
+}
+
+function arrayToJsonl(input: string): ExecutionResult {
+  const { elements } = scanJsonLossless(input, true);
+  if (elements.length === 0) {
+    return { output: "", message: "Converted 0 items to JSONL" };
+  }
+  return {
+    output: elements.join("\n"),
+    message: `Converted ${elements.length} item${elements.length === 1 ? "" : "s"} to JSONL`,
+  };
+}
+
+function jsonlToArray(input: string, onError: JsonlErrorMode): ExecutionResult {
+  const lines = input.split(/\r?\n/);
+  const items: string[] = [];
+  const errors: string[] = [];
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line.trim() === "") {
+      continue;
+    }
+    const lineNumber = i + 1;
+    try {
+      const { minified } = scanJsonLossless(line, false);
+      items.push(minified);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      if (onError === "skip") {
+        errors.push(`line ${lineNumber}: ${detail}`);
+        continue;
+      }
+      throw new Error(`Invalid JSON on line ${lineNumber}: ${detail}`);
+    }
+  }
+
+  const output = items.length === 0 ? "[]" : `[\n  ${items.join(",\n  ")}\n]`;
+  const message =
+    errors.length > 0
+      ? `Converted ${items.length} line${items.length === 1 ? "" : "s"} to JSON array (skipped ${errors.length} invalid)`
+      : `Converted ${items.length} line${items.length === 1 ? "" : "s"} to JSON array`;
+  return errors.length > 0
+    ? {
+        output,
+        message,
+        warning: `Skipped ${errors.length} invalid JSONL line${errors.length === 1 ? "" : "s"}: ${errors.join("; ")}`,
+      }
+    : { output, message };
+}
+
+function splitKeyWords(key: string): string[] {
+  return key
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .split(/[\s_-]+/)
+    .filter(Boolean);
+}
+
+function convertKeyCase(key: string, targetCase: RenameTargetCase): string {
+  const words = splitKeyWords(key);
+  if (words.length === 0) {
+    return key;
+  }
+  switch (targetCase) {
+    case "camelCase":
+      return words
+        .map((w, idx) => (idx === 0 ? w.toLowerCase() : w[0].toUpperCase() + w.slice(1).toLowerCase()))
+        .join("");
+    case "PascalCase":
+      return words.map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase()).join("");
+    case "snake_case":
+      return words.map((w) => w.toLowerCase()).join("_");
+    case "kebab-case":
+      return words.map((w) => w.toLowerCase()).join("-");
+  }
+}
+
+function parseMaxDepth(raw: string | number | undefined): number {
+  if (raw === undefined || String(raw).trim() === "") {
+    return Number.POSITIVE_INFINITY;
+  }
+  const str = String(raw).trim();
+  if (!/^\d+$/.test(str)) {
+    throw new Error("Max depth must be a non-negative integer.");
+  }
+  return Number(str);
+}
+
+interface RenameRule {
+  sourceSegments: string[];
+  targetKey: string;
+}
+
+function parseRenameRules(raw: string | undefined): RenameRule[] {
+  if (!raw || raw.trim() === "") {
+    return [];
+  }
+  const rules: RenameRule[] = [];
+  const lines = raw.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (trimmed === "" || trimmed.startsWith("#")) {
+      continue;
+    }
+    const arrowIdx = trimmed.indexOf("->");
+    if (arrowIdx < 0) {
+      throw new Error(`Invalid rename rule on line ${i + 1}: expected "source -> target".`);
+    }
+    const sourceRaw = trimmed
+      .slice(0, arrowIdx)
+      .trim()
+      .replace(/^\$\.?/, "");
+    const targetRaw = trimmed
+      .slice(arrowIdx + 2)
+      .trim()
+      .replace(/^\$\.?/, "");
+    const sourceSegments = sourceRaw
+      .split(".")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const targetSegments = targetRaw
+      .split(".")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (sourceSegments.length === 0 || targetSegments.length === 0) {
+      throw new Error(`Invalid rename rule on line ${i + 1}: source and target paths cannot be empty.`);
+    }
+    const targetKey = targetSegments[targetSegments.length - 1];
+    if (targetKey === "*" || targetKey === "**") {
+      throw new Error(`Invalid rename rule on line ${i + 1}: target key name cannot be a wildcard.`);
+    }
+    if (!isSafeKey(targetKey)) {
+      throw new Error(`Unsafe target key "${targetKey}" in rename rule on line ${i + 1}.`);
+    }
+    rules.push({ sourceSegments, targetKey });
+  }
+  return rules;
+}
+
+function matchPathPattern(pattern: readonly string[], actual: readonly string[]): boolean {
+  const m = pattern.length;
+  const n = actual.length;
+  const dp: boolean[][] = Array.from({ length: m + 1 }, () => Array<boolean>(n + 1).fill(false));
+  dp[0][0] = true;
+  for (let i = 1; i <= m; i += 1) {
+    if (pattern[i - 1] === "**") {
+      dp[i][0] = dp[i - 1][0];
+    }
+  }
+  for (let i = 1; i <= m; i += 1) {
+    const p = pattern[i - 1];
+    for (let j = 1; j <= n; j += 1) {
+      if (p === "**") {
+        dp[i][j] = dp[i - 1][j] || dp[i][j - 1];
+      } else if (p === "*" || p === actual[j - 1]) {
+        dp[i][j] = dp[i - 1][j - 1];
+      }
+    }
+  }
+  return dp[m][n];
+}
+
+function renameJsonKeys(
+  input: string,
+  targetCase: RenameTargetCase,
+  rawMaxDepth: string | number | undefined,
+  rawRenameRules?: string,
+): ExecutionResult {
+  const parsed = parseJsonInput(input);
+  const maxDepth = parseMaxDepth(rawMaxDepth);
+  const rules = parseRenameRules(rawRenameRules);
+  const useRules = rules.length > 0;
+  let renamedCount = 0;
+  const collisions: string[] = [];
+
+  const resolveKeyName = (key: string, keyPath: string[]): string => {
+    if (!useRules) {
+      return convertKeyCase(key, targetCase);
+    }
+    const fullPath = [...keyPath, key];
+    for (const rule of rules) {
+      if (matchPathPattern(rule.sourceSegments, fullPath)) {
+        return rule.targetKey;
+      }
+    }
+    return key;
+  };
+
+  const transform = (value: unknown, depth: number, displayPath: string, keyPath: string[]): unknown => {
+    if (Array.isArray(value)) {
+      return value.map((item, idx) => transform(item, depth, `${displayPath}[${idx}]`, keyPath));
+    }
+    if (!isPlainObject(value)) {
+      return value;
+    }
+
+    const keys = Object.keys(value);
+    const shouldRename = depth < maxDepth;
+    const mapping = new Map<string, string[]>();
+    const resolvedKeys = new Map<string, string>();
+    const out: Record<string, unknown> = {};
+
+    for (const key of keys) {
+      if (!isSafeKey(key)) {
+        throw new Error(`Unsafe key "${key}" is not allowed.`);
+      }
+      const nextKey = shouldRename ? resolveKeyName(key, keyPath) : key;
+      if (!isSafeKey(nextKey)) {
+        throw new Error(`Unsafe renamed key "${nextKey}" is not allowed.`);
+      }
+      resolvedKeys.set(key, nextKey);
+      const list = mapping.get(nextKey);
+      if (list) {
+        list.push(key);
+      } else {
+        mapping.set(nextKey, [key]);
+      }
+    }
+
+    for (const [nextKey, sources] of mapping) {
+      if (sources.length > 1) {
+        collisions.push(
+          `${displayPath || "$"}: ${sources.map((s) => JSON.stringify(s)).join(" & ")} → ${JSON.stringify(nextKey)}`,
+        );
+      }
+    }
+
+    for (const key of keys) {
+      const nextKey = resolvedKeys.get(key) ?? key;
+      if (nextKey !== key) {
+        renamedCount += 1;
+      }
+      const childDisplayPath = displayPath ? `${displayPath}.${nextKey}` : nextKey;
+      const childKeyPath = [...keyPath, key];
+      setSafeProperty(out, nextKey, transform(value[key], depth + 1, childDisplayPath, childKeyPath));
+    }
+
+    return out;
+  };
+
+  const result = transform(parsed, 0, "", []);
+  if (collisions.length > 0) {
+    throw new Error(
+      `Key name collision${collisions.length === 1 ? "" : "s"} detected before renaming: ${collisions.join("; ")}`,
+    );
+  }
+
+  return {
+    output: JSON.stringify(result, null, 2),
+    message: useRules
+      ? `Renamed ${renamedCount} key${renamedCount === 1 ? "" : "s"} using ${rules.length} rule${rules.length === 1 ? "" : "s"}`
+      : `Renamed ${renamedCount} key${renamedCount === 1 ? "" : "s"} to ${targetCase}`,
+  };
+}
+
+function unescapeSeparator(raw: string | undefined): string {
+  if (!raw) {
+    return "\n";
+  }
+  return raw.replace(/\\n/g, "\n").replace(/\\r/g, "\r").replace(/\\t/g, "\t");
+}
+
+function extractAllKeys(input: string, rawSeparator?: string): ExecutionResult {
+  const parsed = parseJsonInput(input);
+  const seen = new Set<string>();
+
+  const visit = (value: unknown, prefix: string): void => {
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i += 1) {
+        const next = prefix ? `${prefix}.${i}` : String(i);
+        seen.add(next);
+        visit(value[i], next);
+      }
+      return;
+    }
+    if (isPlainObject(value)) {
+      for (const key of Object.keys(value)) {
+        const next = prefix ? `${prefix}.${key}` : key;
+        seen.add(next);
+        visit(value[key], next);
+      }
+    }
+  };
+
+  visit(parsed, "");
+  const keys = Array.from(seen);
+  const separator = unescapeSeparator(rawSeparator);
+  return {
+    output: keys.join(separator),
+    message: `Extracted ${keys.length} key${keys.length === 1 ? "" : "s"}`,
+  };
+}
+
+function explodeArrayField(
+  input: string,
+  rawPath: string,
+  emptyArrayPolicy: EmptyArrayPolicy,
+  outputFormat: ExplodeOutputFormat,
+  missingBehavior: MissingBehavior,
+): ExecutionResult {
+  const cleanedPath = rawPath.trim().replace(/^\$\.?/, "");
+  if (!cleanedPath) {
+    throw new Error("Array field path cannot be empty.");
+  }
+  const segments = cleanedPath.split(".").filter(Boolean);
+  for (const seg of segments) {
+    if (!isSafeKey(seg)) {
+      throw new Error(`Unsafe key "${seg}" is not allowed.`);
+    }
+  }
+
+  const parsed = parseJsonInput(input);
+  let parents: Record<string, unknown>[];
+  if (Array.isArray(parsed)) {
+    for (let i = 0; i < parsed.length; i += 1) {
+      if (!isPlainObject(parsed[i])) {
+        throw new Error(`Explode Array expects an object or an array of objects (element ${i} is not an object).`);
+      }
+    }
+    parents = parsed as Record<string, unknown>[];
+  } else if (isPlainObject(parsed)) {
+    parents = [parsed];
+  } else {
+    throw new Error("Explode Array expects a JSON object or an array of objects.");
+  }
+
+  const fieldKey = segments.join(".");
+  const rows: Record<string, unknown>[] = [];
+  let skippedMissing = 0;
+
+  for (let rowIdx = 0; rowIdx < parents.length; rowIdx += 1) {
+    const parent = parents[rowIdx];
+    const baseRow: Record<string, unknown> = {};
+
+    // Copy top-level parent fields except the root segment when nested/targeted
+    for (const [k, v] of Object.entries(parent)) {
+      if (k === segments[0] && segments.length > 1 && isPlainObject(v)) {
+        continue;
+      }
+      if (k === segments[0] && segments.length === 1) {
+        continue;
+      }
+      setSafeProperty(baseRow, k, v);
+    }
+
+    // Walk nested path, collecting intermediate sibling scalar fields as dotted keys
+    let cursor: unknown = parent;
+    let missing = false;
+    for (let s = 0; s < segments.length; s += 1) {
+      const seg = segments[s];
+      if (!isPlainObject(cursor) || !hasOwn(cursor, seg)) {
+        missing = true;
+        break;
+      }
+      if (s < segments.length - 1) {
+        const nextVal = cursor[seg];
+        if (!isPlainObject(nextVal)) {
+          missing = true;
+          break;
+        }
+        const prefix = segments.slice(0, s + 1).join(".");
+        for (const [k, v] of Object.entries(nextVal)) {
+          if (k === segments[s + 1]) {
+            continue;
+          }
+          setSafeProperty(baseRow, `${prefix}.${k}`, v);
+        }
+        cursor = nextVal;
+      } else {
+        cursor = cursor[seg];
+      }
+    }
+
+    if (missing || !Array.isArray(cursor)) {
+      if (missingBehavior === "strict") {
+        throw new Error(`Row ${rowIdx + 1}: field "${fieldKey}" is missing or not an array.`);
+      }
+      skippedMissing += 1;
+      continue;
+    }
+
+    if (cursor.length === 0) {
+      if (emptyArrayPolicy === "skip") {
+        continue;
+      }
+      const emptyRow: Record<string, unknown> = { ...baseRow };
+      setSafeProperty(emptyRow, fieldKey, emptyArrayPolicy === "keepNull" ? null : []);
+      rows.push(emptyRow);
+      continue;
+    }
+
+    for (const item of cursor) {
+      const explodedRow: Record<string, unknown> = { ...baseRow };
+      setSafeProperty(explodedRow, fieldKey, item);
+      rows.push(explodedRow);
+    }
+  }
+
+  let output: string;
+  if (outputFormat === "jsonl") {
+    output = rows.map((row) => JSON.stringify(row)).join("\n");
+  } else if (outputFormat === "csv") {
+    output = rows.length === 0 ? "" : jsonToCsv(JSON.stringify(rows)).output;
+  } else {
+    output = JSON.stringify(rows, null, 2);
+  }
+
+  const warning =
+    skippedMissing > 0
+      ? `Skipped ${skippedMissing} row${skippedMissing === 1 ? "" : "s"} where "${fieldKey}" was missing or not an array.`
+      : undefined;
+
+  return {
+    output,
+    message: `Exploded into ${rows.length} row${rows.length === 1 ? "" : "s"} (${outputFormat.toUpperCase()})`,
+    warning,
+  };
+}
+
 export function transformJsonTools(
   input: string,
   mode: JsonTransformMode,
@@ -839,5 +1551,21 @@ export function transformJsonTools(
       return jsonToTypeScript(input);
     case "extractPath":
       return extractByPath(input, options.path ?? "", options.missingBehavior ?? "skip");
+    case "arrayToJsonl":
+      return arrayToJsonl(input);
+    case "jsonlToArray":
+      return jsonlToArray(input, options.onError ?? "stop");
+    case "renameKeys":
+      return renameJsonKeys(input, options.targetCase ?? "camelCase", options.maxDepth, options.renameRules);
+    case "explodeArray":
+      return explodeArrayField(
+        input,
+        options.path ?? "",
+        options.emptyArrayPolicy ?? "skip",
+        options.outputFormat ?? "json",
+        options.missingBehavior ?? "skip",
+      );
+    case "extractKeys":
+      return extractAllKeys(input, options.keySeparator);
   }
 }

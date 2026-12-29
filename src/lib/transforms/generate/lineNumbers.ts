@@ -5,6 +5,29 @@ export type LineNumberScope = "all" | "perParagraph";
 export interface InsertLineNumbersOptions {
   scope?: LineNumberScope;
   skipEmpty?: boolean;
+  formatTemplate?: string;
+}
+
+const MAX_FORMAT_TEMPLATE_LENGTH = 128;
+
+function formatNumberPrefix(prefix: string, formatTemplate: string | undefined): string {
+  if (!formatTemplate) {
+    return `${prefix} `;
+  }
+  if (formatTemplate.length > MAX_FORMAT_TEMPLATE_LENGTH) {
+    throw new Error(`Format template cannot exceed ${MAX_FORMAT_TEMPLATE_LENGTH} characters.`);
+  }
+  if (formatTemplate.includes("{n}")) {
+    return formatTemplate.replace(/\{n\}/g, () => prefix);
+  }
+  return `${prefix}${formatTemplate}`;
+}
+
+const LEADING_LINE_NUMBER_RE =
+  /^[ \t]*(?:(?:\[\s*-?\d+\s*\]|\(\s*-?\d+\s*\))(?:[ \t]*[:.)\-–—])?(?:[ \t]+|$)|-?\d+(?:[.):](?:[ \t]+|$)|\t|[ \t]+[-–—][ \t]+|[ \t]+))/;
+
+export function removeLineNumbers(input: string): string {
+  return joinLines(splitLinesPreserveEmpty(input).map((line) => line.replace(LEADING_LINE_NUMBER_RE, "")));
 }
 
 export function insertLineNumbers(
@@ -71,7 +94,7 @@ export function insertLineNumbers(
           ? `-${Math.abs(num).toString().padStart(maxAbsWidth, "0")}`
           : num.toString().padStart(maxAbsWidth, "0")
         : num.toString();
-      return `${prefix} ${line}`;
+      return `${formatNumberPrefix(prefix, options.formatTemplate)}${line}`;
     }),
   );
 }

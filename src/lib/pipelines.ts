@@ -1,7 +1,7 @@
 import { runDefinition } from "./execute";
 import { isSensitiveRun } from "./outputHistory";
 import { stripNonPersistableParams } from "./stickyParams";
-import { CommandDefinition, TransformSettings } from "./types";
+import { CommandDefinition, DuplicateKeyOccurrence, TransformSettings } from "./types";
 
 export interface PipelineStep {
   commandId: string;
@@ -67,12 +67,39 @@ export interface PipelineStepTrace {
   output: string;
   lines: number;
   chars: number;
+  requiresManualConfirmation?: boolean;
+  confirmationReason?: string;
+  duplicateKeys?: DuplicateKeyOccurrence[];
+}
+
+export interface PipelineHaltedInfo {
+  stepIndex: number;
+  commandId: string;
+  title: string;
+  reason: string;
+  duplicateKeys?: DuplicateKeyOccurrence[];
 }
 
 export interface PipelineRunResult {
   output: string;
   steps: PipelineStepTrace[];
   warning?: string;
+  requiresManualConfirmation?: boolean;
+  confirmationReason?: string;
+  duplicateKeys?: DuplicateKeyOccurrence[];
+  haltedAtStep?: PipelineHaltedInfo;
+}
+
+function formatDuplicateKeyLocations(duplicateKeys?: DuplicateKeyOccurrence[]): string {
+  if (!duplicateKeys || duplicateKeys.length === 0) {
+    return "";
+  }
+  return duplicateKeys
+    .map((entry) => {
+      const locs = entry.occurrences.map((loc) => `${loc.line}:${loc.column}`).join(", ");
+      return `${JSON.stringify(entry.key)} (${locs})`;
+    })
+    .join("; ");
 }
 
 export const STARTER_PIPELINES: PipelineDefinition[] = [
@@ -165,19 +192,55 @@ export function runPipeline(
       settings,
     });
 
-    current = result.output;
     if (result.warning) {
       warnings.push(result.warning);
     }
 
-    traces.push({
+    const trace: PipelineStepTrace = {
       stepIndex,
       commandId: definition.id,
       title: definition.title,
-      output: retainStepOutputs ? result.output : "",
+      output: retainStepOutputs || result.requiresManualConfirmation ? result.output : "",
       lines: result.output.length === 0 ? 0 : result.output.split(/\r?\n/).length,
       chars: result.output.length,
-    });
+    };
+
+    if (result.requiresManualConfirmation) {
+      const locationText = formatDuplicateKeyLocations(result.duplicateKeys);
+      const baseReason = result.confirmationReason ?? result.warning ?? "Manual confirmation required.";
+      const detailSuffix = locationText && !baseReason.includes(locationText) ? ` [${locationText}]` : "";
+      const reason = `Pipeline halted at step ${stepIndex + 1} (${definition.title}): ${baseReason}${detailSuffix}`;
+      trace.requiresManualConfirmation = true;
+      trace.confirmationReason = reason;
+      if (result.duplicateKeys) {
+        trace.duplicateKeys = result.duplicateKeys;
+      }
+      traces.push(trace);
+      const halted: PipelineHaltedInfo = {
+        stepIndex,
+        commandId: definition.id,
+        title: definition.title,
+        reason,
+      };
+      if (result.duplicateKeys) {
+        halted.duplicateKeys = result.duplicateKeys;
+      }
+      const haltedResult: PipelineRunResult = {
+        output: result.output,
+        steps: traces,
+        warning: warnings.length > 0 ? warnings.join("\n") : reason,
+        requiresManualConfirmation: true,
+        confirmationReason: reason,
+        haltedAtStep: halted,
+      };
+      if (result.duplicateKeys) {
+        haltedResult.duplicateKeys = result.duplicateKeys;
+      }
+      return haltedResult;
+    }
+
+    current = result.output;
+    traces.push(trace);
   }
 
   return warnings.length > 0

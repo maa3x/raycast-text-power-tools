@@ -1,3 +1,5 @@
+import { PipelineDefinition } from "./pipelines";
+import { ToolPreset } from "./presets";
 import { CATEGORY_LABELS, CommandCategoryId, CommandDefinition } from "./types";
 
 export type CommandSectionInset = "zero" | "sm" | "md" | "lg";
@@ -125,4 +127,102 @@ export function normalizeCommandSections(input: CommandBrowserCommands): Normali
     subtitle: String(commands.length),
     commands,
   }));
+}
+
+/**
+ * Deduplicates commands by command ID across sections during active search
+ * so every tool appears at most once and list/grid selection never jumps.
+ */
+export function deduplicateCommandsForSearch(
+  sections: readonly NormalizedCommandSection[],
+): NormalizedCommandSection[] {
+  const seen = new Set<string>();
+  const result: NormalizedCommandSection[] = [];
+  for (const section of sections) {
+    const unique: CommandDefinition[] = [];
+    for (const cmd of section.commands) {
+      if (!seen.has(cmd.id)) {
+        seen.add(cmd.id);
+        unique.push(cmd);
+      }
+    }
+    if (unique.length > 0) {
+      result.push({
+        ...section,
+        subtitle: String(unique.length),
+        commands: unique,
+      });
+    }
+  }
+  return result;
+}
+
+export function getPinSlotBadge(index: number): string {
+  return `Pin #${index + 1}`;
+}
+
+export interface UnifiedSearchInput {
+  query: string;
+  commandSections: readonly NormalizedCommandSection[];
+  presets: readonly ToolPreset[];
+  pipelines: readonly PipelineDefinition[];
+  commandsById: ReadonlyMap<string, CommandDefinition>;
+  savedOnly?: boolean;
+}
+
+export interface UnifiedSearchResult {
+  commandSections: NormalizedCommandSection[];
+  presets: ToolPreset[];
+  pipelines: PipelineDefinition[];
+}
+
+function matchesSearchQuery(haystackParts: readonly (string | undefined)[], lowerQuery: string): boolean {
+  if (!lowerQuery) {
+    return true;
+  }
+  const tokens = lowerQuery.split(/\s+/).filter(Boolean);
+  const haystack = haystackParts.filter(Boolean).join(" ").toLowerCase();
+  return tokens.every((tok) => haystack.includes(tok));
+}
+
+export function buildUnifiedSearchSections(input: UnifiedSearchInput): UnifiedSearchResult {
+  const lowerQuery = input.query.trim().toLowerCase();
+  const isSearching = lowerQuery.length > 0;
+  const savedOnly = Boolean(input.savedOnly);
+
+  const presets = input.presets.filter((preset) => {
+    const cmd = input.commandsById.get(preset.commandId);
+    return matchesSearchQuery(
+      [
+        preset.name,
+        preset.commandId,
+        cmd?.title,
+        cmd ? CATEGORY_LABELS[cmd.category] : undefined,
+        ...Object.entries(preset.params).flatMap(([k, v]) => [k, v]),
+      ],
+      lowerQuery,
+    );
+  });
+
+  const pipelines = input.pipelines.filter((pipeline) =>
+    matchesSearchQuery(
+      [
+        pipeline.name,
+        pipeline.description,
+        pipeline.id,
+        ...pipeline.steps.flatMap((step) => [step.commandId, input.commandsById.get(step.commandId)?.title]),
+      ],
+      lowerQuery,
+    ),
+  );
+
+  if (savedOnly) {
+    return { commandSections: [], presets, pipelines };
+  }
+
+  const commandSections = isSearching
+    ? deduplicateCommandsForSearch(input.commandSections)
+    : [...input.commandSections];
+
+  return { commandSections, presets, pipelines };
 }

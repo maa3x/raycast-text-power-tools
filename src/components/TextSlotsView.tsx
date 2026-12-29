@@ -38,6 +38,7 @@ interface TextSlotsViewProps {
 export function TextSlotsView({ initialInput }: TextSlotsViewProps) {
   const { push, pop } = useNavigation();
   const [slots, setSlots] = useState<Record<number, string>>({});
+  const [previousSlots, setPreviousSlots] = useState<Record<number, string>>({});
   const [slotMeta, setSlotMeta] = useState<SlotMetadataMap>({});
   const [inputText, setInputText] = useState<string>(initialInput ?? "");
   const [clipText, setClipText] = useState<string>("");
@@ -74,10 +75,14 @@ export function TextSlotsView({ initialInput }: TextSlotsViewProps) {
     void loadAll();
   }, [loadAll]);
 
-  async function saveToSlot(slotId: number, content: string, message?: string) {
+  async function saveToSlot(slotId: number, content: string, message?: string, options: { recordUndo?: boolean } = {}) {
     try {
+      const prevValue = slots[slotId] ?? "";
       const nowMs = Date.now();
       await setTextSlot(slotId, content, nowMs);
+      if (options.recordUndo !== false && prevValue !== content) {
+        setPreviousSlots((prev) => ({ ...prev, [slotId]: prevValue }));
+      }
       setSlots((prev) => ({ ...prev, [slotId]: content }));
       setSlotMeta((prev) => ({
         ...prev,
@@ -90,6 +95,19 @@ export function TextSlotsView({ initialInput }: TextSlotsViewProps) {
     } catch (err) {
       await showFailureToast(err, { title: `Failed to update Slot ${slotId}` });
     }
+  }
+
+  async function handleUndoSlot(slotId: number) {
+    if (!Object.prototype.hasOwnProperty.call(previousSlots, slotId)) {
+      return;
+    }
+    const previousContent = previousSlots[slotId];
+    await saveToSlot(slotId, previousContent, `Undid last change to Text Slot ${slotId}`, { recordUndo: false });
+    setPreviousSlots((prev) => {
+      const next = { ...prev };
+      delete next[slotId];
+      return next;
+    });
   }
 
   function openRenameSlot(slotId: number) {
@@ -316,6 +334,13 @@ export function TextSlotsView({ initialInput }: TextSlotsViewProps) {
                         onAction={() => openEditSlot(slotId)}
                       />
                       <Action title="Rename Slot" icon={Icon.Tag} onAction={() => openRenameSlot(slotId)} />
+                      {Object.prototype.hasOwnProperty.call(previousSlots, slotId) ? (
+                        <Action
+                          title="Undo Last Slot Change"
+                          icon={Icon.Undo}
+                          onAction={() => void handleUndoSlot(slotId)}
+                        />
+                      ) : null}
                       <Action
                         title="Clear Slot"
                         icon={Icon.Trash}
@@ -325,6 +350,13 @@ export function TextSlotsView({ initialInput }: TextSlotsViewProps) {
                       />
                     </>
                   )}
+                  {isEmpty && Object.prototype.hasOwnProperty.call(previousSlots, slotId) ? (
+                    <Action
+                      title="Undo Last Slot Change"
+                      icon={Icon.Undo}
+                      onAction={() => void handleUndoSlot(slotId)}
+                    />
+                  ) : null}
                   <Action
                     title={showPreview ? "Hide Preview" : "Show Preview"}
                     icon={Icon.Sidebar}

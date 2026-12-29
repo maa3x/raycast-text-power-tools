@@ -1,11 +1,17 @@
-import { parseCount, parseStrictDecimalBigInt, parseStrictFiniteNumber, parseStrictHexBigInt } from "../../params";
+import {
+  parseCount,
+  parseIntParam,
+  parseStrictDecimalBigInt,
+  parseStrictFiniteNumber,
+  parseStrictHexBigInt,
+} from "../../params";
 import { generateRandomIntegerFromRange, generateRandomRealFromRange } from "../../transforms/generate/randomNumbers";
 import { CommandDefinition } from "../../types";
 
 export const generateRandomNumberCommand: CommandDefinition = {
   id: "textPowerTools.generateRandomNumber",
   cliName: "cmd-generate-random-number",
-  title: "Generate Random Number",
+  title: "Random Number",
   category: "Generate",
   kind: "generate",
   keywords: ["random", "number", "int", "integer", "float", "real", "hex", "range"],
@@ -27,7 +33,7 @@ export const generateRandomNumberCommand: CommandDefinition = {
     { name: "count", label: "Count", type: "number", defaultValue: "5", required: false, inline: false },
     {
       name: "unique",
-      label: "Unique (integers/hex)",
+      label: "Unique (integers/hex/fixed float)",
       type: "select",
       defaultValue: "no",
       inline: false,
@@ -35,6 +41,14 @@ export const generateRandomNumberCommand: CommandDefinition = {
         { title: "No (allow duplicates)", value: "no" },
         { title: "Yes (distinct values)", value: "yes" },
       ],
+    },
+    {
+      name: "decimals",
+      label: "Decimal Places (float, optional)",
+      type: "number",
+      defaultValue: "",
+      required: false,
+      inline: false,
     },
   ],
   execute: (ctx) => {
@@ -54,11 +68,14 @@ export const generateRandomNumberCommand: CommandDefinition = {
       };
     }
     if (type === "float") {
+      const rawDecimals = ctx.params.decimals?.trim() ?? "";
+      const decimals = rawDecimals === "" ? undefined : parseIntParam(rawDecimals, 0, "Decimal Places");
       return {
         output: generateRandomRealFromRange(
           parseStrictFiniteNumber(ctx.params.min, 0, "Min"),
           parseStrictFiniteNumber(ctx.params.max, 1, "Max"),
           count,
+          { decimals, unique },
         ),
       };
     }

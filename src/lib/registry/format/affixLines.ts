@@ -35,21 +35,33 @@ export const affixLinesCommand: CommandDefinition = {
         { title: "Literal text", value: "literal" },
       ],
     },
+    {
+      name: "skipEmptyLines",
+      label: "Skip Empty / Whitespace Lines",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No (modify all lines)", value: "no" },
+        { title: "Yes (leave blank lines unchanged)", value: "yes" },
+      ],
+    },
   ],
   execute: (ctx) => {
     const mode = ctx.params.mode || "prefix";
     const text = ctx.params.prefix ?? "";
     const suffix = ctx.params.suffix ?? "";
     const useVariables: AffixVariablesMode = ctx.params.useVariables === "literal" ? "literal" : "auto";
+    const skipEmptyLines = ctx.params.skipEmptyLines === "yes";
     if (mode === "suffix") {
-      return { output: affixLines(ctx.input, "", text, useVariables) };
+      return { output: affixLines(ctx.input, "", text, useVariables, skipEmptyLines) };
     }
     if (mode === "both") {
-      return { output: affixLines(ctx.input, text, text, useVariables) };
+      return { output: affixLines(ctx.input, text, text, useVariables, skipEmptyLines) };
     }
     if (mode === "wrap") {
-      return { output: affixLines(ctx.input, text, suffix, useVariables) };
+      return { output: affixLines(ctx.input, text, suffix, useVariables, skipEmptyLines) };
     }
-    return { output: affixLines(ctx.input, text, "", useVariables) };
+    return { output: affixLines(ctx.input, text, "", useVariables, skipEmptyLines) };
   },
 };

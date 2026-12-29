@@ -5,6 +5,7 @@ export type HumanizeMode =
   | "bytesBinary"
   | "bytesDecimal"
   | "bytesCompare"
+  | "convertBytes"
   | "duration"
   | "durationShort"
   | "numberShort"
@@ -12,12 +13,38 @@ export type HumanizeMode =
   | "ordinal"
   | "numberWords"
   | "list"
-  | "cron";
+  | "cron"
+  | "cronNextRuns";
+
+export type ByteUnit =
+  "bits" | "bytes" | "KB" | "MB" | "GB" | "TB" | "PB" | "EB" | "KiB" | "MiB" | "GiB" | "TiB" | "PiB" | "EiB";
+
+export interface HumanizeExtraOptions {
+  fromByteUnit?: "auto" | ByteUnit;
+  toByteUnit?: ByteUnit;
+  referenceDate?: string;
+  timezone?: string;
+  runCount?: number;
+}
+
+export type FixedByteUnit = "auto" | "B" | "KiB" | "MiB" | "GiB" | "KB" | "MB" | "GB";
+
+const FIXED_UNIT_FACTORS: Record<Exclude<FixedByteUnit, "auto">, number> = {
+  B: 1,
+  KiB: 1024,
+  MiB: 1024 ** 2,
+  GiB: 1024 ** 3,
+  KB: 1_000,
+  MB: 1_000 ** 2,
+  GB: 1_000 ** 3,
+};
 
 const BINARY_UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"] as const;
 const DECIMAL_UNITS = ["B", "KB", "MB", "GB", "TB", "PB", "EB"] as const;
 
 const BYTE_UNIT_FACTORS: Record<string, number> = {
+  bit: 1 / 8,
+  bits: 1 / 8,
   b: 1,
   byte: 1,
   bytes: 1,
@@ -33,6 +60,23 @@ const BYTE_UNIT_FACTORS: Record<string, number> = {
   tib: 1024 ** 4,
   pib: 1024 ** 5,
   eib: 1024 ** 6,
+};
+
+const EXACT_BYTE_UNIT_FACTORS: Record<ByteUnit, number> = {
+  bits: 1 / 8,
+  bytes: 1,
+  KB: 1_000,
+  MB: 1_000 ** 2,
+  GB: 1_000 ** 3,
+  TB: 1_000 ** 4,
+  PB: 1_000 ** 5,
+  EB: 1_000 ** 6,
+  KiB: 1024,
+  MiB: 1024 ** 2,
+  GiB: 1024 ** 3,
+  TiB: 1024 ** 4,
+  PiB: 1024 ** 5,
+  EiB: 1024 ** 6,
 };
 
 const TIME_UNIT_MS: Record<string, number> = {
@@ -71,7 +115,8 @@ const TIME_UNIT_MS: Record<string, number> = {
   years: 365 * 86_400_000,
 };
 
-const BYTE_INPUT_REGEX = /^\s*([+-]?[\d,]+(?:\.\d+)?)\s*(bytes?|kib|mib|gib|tib|pib|eib|kb|mb|gb|tb|pb|eb|b)?\s*$/i;
+const BYTE_INPUT_REGEX =
+  /^\s*([+-]?[\d,]+(?:\.\d+)?)\s*(bits?|bytes?|kib|mib|gib|tib|pib|eib|kb|mb|gb|tb|pb|eb|b)?\s*$/i;
 const BYTE_WITH_UNIT_REGEX = /^\s*[+-]?[\d,]+(?:\.\d+)?\s*(bytes?|kib|mib|gib|tib|pib|eib|kb|mb|gb|tb|pb|eb|b)\s*$/i;
 const DURATION_PART_REGEX =
   /([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(milliseconds?|msecs?|ms|seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|wks?|w|years?|yrs?|y)/gi;
@@ -145,7 +190,7 @@ function parseCleanNumber(raw: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-function parseBytes(line: string): number | null {
+function parseBytes(line: string, defaultUnit: ByteUnit = "bytes"): number | null {
   const match = BYTE_INPUT_REGEX.exec(line);
   if (!match) {
     return null;
@@ -154,22 +199,43 @@ function parseBytes(line: string): number | null {
   if (num === null) {
     return null;
   }
-  const unit = (match[2] ?? "b").toLowerCase();
-  const factor = BYTE_UNIT_FACTORS[unit];
-  if (!factor) {
-    return null;
+  if (match[2]) {
+    const unit = match[2].toLowerCase();
+    const factor = BYTE_UNIT_FACTORS[unit];
+    return factor ? num * factor : null;
   }
-  return num * factor;
+  return num * EXACT_BYTE_UNIT_FACTORS[defaultUnit];
 }
 
-export function formatBytes(bytes: number, binary: boolean, decimals = 2): string {
+export function convertByteUnits(
+  rawLine: string,
+  fromUnit: "auto" | ByteUnit,
+  toUnit: ByteUnit,
+  decimals = 2,
+): string | null {
+  const bytes = parseBytes(rawLine, fromUnit === "auto" ? "bytes" : fromUnit);
+  if (bytes === null) {
+    return null;
+  }
+  let scaled = bytes / EXACT_BYTE_UNIT_FACTORS[toUnit];
+  if (Math.abs(scaled - Math.round(scaled)) < 1e-12) {
+    scaled = Math.round(scaled);
+  }
+  return `${formatNumber(scaled, decimals)} ${toUnit}`;
+}
+
+export function formatBytes(bytes: number, binary: boolean, decimals = 2, fixedUnit: FixedByteUnit = "auto"): string {
   if (!Number.isFinite(bytes)) {
     throw new Error("Byte value must be a valid finite number.");
   }
-  const base = binary ? 1024 : 1000;
-  const units = binary ? BINARY_UNITS : DECIMAL_UNITS;
   const sign = bytes < 0 ? "-" : "";
   const abs = Math.abs(bytes);
+  if (fixedUnit !== "auto") {
+    const factor = FIXED_UNIT_FACTORS[fixedUnit];
+    return `${sign}${formatNumber(abs / factor, decimals)} ${fixedUnit}`;
+  }
+  const base = binary ? 1024 : 1000;
+  const units = binary ? BINARY_UNITS : DECIMAL_UNITS;
   if (abs === 0) {
     return "0 B";
   }
@@ -670,7 +736,179 @@ export function humanizeList(input: string): string {
   return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
 }
 
-export function humanizeText(input: string, mode: HumanizeMode, decimals = 2): ExecutionResult {
+const CRON_MACRO_EXPRESSIONS: Record<string, string> = {
+  "@yearly": "0 0 1 1 *",
+  "@annually": "0 0 1 1 *",
+  "@monthly": "0 0 1 * *",
+  "@weekly": "0 0 * * 0",
+  "@daily": "0 0 * * *",
+  "@midnight": "0 0 * * *",
+  "@hourly": "0 * * * *",
+};
+
+const WEEKDAY_SHORT_TO_NUM: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+function expandCronSegments(segments: CronSegment[], min: number, max: number, normalizeDow = false): Set<number> {
+  const out = new Set<number>();
+  for (const seg of segments) {
+    const step = seg.step ?? 1;
+    const end = seg.kind === "value" && seg.step ? max : seg.end;
+    for (let v = seg.start; v <= end; v += step) {
+      if (v >= min && v <= max) {
+        out.add(normalizeDow && v === 7 ? 0 : v);
+      }
+    }
+  }
+  return out;
+}
+
+function getZonedDateParts(
+  formatter: Intl.DateTimeFormat,
+  timestampMs: number,
+): { year: number; month: number; day: number; hour: number; minute: number; dow: number } {
+  const parts = formatter.formatToParts(new Date(timestampMs));
+  let year = 0;
+  let month = 0;
+  let day = 0;
+  let hour = 0;
+  let minute = 0;
+  let dow = 0;
+  for (const part of parts) {
+    switch (part.type) {
+      case "year":
+        year = Number(part.value);
+        break;
+      case "month":
+        month = Number(part.value);
+        break;
+      case "day":
+        day = Number(part.value);
+        break;
+      case "hour":
+        hour = Number(part.value) % 24;
+        break;
+      case "minute":
+        minute = Number(part.value);
+        break;
+      case "weekday":
+        dow = WEEKDAY_SHORT_TO_NUM[part.value] ?? 0;
+        break;
+    }
+  }
+  return { year, month, day, hour, minute, dow };
+}
+
+export function getNextCronRuns(
+  expr: string,
+  options: { referenceDate?: string; timezone?: string; runCount?: number } = {},
+): string[] {
+  const trimmed = expr.trim();
+  const resolvedExpr = trimmed.startsWith("@") ? CRON_MACRO_EXPRESSIONS[trimmed.toLowerCase()] : trimmed;
+  if (!resolvedExpr) {
+    throw new Error(`Invalid cron expression: "${trimmed}".`);
+  }
+  const fields = resolvedExpr.split(/\s+/);
+  if (fields.length !== 5) {
+    throw new Error(`Invalid cron expression: "${trimmed}" (expected 5 fields).`);
+  }
+  const minSegs = parseCronField(fields[0], 0, 59);
+  const hourSegs = parseCronField(fields[1], 0, 23);
+  const domSegs = parseCronField(fields[2], 1, 31);
+  const monthSegs = parseCronField(fields[3], 1, 12, CRON_MONTH_ALIASES);
+  const dowSegs = parseCronField(fields[4], 0, 7, CRON_DOW_ALIASES);
+  if (!minSegs || !hourSegs || !domSegs || !monthSegs || !dowSegs) {
+    throw new Error(`Invalid cron expression: "${trimmed}".`);
+  }
+
+  const runCount = options.runCount ?? 5;
+  if (!Number.isInteger(runCount) || runCount < 1 || runCount > 100) {
+    throw new Error("Run Count must be an integer between 1 and 100.");
+  }
+
+  let startMs: number;
+  if (options.referenceDate && options.referenceDate.trim() !== "") {
+    const parsed = Date.parse(options.referenceDate.trim());
+    if (!Number.isFinite(parsed)) {
+      throw new Error(`Invalid reference date: "${options.referenceDate}".`);
+    }
+    startMs = parsed;
+  } else {
+    startMs = Date.now();
+  }
+
+  const timeZone = options.timezone && options.timezone.trim() !== "" ? options.timezone.trim() : "UTC";
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      weekday: "short",
+      hourCycle: "h23",
+    });
+  } catch {
+    throw new Error(`Invalid timezone: "${timeZone}".`);
+  }
+
+  const mins = expandCronSegments(minSegs, 0, 59);
+  const hours = expandCronSegments(hourSegs, 0, 23);
+  const doms = expandCronSegments(domSegs, 1, 31);
+  const months = expandCronSegments(monthSegs, 1, 12);
+  const dows = expandCronSegments(dowSegs, 0, 7, true);
+  const domRestricted = !isSimpleAny(domSegs);
+  const dowRestricted = !isSimpleAny(dowSegs);
+
+  const runs: string[] = [];
+  let cursorMs = Math.floor(startMs / 60_000) * 60_000 + 60_000;
+  const maxCursorMs = cursorMs + 10 * 366 * 24 * 60 * 60_000;
+
+  while (runs.length < runCount && cursorMs <= maxCursorMs) {
+    const p = getZonedDateParts(formatter, cursorMs);
+    if (!months.has(p.month)) {
+      // Leave a 1-hour DST safety buffer so midnight (00:00) on spring-forward days is never skipped.
+      cursorMs += Math.max(1, 23 - p.hour) * 3_600_000 - p.minute * 60_000;
+      continue;
+    }
+    const dayMatches =
+      domRestricted && dowRestricted ? doms.has(p.day) || dows.has(p.dow) : doms.has(p.day) && dows.has(p.dow);
+    if (!dayMatches) {
+      cursorMs += Math.max(1, 23 - p.hour) * 3_600_000 - p.minute * 60_000;
+      continue;
+    }
+    if (!hours.has(p.hour)) {
+      cursorMs += Math.max(1, 60 - p.minute) * 60_000;
+      continue;
+    }
+    if (!mins.has(p.minute)) {
+      cursorMs += 60_000;
+      continue;
+    }
+
+    runs.push(`${p.year}-${pad2(p.month)}-${pad2(p.day)} ${pad2(p.hour)}:${pad2(p.minute)} (${timeZone})`);
+    cursorMs += 60_000;
+  }
+
+  return runs;
+}
+
+export function humanizeText(
+  input: string,
+  mode: HumanizeMode,
+  decimals = 2,
+  fixedByteUnit: FixedByteUnit = "auto",
+  extraOptions: HumanizeExtraOptions = {},
+): ExecutionResult {
   if (input === "") {
     return { output: "", message: "Empty input" };
   }
@@ -678,6 +916,28 @@ export function humanizeText(input: string, mode: HumanizeMode, decimals = 2): E
   if (mode === "list") {
     const output = humanizeList(input);
     return { output, message: "Humanized list" };
+  }
+
+  if (mode === "cronNextRuns") {
+    const expressions = splitLinesPreserveEmpty(input).filter((line) => line.trim() !== "");
+    if (expressions.length === 0) {
+      return { output: "", message: "Empty input" };
+    }
+    const timeZone =
+      extraOptions.timezone && extraOptions.timezone.trim() !== "" ? extraOptions.timezone.trim() : "UTC";
+    const blocks = expressions.map((expr) => {
+      const runs = getNextCronRuns(expr, {
+        referenceDate: extraOptions.referenceDate,
+        timezone: timeZone,
+        runCount: extraOptions.runCount ?? 5,
+      });
+      return expressions.length === 1 ? runs.join("\n") : `${expr.trim()}\n${runs.join("\n")}`;
+    });
+    const count = extraOptions.runCount ?? 5;
+    return {
+      output: blocks.join("\n\n"),
+      message: `Computed next ${count} run${count === 1 ? "" : "s"} in ${timeZone} (preview only; no cron job created)`,
+    };
   }
 
   let unparsed = 0;
@@ -693,12 +953,12 @@ export function humanizeText(input: string, mode: HumanizeMode, decimals = 2): E
     switch (mode) {
       case "bytesBinary": {
         const bytes = parseBytes(line);
-        result = bytes === null ? null : formatBytes(bytes, true, d);
+        result = bytes === null ? null : formatBytes(bytes, true, d, fixedByteUnit);
         break;
       }
       case "bytesDecimal": {
         const bytes = parseBytes(line);
-        result = bytes === null ? null : formatBytes(bytes, false, d);
+        result = bytes === null ? null : formatBytes(bytes, false, d, fixedByteUnit);
         break;
       }
       case "bytesCompare": {
@@ -706,10 +966,18 @@ export function humanizeText(input: string, mode: HumanizeMode, decimals = 2): E
         if (bytes === null) {
           result = null;
         } else {
-          const bin = formatBytes(bytes, true, d);
-          const dec = formatBytes(bytes, false, Math.max(d, 3)).replace(/\bKB$/, "kB");
+          const isBinFixed = fixedByteUnit === "KiB" || fixedByteUnit === "MiB" || fixedByteUnit === "GiB";
+          const isDecFixed = fixedByteUnit === "KB" || fixedByteUnit === "MB" || fixedByteUnit === "GB";
+          const binUnit: FixedByteUnit = isBinFixed || fixedByteUnit === "B" ? fixedByteUnit : "auto";
+          const decUnit: FixedByteUnit = isDecFixed || fixedByteUnit === "B" ? fixedByteUnit : "auto";
+          const bin = formatBytes(bytes, true, d, binUnit);
+          const dec = formatBytes(bytes, false, Math.max(d, 3), decUnit).replace(/\bKB$/, "kB");
           result = `${bin} (binary) / ${dec} (decimal)`;
         }
+        break;
+      }
+      case "convertBytes": {
+        result = convertByteUnits(line, extraOptions.fromByteUnit ?? "auto", extraOptions.toByteUnit ?? "MiB", d);
         break;
       }
       case "duration": {
@@ -752,7 +1020,7 @@ export function humanizeText(input: string, mode: HumanizeMode, decimals = 2): E
           result = cron;
         } else if (BYTE_WITH_UNIT_REGEX.test(line)) {
           const bytes = parseBytes(line);
-          result = bytes === null ? null : formatBytes(bytes, true, d);
+          result = bytes === null ? null : formatBytes(bytes, true, d, fixedByteUnit);
         } else {
           const plainMatch = PLAIN_NUMBER_REGEX.exec(line);
           if (plainMatch) {

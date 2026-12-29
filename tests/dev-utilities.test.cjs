@@ -1,5 +1,7 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const path = require("node:path");
 
 const { inspectText } = require("../src/lib/transforms/inspectText.ts");
 const { convertLinesToList } = require("../src/lib/transforms/linesToList.ts");
@@ -74,6 +76,83 @@ describe("regexTest", () => {
     assert.equal(res.count, 2);
     assert.equal(res.output, "ID:1\n ID:2\n");
     assert.throws(() => applyRegexReplacement("a", "[bad", "g", "x"), /invalid regular expression/i);
+  });
+
+  it("advances zero-length matches by full code point under u/v flags and by UTF-16 unit without u", () => {
+    const emoji = "😀x";
+    const unicodeMatches = evaluateRegex(emoji, "(?=.)", "gu");
+    assert.equal(unicodeMatches.error, undefined);
+    assert.deepEqual(
+      unicodeMatches.matches.map((m) => m.start),
+      [0, 2],
+    );
+    assert.equal(unicodeMatches.matches[0].line, 1);
+    assert.equal(unicodeMatches.matches[0].column, 1);
+    assert.equal(unicodeMatches.matches[1].column, 3);
+
+    const unicodeSetsMatches = evaluateRegex(emoji, "(?=.)", "gv");
+    assert.equal(unicodeSetsMatches.error, undefined);
+    assert.deepEqual(
+      unicodeSetsMatches.matches.map((m) => m.start),
+      [0, 2],
+    );
+
+    const utf16Matches = evaluateRegex(emoji, "(?=.)", "g");
+    assert.equal(utf16Matches.error, undefined);
+    assert.deepEqual(
+      utf16Matches.matches.map((m) => m.start),
+      [0, 1, 2],
+    );
+
+    const endAnchor = evaluateRegex(emoji, "$", "gu");
+    assert.equal(endAnchor.matches.length, 1);
+    assert.equal(endAnchor.matches[0].start, emoji.length);
+
+    const endAnchorEmpty = evaluateRegex("", "$", "gu");
+    assert.equal(endAnchorEmpty.matches.length, 1);
+    assert.equal(endAnchorEmpty.matches[0].start, 0);
+
+    const emptyLookahead = evaluateRegex("", "(?=.)", "gu");
+    assert.equal(emptyLookahead.matches.length, 0);
+
+    const capped = evaluateRegex("😀a😀b😀c", "(?=.)", "gu", 2);
+    assert.equal(capped.truncated, true);
+    assert.deepEqual(
+      capped.matches.map((m) => m.start),
+      [0, 2],
+    );
+
+    const nonGlobal = evaluateRegex(emoji, "(?=.)", "u");
+    assert.equal(nonGlobal.matches.length, 1);
+    assert.equal(nonGlobal.matches[0].start, 0);
+  });
+
+  it("replaces zero-length matches near emoji in a bounded child process", () => {
+    const hookPath = path.resolve(__dirname, "ts-hook.cjs");
+    const modulePath = path.resolve(__dirname, "../src/lib/transforms/regexTest.ts");
+    const script = [
+      `const assert = require("node:assert/strict");`,
+      `const { applyRegexReplacement } = require(${JSON.stringify(modulePath)});`,
+      `const uni = applyRegexReplacement("😀x", "(?=.)", "gu", "-");`,
+      `assert.deepEqual(uni, { output: "-😀-x", count: 2 });`,
+      `const end = applyRegexReplacement("😀x", "$", "gu", "-");`,
+      `assert.deepEqual(end, { output: "😀x-", count: 1 });`,
+      `const empty = applyRegexReplacement("", "(?=.)", "gu", "-");`,
+      `assert.deepEqual(empty, { output: "", count: 0 });`,
+      `const emptyEnd = applyRegexReplacement("", "$", "gu", "-");`,
+      `assert.deepEqual(emptyEnd, { output: "-", count: 1 });`,
+      `const single = applyRegexReplacement("😀x", "(?=.)", "u", "-");`,
+      `assert.deepEqual(single, { output: "-😀x", count: 1 });`,
+      `const uniSets = applyRegexReplacement("😀x", "(?=.)", "gv", "-");`,
+      `assert.deepEqual(uniSets, { output: "-😀-x", count: 2 });`,
+      `const utf16 = applyRegexReplacement("😀x", "(?=.)", "g", "-");`,
+      `assert.equal(utf16.count, 3);`,
+    ].join("\n");
+
+    execFileSync(process.execPath, ["--require", hookPath, "-e", script], {
+      timeout: 5000,
+      stdio: "pipe",
+    });
   });
 });
 

@@ -1,3 +1,4 @@
+import { parseIntParam } from "../../params";
 import { CountStatsMode, countStats } from "../../transforms/count/stats";
 import { CommandDefinition } from "../../types";
 
@@ -21,6 +22,10 @@ export const countStatsCommand: CommandDefinition = {
     "frequency",
     "occurrences",
     "duplicates",
+    "gap",
+    "missing",
+    "sequence",
+    "reading",
   ],
   parameters: [
     {
@@ -39,6 +44,7 @@ export const countStatsCommand: CommandDefinition = {
         { title: "Duplicate line counts", value: "duplicateLineCount" },
         { title: "Word frequency", value: "wordFrequency" },
         { title: "Character frequency", value: "charFrequency" },
+        { title: "Sequence gaps & duplicates", value: "sequenceGaps" },
       ],
     },
     {
@@ -51,10 +57,24 @@ export const countStatsCommand: CommandDefinition = {
         { title: "Case-insensitive", value: "insensitive" },
       ],
     },
+    {
+      name: "readingWpm",
+      label: "Reading Speed (WPM)",
+      type: "number",
+      defaultValue: "200",
+      placeholder: "200",
+      inline: false,
+    },
   ],
-  execute: (ctx) =>
-    countStats(ctx.input, {
+  execute: (ctx) => {
+    const readingWpm = parseIntParam(ctx.params.readingWpm, 200, "Reading speed (WPM)");
+    if (readingWpm < 1) {
+      throw new Error("Reading speed (WPM) must be a positive integer.");
+    }
+    return countStats(ctx.input, {
       mode: (ctx.params.mode as CountStatsMode) || "summary",
       sensitivity: ctx.params.sensitivity === "insensitive" ? "insensitive" : "sensitive",
-    }),
+      readingWpm,
+    });
+  },
 };

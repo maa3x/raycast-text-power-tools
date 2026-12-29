@@ -52,6 +52,28 @@ export const linesToListCommand: CommandDefinition = {
       required: false,
       inline: false,
     },
+    {
+      name: "trimItems",
+      label: "Trim Items",
+      type: "select",
+      defaultValue: "yes",
+      inline: false,
+      options: [
+        { title: "Yes", value: "yes" },
+        { title: "No", value: "no" },
+      ],
+    },
+    {
+      name: "skipEmpty",
+      label: "Skip Empty Lines",
+      type: "select",
+      defaultValue: "yes",
+      inline: false,
+      options: [
+        { title: "Yes", value: "yes" },
+        { title: "No", value: "no" },
+      ],
+    },
   ],
   execute: (ctx) => {
     const allowed: LinesToListMode[] = [
@@ -70,6 +92,8 @@ export const linesToListCommand: CommandDefinition = {
       ? (ctx.params.mode as LinesToListMode)
       : "sqlSingle";
     const chunkSize = parseIntParam(ctx.params.chunkSize, 0, "Chunk size");
-    return convertLinesToList(ctx.input, mode, true, true, chunkSize);
+    const trimItems = ctx.params.trimItems !== "no";
+    const skipEmpty = ctx.params.skipEmpty !== "no";
+    return convertLinesToList(ctx.input, mode, trimItems, skipEmpty, chunkSize);
   },
 };

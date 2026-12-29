@@ -41,7 +41,7 @@ function offsetToLineCol(offsets: readonly number[], index: number): { line: num
 }
 
 function sanitizeFlags(flags: string): string {
-  const allowed = new Set(["g", "i", "m", "s", "u"]);
+  const allowed = new Set(["g", "i", "m", "s", "u", "v"]);
   const picked = new Set<string>();
   for (const ch of flags) {
     if (allowed.has(ch)) {
@@ -49,6 +49,20 @@ function sanitizeFlags(flags: string): string {
     }
   }
   return Array.from(picked).join("");
+}
+
+function advanceZeroLengthIndex(regex: RegExp, input: string): boolean {
+  if (regex.lastIndex >= input.length) {
+    return false;
+  }
+  const isUnicode = regex.unicode || (regex as RegExp & { unicodeSets?: boolean }).unicodeSets === true;
+  if (isUnicode) {
+    const codePoint = input.codePointAt(regex.lastIndex);
+    regex.lastIndex += codePoint !== undefined && codePoint > 0xffff ? 2 : 1;
+  } else {
+    regex.lastIndex += 1;
+  }
+  return true;
 }
 
 function unescapeReplacement(raw: string): string {
@@ -140,11 +154,8 @@ export function evaluateRegex(input: string, pattern: string, flags = "gm", maxM
       break;
     }
 
-    if (matchText.length === 0) {
-      if (regex.lastIndex >= input.length) {
-        break;
-      }
-      regex.lastIndex += 1;
+    if (matchText.length === 0 && !advanceZeroLengthIndex(regex, input)) {
+      break;
     }
   }
 
@@ -230,11 +241,8 @@ export function applyRegexReplacement(
   let execResult: RegExpExecArray | null;
   while ((execResult = countRegex.exec(input)) !== null) {
     count += 1;
-    if (execResult[0].length === 0) {
-      if (countRegex.lastIndex >= input.length) {
-        break;
-      }
-      countRegex.lastIndex += 1;
+    if (execResult[0].length === 0 && !advanceZeroLengthIndex(countRegex, input)) {
+      break;
     }
   }
 

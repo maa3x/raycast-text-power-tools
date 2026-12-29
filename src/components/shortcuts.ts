@@ -68,6 +68,49 @@ export const duplicatePipelineShortcut: Keyboard.Shortcut = {
   macOS: { modifiers: ["cmd", "shift"], key: "d" },
   Windows: { modifiers: ["ctrl", "shift"], key: "d" },
 };
+export const toggleSavedFilterShortcut: Keyboard.Shortcut = {
+  macOS: { modifiers: ["cmd", "shift"], key: "b" },
+  Windows: { modifiers: ["ctrl", "shift"], key: "b" },
+};
+export const toggleLayoutShortcut: Keyboard.Shortcut = {
+  macOS: { modifiers: ["cmd", "shift"], key: "v" },
+  Windows: { modifiers: ["ctrl", "shift"], key: "v" },
+};
+export const shortcutHelpShortcut: Keyboard.Shortcut = {
+  macOS: { modifiers: ["cmd", "shift"], key: "/" },
+  Windows: { modifiers: ["ctrl", "shift"], key: "/" },
+};
+export const pinShortcuts: readonly Keyboard.Shortcut[] = [
+  { macOS: { modifiers: ["cmd", "opt"], key: "1" }, Windows: { modifiers: ["ctrl", "alt"], key: "1" } },
+  { macOS: { modifiers: ["cmd", "opt"], key: "2" }, Windows: { modifiers: ["ctrl", "alt"], key: "2" } },
+  { macOS: { modifiers: ["cmd", "opt"], key: "3" }, Windows: { modifiers: ["ctrl", "alt"], key: "3" } },
+  { macOS: { modifiers: ["cmd", "opt"], key: "4" }, Windows: { modifiers: ["ctrl", "alt"], key: "4" } },
+  { macOS: { modifiers: ["cmd", "opt"], key: "5" }, Windows: { modifiers: ["ctrl", "alt"], key: "5" } },
+];
+
+export interface ShortcutHelpEntry {
+  shortcut: string;
+  action: string;
+  note?: string;
+}
+
+export function buildShortcutHelpMarkdown(
+  screenTitle: string,
+  entries: readonly ShortcutHelpEntry[],
+  shiftRMeaning: string,
+  disabledReasons: readonly string[] = [],
+): string {
+  const rows = entries.map((e) => `| \`${e.shortcut}\` | ${e.action} | ${e.note ?? "—"} |`);
+  const parts = [
+    `### Shortcuts — ${screenTitle}`,
+    `**\`Cmd+Shift+R\` / \`Ctrl+Shift+R\` here:** ${shiftRMeaning}`,
+    ["| Shortcut | Action | Notes |", "| --- | --- | --- |", ...rows].join("\n"),
+  ];
+  if (disabledReasons.length > 0) {
+    parts.push(`**Unavailable Actions on Current Selection:**\n${disabledReasons.map((r) => `- ${r}`).join("\n")}`);
+  }
+  return parts.join("\n\n");
+}
 
 export interface ShortcutAvailabilityContext {
   requiresSigningKey?: boolean;

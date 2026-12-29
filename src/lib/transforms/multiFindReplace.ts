@@ -1,5 +1,5 @@
 import { ExecutionResult } from "../types";
-import { findAndReplace } from "./findReplace";
+import { findAndReplaceWithStats } from "./findReplace";
 
 export type MultiFindReplaceMode = "literal" | "literalInsensitive" | "regex" | "regexInsensitive";
 
@@ -64,11 +64,6 @@ export function parseFindReplaceRules(
   return parsed;
 }
 
-function extractMatchCount(message: string | undefined): number {
-  const match = message ? /Replaced (\d+) match/.exec(message) : null;
-  return match ? Number(match[1]) : 0;
-}
-
 export function multiFindReplace(
   input: string,
   rulesText: string,
@@ -78,15 +73,21 @@ export function multiFindReplace(
   const rules = parseFindReplaceRules(rulesText, separator, mode);
   let current = input;
   let totalMatches = 0;
+  const reportLines: string[] = [];
 
   for (const rule of rules) {
-    const step = findAndReplace(current, rule.find, rule.replace, mode);
+    const step = findAndReplaceWithStats(current, rule.find, rule.replace, mode);
     current = step.output;
-    totalMatches += extractMatchCount(step.message);
+    totalMatches += step.matchCount;
+    const status = step.changedCount === 0 ? " (no-op)" : "";
+    reportLines.push(
+      `Rule ${rule.ruleNumber} ("${rule.find}" ${separator} "${rule.replace}"): ${step.matchCount} match${step.matchCount === 1 ? "" : "es"}, ${step.changedCount} changed${status}`,
+    );
   }
 
   return {
     output: current,
     message: `Applied ${rules.length} rule${rules.length === 1 ? "" : "s"} (${totalMatches} replacement${totalMatches === 1 ? "" : "s"})`,
+    report: reportLines.join("\n"),
   };
 }

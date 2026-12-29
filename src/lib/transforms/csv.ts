@@ -87,7 +87,29 @@ export function columnValues(rows: CsvRow[], column: number): string[] {
   });
 }
 
-export type CsvColumnOperation = "selectReorder" | "remove" | "rename";
+export type CsvColumnOperation = "selectReorder" | "remove" | "rename" | "fillDown" | "fillEmpty" | "audit";
+
+export interface TransformCsvOptions {
+  groupColumn?: string;
+  fillText?: string;
+}
+
+export interface TableAuditIssue {
+  kind: "raggedRow" | "emptyColumn" | "inconsistentType" | "leadingZeroId";
+  message: string;
+  rowNumbers?: number[];
+  columnIndex?: number;
+  columnName?: string;
+}
+
+export interface TableAuditResult {
+  rowCount: number;
+  dataRowCount: number;
+  columnCount: number;
+  issues: TableAuditIssue[];
+  output: string;
+  message: string;
+}
 
 export function serializeCsvField(value: string): string {
   if (/[",\r\n]/.test(value)) {
@@ -134,12 +156,250 @@ function parseColumnSpecList(raw: string): string[] {
   return fields;
 }
 
-export function transformCsvColumns(input: string, operation: CsvColumnOperation, spec: string): string {
+function classifyAuditCellType(value: string): "number" | "boolean" | "date" | "string" {
+  const trimmed = value.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === "true" || lower === "false") {
+    return "boolean";
+  }
+  if (/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) {
+    return "number";
+  }
+  if (/^\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.test(trimmed)) {
+    return "date";
+  }
+  return "string";
+}
+
+function isLeadingZeroId(value: string): boolean {
+  const trimmed = value.trim();
+  return /^0\d+$/.test(trimmed);
+}
+
+export function auditTable(input: string, options: { hasHeader?: boolean } = {}): TableAuditResult {
+  if (input.trim() === "") {
+    return {
+      rowCount: 0,
+      dataRowCount: 0,
+      columnCount: 0,
+      issues: [],
+      output: "Empty table — nothing to audit.",
+      message: "Empty table",
+    };
+  }
+
+  const rows = parseCsvRows(input);
+  if (rows.length === 0) {
+    return {
+      rowCount: 0,
+      dataRowCount: 0,
+      columnCount: 0,
+      issues: [],
+      output: "Empty table — nothing to audit.",
+      message: "Empty table",
+    };
+  }
+
+  const hasHeader = options.hasHeader !== false;
+  const header = hasHeader ? rows[0].fields : rows[0].fields.map((_, idx) => `column_${idx + 1}`);
+  const dataStartIndex = hasHeader ? 1 : 0;
+  const expectedCols = header.length;
+  const issues: TableAuditIssue[] = [];
+
+  // 1. Ragged rows (1-based row numbers where row 1 is header when hasHeader=true)
+  for (let r = dataStartIndex; r < rows.length; r++) {
+    const fields = rows[r].fields;
+    if (fields.length === 1 && fields[0].trim() === "" && expectedCols > 1) {
+      continue;
+    }
+    if (fields.length !== expectedCols) {
+      issues.push({
+        kind: "raggedRow",
+        message: `Row ${r + 1}: expected ${expectedCols} column${expectedCols === 1 ? "" : "s"}, found ${fields.length}.`,
+        rowNumbers: [r + 1],
+      });
+    }
+  }
+
+  // 2. Per-column analysis: empty columns, inconsistent types, leading-zero IDs
+  const maxCols = Math.max(expectedCols, ...rows.map((r) => r.fields.length));
+  for (let c = 0; c < maxCols; c++) {
+    const colName = c < header.length && header[c].trim() !== "" ? header[c].trim() : `column_${c + 1}`;
+    let nonEmptyCount = 0;
+    const typeRows = new Map<string, number[]>();
+    const leadingZeroEntries: Array<{ row: number; value: string }> = [];
+
+    for (let r = dataStartIndex; r < rows.length; r++) {
+      const fields = rows[r].fields;
+      if (fields.length === 1 && fields[0].trim() === "" && expectedCols > 1) {
+        continue;
+      }
+      const raw = c < fields.length ? fields[c] : "";
+      const trimmed = raw.trim();
+      if (trimmed === "") {
+        continue;
+      }
+      nonEmptyCount += 1;
+      const cellType = classifyAuditCellType(trimmed);
+      const list = typeRows.get(cellType) ?? [];
+      list.push(r + 1);
+      typeRows.set(cellType, list);
+      if (isLeadingZeroId(trimmed)) {
+        leadingZeroEntries.push({ row: r + 1, value: trimmed });
+      }
+    }
+
+    if (nonEmptyCount === 0 && rows.length > dataStartIndex) {
+      issues.push({
+        kind: "emptyColumn",
+        message: `Column ${c + 1} (${colName}): completely empty across all data rows.`,
+        columnIndex: c + 1,
+        columnName: colName,
+      });
+      continue;
+    }
+
+    if (typeRows.size > 1) {
+      const breakdown = Array.from(typeRows.entries())
+        .map(([t, rList]) => `${t} (rows ${rList.slice(0, 5).join(", ")}${rList.length > 5 ? ", …" : ""})`)
+        .join("; ");
+      const allRows = Array.from(typeRows.values()).flat();
+      issues.push({
+        kind: "inconsistentType",
+        message: `Column ${c + 1} (${colName}): inconsistent types — ${breakdown}.`,
+        rowNumbers: allRows,
+        columnIndex: c + 1,
+        columnName: colName,
+      });
+    }
+
+    if (leadingZeroEntries.length > 0) {
+      const sample = leadingZeroEntries
+        .slice(0, 5)
+        .map((e) => `${e.value} (row ${e.row})`)
+        .join(", ");
+      const extra = leadingZeroEntries.length > 5 ? ` (+${leadingZeroEntries.length - 5} more)` : "";
+      issues.push({
+        kind: "leadingZeroId",
+        message: `Column ${c + 1} (${colName}): leading-zero ID(s) at risk of numeric coercion — ${sample}${extra}.`,
+        rowNumbers: leadingZeroEntries.map((e) => e.row),
+        columnIndex: c + 1,
+        columnName: colName,
+      });
+    }
+  }
+
+  const dataRowCount = rows.length - dataStartIndex;
+  const headerSummary = `Table Audit: ${rows.length} row${rows.length === 1 ? "" : "s"} (${dataRowCount} data), ${expectedCols} column${expectedCols === 1 ? "" : "s"}`;
+  const lines = [headerSummary];
+  if (issues.length === 0) {
+    lines.push("No issues found.");
+  } else {
+    lines.push(`Issues (${issues.length}):`);
+    for (const issue of issues) {
+      lines.push(`- ${issue.message}`);
+    }
+  }
+
+  return {
+    rowCount: rows.length,
+    dataRowCount,
+    columnCount: expectedCols,
+    issues,
+    output: lines.join("\n"),
+    message:
+      issues.length === 0
+        ? "No issues found"
+        : `Found ${issues.length} issue${issues.length === 1 ? "" : "s"} across ${dataRowCount} data row${dataRowCount === 1 ? "" : "s"}`,
+  };
+}
+
+export function transformCsvColumns(
+  input: string,
+  operation: CsvColumnOperation,
+  spec: string,
+  options: TransformCsvOptions = {},
+): string {
+  if (operation === "audit") {
+    return auditTable(input).output;
+  }
+
   const rows = parseCsvRows(input);
   if (rows.length === 0) {
     return "";
   }
   const header = rows[0].fields;
+
+  if (operation === "fillEmpty") {
+    const fillValue = options.fillText ?? "";
+    const targetIndices = spec.trim()
+      ? parseColumnSpecList(spec).map((t) => resolveColumnIndex(header, t))
+      : header.map((_, idx) => idx);
+    const outputRows: string[][] = [header];
+    for (let r = 1; r < rows.length; r++) {
+      const fields = [...rows[r].fields];
+      const isEmptyRow = fields.every((f) => f.trim() === "");
+      if (isEmptyRow && fields.length === 1 && header.length > 1) {
+        outputRows.push(fields);
+        continue;
+      }
+      for (const colIndex of targetIndices) {
+        if (colIndex < fields.length && fields[colIndex].trim() === "") {
+          fields[colIndex] = fillValue;
+        }
+      }
+      outputRows.push(fields);
+    }
+    return serializeCsvRows(outputRows);
+  }
+
+  if (operation === "fillDown") {
+    const targets = parseColumnSpecList(spec);
+    const targetIndices = targets.map((t) => resolveColumnIndex(header, t));
+    const groupColIndex = options.groupColumn?.trim() ? resolveColumnIndex(header, options.groupColumn) : undefined;
+    const lastValues = new Map<number, string>();
+    let lastGroupValue: string | undefined;
+
+    const outputRows: string[][] = [header];
+    for (let r = 1; r < rows.length; r++) {
+      const fields = [...rows[r].fields];
+      const isEmptyRow = fields.every((f) => f.trim() === "");
+      if (isEmptyRow) {
+        lastValues.clear();
+        lastGroupValue = undefined;
+        outputRows.push(fields);
+        continue;
+      }
+
+      if (groupColIndex !== undefined) {
+        const groupVal = fields[groupColIndex] ?? "";
+        if (groupVal.trim() !== "") {
+          if (lastGroupValue !== undefined && groupVal !== lastGroupValue) {
+            lastValues.clear();
+          }
+          lastGroupValue = groupVal;
+        }
+      }
+
+      for (const colIndex of targetIndices) {
+        if (colIndex >= fields.length) {
+          continue;
+        }
+        const current = fields[colIndex];
+        if (current.trim() === "") {
+          const carried = lastValues.get(colIndex);
+          if (carried !== undefined) {
+            fields[colIndex] = carried;
+          }
+        } else {
+          lastValues.set(colIndex, current);
+        }
+      }
+
+      outputRows.push(fields);
+    }
+    return serializeCsvRows(outputRows);
+  }
 
   if (operation === "selectReorder") {
     const targets = parseColumnSpecList(spec);

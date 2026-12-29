@@ -11,7 +11,25 @@ import {
 } from "change-case";
 import { titleCase } from "title-case";
 import { joinLines, splitLinesPreserveEmpty } from "../../types";
-import { splitWords, splitWordsPreservePunctuation } from "./shared";
+import { parseDictionaryTerms, splitWords, splitWordsPreservePunctuation, splitWordsWithDictionary } from "./shared";
+
+const DEFAULT_ACRONYMS = [
+  "API",
+  "URL",
+  "HTTP",
+  "HTTPS",
+  "ID",
+  "JSON",
+  "SQL",
+  "HTML",
+  "CSS",
+  "XML",
+  "CLI",
+  "SDK",
+  "URI",
+  "UUID",
+  "OAuth2",
+];
 
 const CHANGE_CASE_OPTIONS: Options = {
   split: splitWords,
@@ -20,6 +38,19 @@ const CHANGE_CASE_OPTIONS: Options = {
 const PRESERVE_PUNCTUATIONS_CHANGE_CASE_OPTIONS: Options = {
   split: splitWordsPreservePunctuation,
 };
+
+function capitalizeWord(word: string): string {
+  if (!word) {
+    return "";
+  }
+  const chars = Array.from(word);
+  return chars[0].toLocaleUpperCase() + chars.slice(1).join("").toLocaleLowerCase();
+}
+
+export interface ChangeCaseOptions {
+  preserveAcronyms?: boolean;
+  acronyms?: string;
+}
 
 function toSpongeCase(input: string): string {
   let result = "";
@@ -43,6 +74,7 @@ export type CaseTransformType =
   | "pascalCase"
   | "snakeCase"
   | "dashCase"
+  | "kebabUpperCase"
   | "constantCase"
   | "dotCase"
   | "pascalSnakeCase"
@@ -56,7 +88,12 @@ export type CaseTransformType =
   | "separateWithForwardSlashes"
   | "separateWithBackslashes";
 
-export function changeCaseLines(input: string, type: CaseTransformType, exceptions = ""): string {
+export function changeCaseLines(
+  input: string,
+  type: CaseTransformType,
+  exceptions = "",
+  options: ChangeCaseOptions = {},
+): string {
   const keep = new Map(
     exceptions
       .split(",")
@@ -64,29 +101,71 @@ export function changeCaseLines(input: string, type: CaseTransformType, exceptio
       .filter(Boolean)
       .map((word) => [word.toLowerCase(), word]),
   );
+  const preserveAcronyms = options.preserveAcronyms === true;
+  const acronymList = preserveAcronyms ? parseDictionaryTerms(options.acronyms) : [];
+  const effectiveAcronyms = preserveAcronyms ? (acronymList.length > 0 ? acronymList : DEFAULT_ACRONYMS) : [];
+  const acronymMap = new Map(effectiveAcronyms.map((word) => [word.toLowerCase(), word]));
+  const splitWithAcronyms = (line: string): string[] =>
+    splitWordsWithDictionary(line, /[^\p{L}\p{N}]+/gu, effectiveAcronyms);
+  const acronymAwareOptions: Options = { split: splitWithAcronyms };
+  const formatWord = (word: string): string => acronymMap.get(word.toLowerCase()) ?? capitalizeWord(word);
+
   return joinLines(
     splitLinesPreserveEmpty(input).map((line) => {
       switch (type) {
-        case "camelCase":
-          return camelCase(line, CHANGE_CASE_OPTIONS);
-        case "pascalCase":
-          return pascalCase(line, CHANGE_CASE_OPTIONS);
+        case "camelCase": {
+          if (!preserveAcronyms) {
+            return camelCase(line, CHANGE_CASE_OPTIONS);
+          }
+          const words = splitWithAcronyms(line);
+          return words.map((word, idx) => (idx === 0 ? word.toLocaleLowerCase() : formatWord(word))).join("");
+        }
+        case "pascalCase": {
+          if (!preserveAcronyms) {
+            return pascalCase(line, CHANGE_CASE_OPTIONS);
+          }
+          return splitWithAcronyms(line).map(formatWord).join("");
+        }
         case "snakeCase":
-          return snakeCase(line, CHANGE_CASE_OPTIONS);
+          return snakeCase(line, preserveAcronyms ? acronymAwareOptions : CHANGE_CASE_OPTIONS);
         case "dashCase":
-          return kebabCase(line, CHANGE_CASE_OPTIONS);
+          return kebabCase(line, preserveAcronyms ? acronymAwareOptions : CHANGE_CASE_OPTIONS);
+        case "kebabUpperCase":
+          return kebabCase(line, preserveAcronyms ? acronymAwareOptions : CHANGE_CASE_OPTIONS).toLocaleUpperCase();
         case "constantCase":
-          return constantCase(line, CHANGE_CASE_OPTIONS);
+          return constantCase(line, preserveAcronyms ? acronymAwareOptions : CHANGE_CASE_OPTIONS);
         case "dotCase":
-          return dotCase(line, CHANGE_CASE_OPTIONS);
-        case "pascalSnakeCase":
-          return pascalSnakeCase(line, CHANGE_CASE_OPTIONS);
-        case "titleCase":
-          return keep.size
-            ? titleCase(line).replace(/[\p{L}\p{N}]+/gu, (word) => keep.get(word.toLowerCase()) ?? word)
-            : titleCase(line);
-        case "sentenceCase":
-          return sentenceCase(line, PRESERVE_PUNCTUATIONS_CHANGE_CASE_OPTIONS);
+          return dotCase(line, preserveAcronyms ? acronymAwareOptions : CHANGE_CASE_OPTIONS);
+        case "pascalSnakeCase": {
+          if (!preserveAcronyms) {
+            return pascalSnakeCase(line, CHANGE_CASE_OPTIONS);
+          }
+          return splitWithAcronyms(line).map(formatWord).join("_");
+        }
+        case "titleCase": {
+          if (!keep.size && !acronymMap.size) {
+            return titleCase(line);
+          }
+          const merged = new Map<string, string>(acronymMap);
+          for (const [k, v] of keep) {
+            merged.set(k, v);
+          }
+          return titleCase(line).replace(/[\p{L}\p{N}]+/gu, (word) => merged.get(word.toLowerCase()) ?? word);
+        }
+        case "sentenceCase": {
+          if (!preserveAcronyms) {
+            return sentenceCase(line, PRESERVE_PUNCTUATIONS_CHANGE_CASE_OPTIONS);
+          }
+          let isFirst = true;
+          return line.replace(/[\p{L}\p{N}]+/gu, (word) => {
+            const matched = acronymMap.get(word.toLowerCase());
+            if (isFirst) {
+              isFirst = false;
+              return matched ?? capitalizeWord(word);
+            }
+            return matched ?? word.toLocaleLowerCase();
+          });
+        }
         case "lowerCase":
           return line.toLocaleLowerCase();
         case "upperCase":
@@ -96,11 +175,23 @@ export function changeCaseLines(input: string, type: CaseTransformType, exceptio
         case "swapCase":
           return toSwapCase(line);
         case "separateWithSpaces":
-          return splitWords(line).join(" ");
+          return (
+            preserveAcronyms
+              ? splitWithAcronyms(line).map((w) => acronymMap.get(w.toLowerCase()) ?? w)
+              : splitWords(line)
+          ).join(" ");
         case "separateWithForwardSlashes":
-          return splitWords(line).join("/");
+          return (
+            preserveAcronyms
+              ? splitWithAcronyms(line).map((w) => acronymMap.get(w.toLowerCase()) ?? w)
+              : splitWords(line)
+          ).join("/");
         case "separateWithBackslashes":
-          return splitWords(line).join("\\");
+          return (
+            preserveAcronyms
+              ? splitWithAcronyms(line).map((w) => acronymMap.get(w.toLowerCase()) ?? w)
+              : splitWords(line)
+          ).join("\\");
       }
     }),
   );

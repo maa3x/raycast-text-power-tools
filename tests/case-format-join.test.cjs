@@ -1,6 +1,7 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 
+const { runDefinition } = require("../src/lib/execute.ts");
 const caseRegistry = require("../src/lib/registry/case.ts");
 const { detectSourceSelectiveCase } = require("../src/lib/transforms/caseAndText.ts");
 const formatRegistry = require("../src/lib/registry/format.ts");
@@ -532,6 +533,58 @@ describe("FORMAT_COMMANDS", () => {
     );
     assert.throws(() => run(linesToListCommand, "a\nb", { mode: "jsonArray", chunkSize: "-1" }), /non-negative/);
     assert.equal(linesToListCommand.parameters.find((p) => p.name === "chunkSize").inline, false);
+  });
+
+  it("A52: linesToList supports independent trimItems and skipEmpty parameters via runDefinition", () => {
+    const { linesToListCommand } = formatRegistry;
+    const trimParam = linesToListCommand.parameters.find((p) => p.name === "trimItems");
+    const skipParam = linesToListCommand.parameters.find((p) => p.name === "skipEmpty");
+    assert.ok(trimParam);
+    assert.ok(skipParam);
+    assert.equal(trimParam.inline, false);
+    assert.equal(skipParam.inline, false);
+    assert.equal(trimParam.defaultValue, "yes");
+    assert.equal(skipParam.defaultValue, "yes");
+
+    const runDef = (input, params) =>
+      runDefinition(linesToListCommand, { input, clipboard: "", params, settings: DEFAULT_SETTINGS });
+
+    const sample = " الف \n \nب";
+    // Defaults (omitted params behave as both yes)
+    assert.equal(runDef(sample, { mode: "jsonArray" }).output, '["الف","ب"]');
+    // Full 4-row truth table
+    assert.equal(runDef(sample, { mode: "jsonArray", trimItems: "yes", skipEmpty: "yes" }).output, '["الف","ب"]');
+    assert.equal(runDef(sample, { mode: "jsonArray", trimItems: "yes", skipEmpty: "no" }).output, '["الف","","ب"]');
+    assert.equal(runDef(sample, { mode: "jsonArray", trimItems: "no", skipEmpty: "yes" }).output, '[" الف "," ","ب"]');
+    assert.equal(runDef(sample, { mode: "jsonArray", trimItems: "no", skipEmpty: "no" }).output, '[" الف "," ","ب"]');
+
+    // Truly empty middle line
+    assert.equal(runDef("a\n\nb", { mode: "jsonArray", trimItems: "no", skipEmpty: "yes" }).output, '["a","b"]');
+    assert.equal(runDef("a\n\nb", { mode: "jsonArray", trimItems: "no", skipEmpty: "no" }).output, '["a","","b"]');
+
+    // SQL quoting
+    assert.equal(
+      runDef(" it's \n\n ok ", { mode: "sqlSingle", trimItems: "no", skipEmpty: "no" }).output,
+      "(' it''s ', '', ' ok ')",
+    );
+    assert.equal(
+      runDef(" it's \n\n ok ", { mode: "sqlSingle", trimItems: "yes", skipEmpty: "yes" }).output,
+      "('it''s', 'ok')",
+    );
+
+    // Trailing newline handled by runDefinition lineBased behavior
+    assert.equal(runDef("a\n \nb\n", { mode: "jsonArray", trimItems: "yes", skipEmpty: "no" }).output, '["a","","b"]\n');
+    assert.equal(runDef("a\r\n \r\nb\r\n", { mode: "jsonArray", trimItems: "yes", skipEmpty: "yes" }).output, '["a","b"]\r\n');
+
+    // Trim -> filter empty -> chunk order preserved
+    assert.equal(
+      runDef(" a \n \n b \n c ", { mode: "jsonArray", trimItems: "yes", skipEmpty: "yes", chunkSize: "2" }).output,
+      '["a","b"]\n\n["c"]',
+    );
+    assert.equal(
+      runDef(" a \n \n b ", { mode: "jsonArray", trimItems: "yes", skipEmpty: "no", chunkSize: "2" }).output,
+      '["a",""]\n\n["b"]',
+    );
   });
 });
 

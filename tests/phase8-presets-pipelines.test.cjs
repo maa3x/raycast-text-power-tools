@@ -1,5 +1,87 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const Module = require("node:module");
+const ts = require("typescript");
+
+function loadTsxExports(relPath) {
+  const filename = path.resolve(__dirname, "..", relPath);
+  const source = fs.readFileSync(filename, "utf8");
+  const { outputText } = ts.transpileModule(source, {
+    fileName: filename,
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.ReactJSX,
+      esModuleInterop: true,
+    },
+  });
+  const mod = new Module(filename);
+  mod.filename = filename;
+  mod.paths = Module._nodeModulePaths(path.dirname(filename));
+  const origRequire = mod.require.bind(mod);
+  mod.require = (request) => {
+    if (request === "react" || request === "react/jsx-runtime") {
+      return { jsx: () => null, jsxs: () => null, Fragment: "Fragment" };
+    }
+    if (request === "@raycast/api") {
+      return {
+        Action: Object.assign(() => null, { Style: { Destructive: "destructive" } }),
+        ActionPanel: Object.assign(() => null, { Section: () => null, Submenu: () => null }),
+        Alert: { ActionStyle: { Default: "default", Destructive: "destructive", Cancel: "cancel" } },
+        Detail: Object.assign(() => null, { Metadata: { Label: () => null, Separator: () => null } }),
+        Form: Object.assign(() => null, {
+          Description: () => null,
+          TextField: () => null,
+          TextArea: () => null,
+          Dropdown: Object.assign(() => null, { Item: () => null }),
+          PasswordField: () => null,
+        }),
+        Grid: Object.assign(() => null, {
+          Fit: { Contain: "contain" },
+          Inset: { Small: "small" },
+          Item: () => null,
+          Section: () => null,
+          Dropdown: Object.assign(() => null, { Item: () => null }),
+        }),
+        Icon: new Proxy({}, { get: (_, k) => String(k) }),
+        Keyboard: { Shortcut: { Common: {} } },
+        LaunchType: { UserInitiated: "userInitiated" },
+        List: Object.assign(() => null, {
+          Item: Object.assign(() => null, { Detail: () => null }),
+          Section: () => null,
+          EmptyView: () => null,
+          Dropdown: Object.assign(() => null, { Item: () => null, Section: () => null }),
+        }),
+        Toast: { Style: { Success: "success", Failure: "failure" } },
+        confirmAlert: async () => false,
+        launchCommand: async () => {},
+        showToast: async () => {},
+        useNavigation: () => ({ push() {}, pop() {} }),
+      };
+    }
+    if (request === "@raycast/utils") {
+      return { showFailureToast: async () => {} };
+    }
+    if (request.startsWith("./")) {
+      const resolvedBase = path.resolve(path.dirname(filename), request);
+      if (
+        request === "./executor" ||
+        request === "./settings" ||
+        request === "./storage" ||
+        request === "./shortcuts" ||
+        fs.existsSync(`${resolvedBase}.tsx`) ||
+        (!fs.existsSync(`${resolvedBase}.ts`) && !fs.existsSync(resolvedBase))
+      ) {
+        return new Proxy({}, { get: () => () => null });
+      }
+    }
+    return origRequire(request);
+  };
+  mod._compile(outputText, filename);
+  return mod.exports;
+}
 
 const { ALL_COMMANDS } = require("../src/lib/commands.ts");
 const {
@@ -204,5 +286,62 @@ describe("phase 8 pipeline integration with advanced commands", () => {
       partial.steps.map((t) => t.stepIndex),
       [0, 2],
     );
+  });
+});
+
+describe("B46 pipeline transfer flow (PipelineWorkbench -> index -> CommandBrowser)", () => {
+  it("transfers saved steps with disabled flags, strips persist:false params, and supports full single-step undo", () => {
+    const { createPipelineTransferContext } = loadTsxExports("src/components/PipelineWorkbench.tsx");
+    const {
+      createInitialChainState,
+      pushChainStepState,
+      undoChainStepState,
+      formatUndoChainActionTitle,
+    } = loadTsxExports("src/components/CommandBrowser.tsx");
+
+    const effectiveSteps = [
+      { commandId: "textPowerTools.trimLines", params: { direction: "both" } },
+      { commandId: "textPowerTools.jwt", params: { direction: "encodeHS256", secret: "ephemeral-secret" }, enabled: false },
+      { commandId: "textPowerTools.sortLines", params: { method: "natural", direction: "ascending" } },
+    ];
+    const originalSnapshot = JSON.stringify(effectiveSteps);
+
+    const ctx = createPipelineTransferContext("a\nb", effectiveSteps, "");
+    assert.equal(ctx.initialInput, "a\nb");
+    assert.equal(ctx.initialChainInput, "");
+    assert.equal(ctx.chainSteps.length, 3);
+    assert.equal(ctx.chainSteps[1].enabled, false);
+    assert.equal(ctx.chainSteps[1].params.secret, undefined);
+    assert.equal(JSON.stringify(effectiveSteps), originalSnapshot);
+
+    // index.tsx forwards launchContext.{initialInput, chainSteps, initialChainInput} into CommandBrowser
+    const indexSrc = fs.readFileSync(path.resolve(__dirname, "../src/index.tsx"), "utf8");
+    assert.match(indexSrc, /initialInput=\{props\.launchContext\?\.initialInput\}/);
+    assert.match(indexSrc, /initialChainSteps=\{props\.launchContext\?\.chainSteps\}/);
+    assert.match(indexSrc, /initialChainInput=\{props\.launchContext\?\.initialChainInput\}/);
+
+    // CommandBrowser initializes session state with a single undo record targeting count 0
+    const transferredState = createInitialChainState(ctx.initialInput, ctx.chainSteps, ctx.initialChainInput);
+    assert.equal(transferredState.steps.length, 3);
+    assert.equal(transferredState.originInput, "");
+    assert.deepEqual(transferredState.undoStack, [{ previousText: "", previousStepCount: 0 }]);
+
+    // Subsequent manual step pushes its own entry
+    const withManual = pushChainStepState(transferredState, "A\nB", {
+      commandId: "textPowerTools.changeCase",
+      params: { caseType: "upperCase" },
+    });
+    assert.equal(withManual.steps.length, 4);
+    assert.equal(formatUndoChainActionTitle(withManual.steps, withManual.undoStack), "Undo Last Chain Step");
+
+    const backToTransferred = undoChainStepState(withManual);
+    assert.equal(backToTransferred.nextState.steps.length, 3);
+    assert.equal(backToTransferred.nextState.steps[1].enabled, false);
+    assert.equal(backToTransferred.restoredText, "a\nb");
+
+    const backToOrigin = undoChainStepState(backToTransferred.nextState);
+    assert.equal(backToOrigin.nextState.steps.length, 0);
+    assert.equal(backToOrigin.restoredText, "");
+    assert.equal(backToOrigin.nextState.originInput, null);
   });
 });

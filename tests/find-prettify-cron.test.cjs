@@ -346,6 +346,30 @@ test("prettifyMinify supports auto-detection while manual selection overrides", 
   assert.throws(() => prettifyMinify("plain prose here", "auto", "prettify", "2"), /auto-detect/i);
 });
 
+test("prettifyMinify auto-detects JSON via the same lossless path and rejects JSONC", () => {
+  const input = '{"2":9007199254740993,"1":3.00,"exp":1e400,"status":"draft","st\\u0061tus":"ready"}';
+  const autoPretty = prettifyMinify(input, "auto", "prettify", "2");
+  const manualPretty = prettifyMinify(input, "json", "prettify", "2");
+  assert.equal(autoPretty.message, "Detected language: json");
+  assert.equal(autoPretty.output, manualPretty.output);
+  assert.equal(autoPretty.requiresManualConfirmation, true);
+  assert.deepEqual(autoPretty.duplicateKeys, manualPretty.duplicateKeys);
+  assert.equal(autoPretty.warning, manualPretty.warning);
+  assert.equal(autoPretty.confirmationReason, manualPretty.confirmationReason);
+  assert.ok(!autoPretty.output.includes("Duplicate"));
+
+  const autoMin = prettifyMinify(autoPretty.output, "auto", "minify", "2");
+  const manualMin = prettifyMinify(autoPretty.output, "json", "minify", "2");
+  assert.equal(autoMin.output, manualMin.output);
+  assert.equal(autoMin.output, input);
+  assert.equal(autoMin.requiresManualConfirmation, true);
+
+  // JSONC comments and trailing commas must not be detected or accepted as JSON
+  assert.notEqual(detectCodeLanguage('{"a": 1, /* comment */ "b": 2}'), "json");
+  assert.notEqual(detectCodeLanguage('{"a": 1,}'), "json");
+  assert.notEqual(detectCodeLanguage('// comment\n{"a": 1}'), "json");
+});
+
 test("findAndReplace supports scope: all, firstInText, firstPerLine", () => {
   const all = findAndReplace("aa\naa", "a", "b", "literal", "all");
   assert.equal(all.output, "bb\nbb");

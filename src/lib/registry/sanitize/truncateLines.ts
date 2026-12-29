@@ -47,6 +47,17 @@ export const truncateLinesCommand: CommandDefinition = {
         { title: "Word boundary", value: "word" },
       ],
     },
+    {
+      name: "lengthUnit",
+      label: "Length Unit",
+      type: "select",
+      defaultValue: "chars",
+      inline: false,
+      options: [
+        { title: "Characters (graphemes)", value: "chars" },
+        { title: "UTF-8 bytes", value: "bytes" },
+      ],
+    },
   ],
   execute: (ctx) => ({
     output: truncateLines(
@@ -55,6 +66,7 @@ export const truncateLinesCommand: CommandDefinition = {
       (ctx.params.position as TruncatePosition) || "end",
       ctx.params.ellipsis ?? "...",
       (ctx.params.boundary as TruncateBoundary) || "char",
+      ctx.params.lengthUnit === "bytes" ? "bytes" : "chars",
     ),
   }),
 };

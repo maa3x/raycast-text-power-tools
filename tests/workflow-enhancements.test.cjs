@@ -18,6 +18,7 @@ const {
   MAX_HISTORY_FIELD_BYTES,
   MAX_OUTPUT_HISTORY_ITEMS,
   buildOutputHistoryEntry,
+  evaluateOutputHistoryEntry,
   formatRelativeTimestamp,
   parseOutputHistory,
   prependOutputHistory,
@@ -253,6 +254,114 @@ describe("outputHistory", () => {
     });
     assert.ok(hugeInputEntry);
     assert.equal(hugeInputEntry.input, undefined);
+  });
+
+  it("evaluateOutputHistoryEntry reports exact UTF-8 byte boundary (51,200 vs 51,201), multibyte Persian, and reasons", () => {
+    const exactBytes = "a".repeat(MAX_HISTORY_FIELD_BYTES);
+    const overBytes = "a".repeat(MAX_HISTORY_FIELD_BYTES + 1);
+    assert.equal(MAX_HISTORY_FIELD_BYTES, 51_200);
+
+    // Multibyte Persian: each char is 2 UTF-8 bytes
+    const persianExact = "س".repeat(MAX_HISTORY_FIELD_BYTES / 2);
+    const persianOver = persianExact + "ب";
+    assert.equal(Buffer.byteLength(persianExact, "utf8"), 51_200);
+    assert.equal(Buffer.byteLength(persianOver, "utf8"), 51_202);
+
+    const bothExact = evaluateOutputHistoryEntry({
+      commandId: "textPowerTools.sortLines",
+      commandTitle: "Sort",
+      kind: "transform",
+      input: exactBytes,
+      output: persianExact,
+    });
+    assert.equal(bothExact.status, "saved_both");
+    assert.ok(bothExact.entry);
+    assert.equal(bothExact.entry.input, exactBytes);
+    assert.equal(bothExact.entry.output, persianExact);
+    assert.equal("status" in bothExact.entry, false);
+
+    const inputOver = evaluateOutputHistoryEntry({
+      commandId: "textPowerTools.sortLines",
+      commandTitle: "Sort",
+      kind: "transform",
+      input: overBytes,
+      output: "small",
+    });
+    assert.equal(inputOver.status, "saved_output_only");
+    assert.equal(inputOver.inputOmittedReason, "input_too_large");
+    assert.equal(inputOver.entry.input, undefined);
+
+    const persianInputOver = evaluateOutputHistoryEntry({
+      commandId: "textPowerTools.sortLines",
+      commandTitle: "Sort",
+      kind: "transform",
+      input: persianOver,
+      output: "small",
+    });
+    assert.equal(persianInputOver.status, "saved_output_only");
+    assert.equal(persianInputOver.inputOmittedReason, "input_too_large");
+
+    const outputOver = evaluateOutputHistoryEntry({
+      commandId: "textPowerTools.sortLines",
+      commandTitle: "Sort",
+      kind: "transform",
+      input: "small",
+      output: overBytes,
+    });
+    assert.equal(outputOver.status, "output_too_large");
+    assert.equal(outputOver.entry, null);
+
+    const persianOutputOver = evaluateOutputHistoryEntry({
+      commandId: "textPowerTools.sortLines",
+      commandTitle: "Sort",
+      kind: "transform",
+      input: "small",
+      output: persianOver,
+    });
+    assert.equal(persianOutputOver.status, "output_too_large");
+    assert.equal(persianOutputOver.entry, null);
+
+    const gen = evaluateOutputHistoryEntry({
+      commandId: "textPowerTools.generateIds",
+      commandTitle: "Generate IDs",
+      kind: "generate",
+      input: "ignored",
+      output: "id-1",
+    });
+    assert.equal(gen.status, "saved_output_only");
+    assert.equal(gen.inputOmittedReason, "generator");
+    assert.equal(gen.entry.input, undefined);
+
+    const priv = evaluateOutputHistoryEntry({
+      commandId: "textPowerTools.sortLines",
+      commandTitle: "Sort",
+      kind: "transform",
+      input: "x",
+      output: "y",
+      stepIds: ["textPowerTools.jwt"],
+    });
+    assert.equal(priv.status, "private");
+    assert.equal(priv.entry, null);
+
+    const disabled = evaluateOutputHistoryEntry({
+      commandId: "textPowerTools.sortLines",
+      commandTitle: "Sort",
+      kind: "transform",
+      input: "x",
+      output: "y",
+      enabled: false,
+    });
+    assert.equal(disabled.status, "disabled");
+    assert.equal(disabled.entry, null);
+
+    const notRecordable = evaluateOutputHistoryEntry({
+      commandId: "textPowerTools.setTextSlot",
+      commandTitle: "Set Slot",
+      kind: "setSlot",
+      output: "val",
+    });
+    assert.equal(notRecordable.status, "not_recordable");
+    assert.equal(notRecordable.entry, null);
   });
 
   it("dedupes consecutive identical entries and caps at 25 items", () => {

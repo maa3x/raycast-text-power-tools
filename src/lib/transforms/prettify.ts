@@ -1,23 +1,431 @@
 import beautify from "js-beautify";
 import { format as formatSql } from "sql-formatter";
-import { ExecutionResult } from "../types";
+import { DuplicateKeyOccurrence, ExecutionResult } from "../types";
 
 export type PrettifyLanguage = "json" | "sql" | "javascript" | "html" | "css" | "xml";
 export type PrettifyMode = "prettify" | "minify";
 export type PrettifyIndent = "2" | "4" | "tab";
 
-function formatJson(input: string, mode: PrettifyMode, indent: PrettifyIndent): string {
-  let parsed: unknown;
+interface JsonFormatResult {
+  output: string;
+  duplicateKeys: DuplicateKeyOccurrence[];
+}
+
+function isJsonWhitespace(code: number): boolean {
+  // Strict RFC 8259 whitespace: space, tab, LF, CR.
+  return code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
+}
+
+function isHexDigit(code: number): boolean {
+  return (code >= 0x30 && code <= 0x39) || (code >= 0x41 && code <= 0x46) || (code >= 0x61 && code <= 0x66);
+}
+
+function isAsciiDigit(code: number): boolean {
+  return code >= 0x30 && code <= 0x39;
+}
+
+function formatDuplicateKeySummary(duplicateKeys: DuplicateKeyOccurrence[]): string {
+  return duplicateKeys
+    .map((entry) => {
+      const locs = entry.occurrences.map((loc) => `${loc.line}:${loc.column}`).join(", ");
+      return `${JSON.stringify(entry.key)} (${locs})`;
+    })
+    .join("; ");
+}
+
+/**
+ * Strict RFC 8259 lossless JSON parser and formatter.
+ * Never reconstructs output with JSON.stringify on parsed objects and never accepts JSONC extensions.
+ * Tracks decoded key names per object scope with 1-based line/column positions.
+ */
+function parseAndFormatJson(
+  input: string,
+  mode: PrettifyMode,
+  indent: PrettifyIndent,
+  emitOutput: boolean,
+): JsonFormatResult {
+  const len = input.length;
+  let pos = 0;
+  let line = 1;
+  let column = 1;
+  const minify = mode === "minify";
+  const indentUnit = indent === "tab" ? "\t" : " ".repeat(Number(indent));
+  const parts: string[] = [];
+  const duplicateKeys: DuplicateKeyOccurrence[] = [];
+
+  const emit = (text: string): void => {
+    if (emitOutput) {
+      parts.push(text);
+    }
+  };
+
+  const skipWhitespace = (): void => {
+    while (pos < len) {
+      const code = input.charCodeAt(pos);
+      if (!isJsonWhitespace(code)) {
+        break;
+      }
+      if (code === 0x0d) {
+        pos += pos + 1 < len && input.charCodeAt(pos + 1) === 0x0a ? 2 : 1;
+        line += 1;
+        column = 1;
+      } else if (code === 0x0a) {
+        pos += 1;
+        line += 1;
+        column = 1;
+      } else {
+        pos += 1;
+        column += 1;
+      }
+    }
+  };
+
+  const syntaxError = (detail: string): Error => {
+    return new Error(`Invalid JSON: ${detail} at line ${line}, column ${column}`);
+  };
+
+  const parseString = (): { raw: string; line: number; column: number } => {
+    const startPos = pos;
+    const startLine = line;
+    const startCol = column;
+    pos += 1;
+    column += 1;
+
+    while (pos < len) {
+      const code = input.charCodeAt(pos);
+      if (code === 0x22) {
+        pos += 1;
+        column += 1;
+        return { raw: input.slice(startPos, pos), line: startLine, column: startCol };
+      }
+      if (code < 0x20) {
+        throw syntaxError("Unescaped control character in string");
+      }
+      if (code === 0x5c) {
+        pos += 1;
+        column += 1;
+        if (pos >= len) {
+          throw syntaxError("Unterminated escape sequence in string");
+        }
+        const esc = input.charCodeAt(pos);
+        if (
+          esc === 0x22 || // "
+          esc === 0x5c || // \
+          esc === 0x2f || // /
+          esc === 0x62 || // b
+          esc === 0x66 || // f
+          esc === 0x6e || // n
+          esc === 0x72 || // r
+          esc === 0x74 // t
+        ) {
+          pos += 1;
+          column += 1;
+        } else if (esc === 0x75) {
+          pos += 1;
+          column += 1;
+          for (let h = 0; h < 4; h++) {
+            if (pos >= len || !isHexDigit(input.charCodeAt(pos))) {
+              throw syntaxError("Invalid Unicode escape sequence in string");
+            }
+            pos += 1;
+            column += 1;
+          }
+        } else {
+          throw syntaxError(`Invalid escape sequence "\\${input[pos]}"`);
+        }
+        continue;
+      }
+      pos += 1;
+      column += 1;
+    }
+
+    throw syntaxError("Unterminated string");
+  };
+
+  const parseNumber = (): string => {
+    const startPos = pos;
+    if (input.charCodeAt(pos) === 0x2d) {
+      pos += 1;
+      column += 1;
+    }
+    if (pos >= len) {
+      throw syntaxError("Unexpected end of number");
+    }
+    const firstDigit = input.charCodeAt(pos);
+    if (firstDigit === 0x30) {
+      pos += 1;
+      column += 1;
+    } else if (firstDigit >= 0x31 && firstDigit <= 0x39) {
+      pos += 1;
+      column += 1;
+      while (pos < len && isAsciiDigit(input.charCodeAt(pos))) {
+        pos += 1;
+        column += 1;
+      }
+    } else {
+      throw syntaxError("Invalid number");
+    }
+
+    if (pos < len && input.charCodeAt(pos) === 0x2e) {
+      pos += 1;
+      column += 1;
+      if (pos >= len || !isAsciiDigit(input.charCodeAt(pos))) {
+        throw syntaxError("Expected digit after decimal point");
+      }
+      while (pos < len && isAsciiDigit(input.charCodeAt(pos))) {
+        pos += 1;
+        column += 1;
+      }
+    }
+
+    if (pos < len && (input.charCodeAt(pos) === 0x65 || input.charCodeAt(pos) === 0x45)) {
+      pos += 1;
+      column += 1;
+      if (pos < len && (input.charCodeAt(pos) === 0x2b || input.charCodeAt(pos) === 0x2d)) {
+        pos += 1;
+        column += 1;
+      }
+      if (pos >= len || !isAsciiDigit(input.charCodeAt(pos))) {
+        throw syntaxError("Expected digit in exponent");
+      }
+      while (pos < len && isAsciiDigit(input.charCodeAt(pos))) {
+        pos += 1;
+        column += 1;
+      }
+    }
+
+    return input.slice(startPos, pos);
+  };
+
+  const parseLiteral = (literal: string): string => {
+    if (!input.startsWith(literal, pos)) {
+      throw syntaxError(`Unexpected token "${input[pos] ?? ""}"`);
+    }
+    pos += literal.length;
+    column += literal.length;
+    return literal;
+  };
+
+  const parseObject = (depth: number): void => {
+    pos += 1;
+    column += 1;
+    emit("{");
+    skipWhitespace();
+
+    if (pos < len && input.charCodeAt(pos) === 0x7d) {
+      pos += 1;
+      column += 1;
+      emit("}");
+      return;
+    }
+
+    const seenKeys = new Map<string, Array<{ line: number; column: number }>>();
+    const innerIndent = !minify && emitOutput ? indentUnit.repeat(depth + 1) : "";
+    const outerIndent = !minify && emitOutput ? indentUnit.repeat(depth) : "";
+
+    while (true) {
+      if (pos >= len) {
+        throw syntaxError("Unterminated object");
+      }
+      if (input.charCodeAt(pos) !== 0x22) {
+        throw syntaxError(`Expected string key, got "${input[pos]}"`);
+      }
+
+      const keyTok = parseString();
+      const decodedKey = JSON.parse(keyTok.raw) as string;
+      const existing = seenKeys.get(decodedKey);
+      if (existing) {
+        existing.push({ line: keyTok.line, column: keyTok.column });
+      } else {
+        seenKeys.set(decodedKey, [{ line: keyTok.line, column: keyTok.column }]);
+      }
+
+      skipWhitespace();
+      if (pos >= len || input.charCodeAt(pos) !== 0x3a) {
+        throw syntaxError(`Expected ":" after object key, got "${input[pos] ?? "end of input"}"`);
+      }
+      pos += 1;
+      column += 1;
+      skipWhitespace();
+
+      if (minify) {
+        emit(keyTok.raw);
+        emit(":");
+      } else {
+        emit("\n");
+        emit(innerIndent);
+        emit(keyTok.raw);
+        emit(": ");
+      }
+
+      parseValue(depth + 1);
+      skipWhitespace();
+
+      if (pos >= len) {
+        throw syntaxError("Unterminated object");
+      }
+      const sep = input.charCodeAt(pos);
+      if (sep === 0x2c) {
+        pos += 1;
+        column += 1;
+        emit(",");
+        skipWhitespace();
+        continue;
+      }
+      if (sep === 0x7d) {
+        pos += 1;
+        column += 1;
+        if (!minify) {
+          emit("\n");
+          emit(outerIndent);
+        }
+        emit("}");
+        break;
+      }
+      throw syntaxError(`Expected "," or "}" in object, got "${input[pos]}"`);
+    }
+
+    for (const [key, occurrences] of seenKeys) {
+      if (occurrences.length > 1) {
+        duplicateKeys.push({ key, occurrences });
+      }
+    }
+  };
+
+  const parseArray = (depth: number): void => {
+    pos += 1;
+    column += 1;
+    emit("[");
+    skipWhitespace();
+
+    if (pos < len && input.charCodeAt(pos) === 0x5d) {
+      pos += 1;
+      column += 1;
+      emit("]");
+      return;
+    }
+
+    const innerIndent = !minify && emitOutput ? indentUnit.repeat(depth + 1) : "";
+    const outerIndent = !minify && emitOutput ? indentUnit.repeat(depth) : "";
+
+    while (true) {
+      if (pos >= len) {
+        throw syntaxError("Unterminated array");
+      }
+      if (!minify) {
+        emit("\n");
+        emit(innerIndent);
+      }
+
+      parseValue(depth + 1);
+      skipWhitespace();
+
+      if (pos >= len) {
+        throw syntaxError("Unterminated array");
+      }
+      const sep = input.charCodeAt(pos);
+      if (sep === 0x2c) {
+        pos += 1;
+        column += 1;
+        emit(",");
+        skipWhitespace();
+        continue;
+      }
+      if (sep === 0x5d) {
+        pos += 1;
+        column += 1;
+        if (!minify) {
+          emit("\n");
+          emit(outerIndent);
+        }
+        emit("]");
+        break;
+      }
+      throw syntaxError(`Expected "," or "]" in array, got "${input[pos]}"`);
+    }
+  };
+
+  const parseValue = (depth: number): void => {
+    if (pos >= len) {
+      throw syntaxError("Unexpected end of JSON input");
+    }
+    const code = input.charCodeAt(pos);
+    if (code === 0x7b) {
+      parseObject(depth);
+      return;
+    }
+    if (code === 0x5b) {
+      parseArray(depth);
+      return;
+    }
+    if (code === 0x22) {
+      emit(parseString().raw);
+      return;
+    }
+    if (code === 0x2d || isAsciiDigit(code)) {
+      emit(parseNumber());
+      return;
+    }
+    if (code === 0x74) {
+      emit(parseLiteral("true"));
+      return;
+    }
+    if (code === 0x66) {
+      emit(parseLiteral("false"));
+      return;
+    }
+    if (code === 0x6e) {
+      emit(parseLiteral("null"));
+      return;
+    }
+    throw syntaxError(`Unexpected token "${input[pos]}"`);
+  };
+
+  skipWhitespace();
+  if (pos >= len) {
+    throw syntaxError("Unexpected end of JSON input");
+  }
+  parseValue(0);
+  skipWhitespace();
+  if (pos < len) {
+    throw syntaxError(`Unexpected token "${input[pos]}"`);
+  }
+
+  return { output: emitOutput ? parts.join("") : "", duplicateKeys };
+}
+
+function isStrictJson(input: string): boolean {
   try {
-    parsed = JSON.parse(input);
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    throw new Error(`Invalid JSON: ${reason}`);
+    parseAndFormatJson(input, "minify", "2", false);
+    return true;
+  } catch {
+    return false;
   }
-  if (mode === "minify") {
-    return JSON.stringify(parsed);
+}
+
+function formatJsonResult(
+  input: string,
+  mode: PrettifyMode,
+  indent: PrettifyIndent,
+  detectedMessage?: string,
+): ExecutionResult {
+  const { output, duplicateKeys } = parseAndFormatJson(input, mode, indent, true);
+  if (duplicateKeys.length === 0) {
+    return detectedMessage ? { output, message: detectedMessage } : { output };
   }
-  return JSON.stringify(parsed, null, indent === "tab" ? "\t" : Number(indent));
+  const summary = formatDuplicateKeySummary(duplicateKeys);
+  const plural = duplicateKeys.length === 1 ? "" : "s";
+  const result: ExecutionResult = {
+    output,
+    warning: `Duplicate JSON key${plural} detected (raw text and order preserved): ${summary}`,
+    requiresManualConfirmation: true,
+    confirmationReason: `JSON contains duplicate key${plural}: ${summary}. Confirm before continuing or delivering.`,
+    duplicateKeys,
+  };
+  if (detectedMessage) {
+    result.message = detectedMessage;
+  }
+  return result;
 }
 
 function minifySql(input: string): string {
@@ -1103,11 +1511,8 @@ export function detectCodeLanguage(input: string): PrettifyLanguage | null {
     trimmed === "false" ||
     trimmed === "null"
   ) {
-    try {
-      JSON.parse(trimmed);
+    if (isStrictJson(trimmed)) {
       return "json";
-    } catch {
-      // Not valid JSON; continue checking other languages.
     }
   }
 
@@ -1167,13 +1572,15 @@ export function prettifyMinify(
     resolvedLanguage = language;
   }
 
+  if (resolvedLanguage === "json") {
+    return formatJsonResult(input, mode, indent, detectedMessage);
+  }
+
   const useTabs = indent === "tab";
   const indentSize = useTabs ? 2 : Number(indent);
 
   const format = (): string => {
     switch (resolvedLanguage) {
-      case "json":
-        return formatJson(input, mode, indent);
       case "sql":
         if (mode === "minify") {
           return minifySql(input);

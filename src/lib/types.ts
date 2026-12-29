@@ -205,6 +205,11 @@ export interface CommandParameterDef {
   requireExplicitValue?: boolean;
 }
 
+export interface DuplicateKeyOccurrence {
+  key: string;
+  occurrences: Array<{ line: number; column: number }>;
+}
+
 export interface ExecutionResult {
   output: string;
   clipboardText?: string;
@@ -214,6 +219,10 @@ export interface ExecutionResult {
   /** Optional preview/detail report (e.g. Unicode normalization changes before applying). */
   report?: string;
   sideEffectOnly?: boolean;
+  requiresManualConfirmation?: boolean;
+  confirmationReason?: string;
+  duplicateKeys?: DuplicateKeyOccurrence[];
+  approximateDiff?: boolean;
   /** In-memory provenance. Only a successful explicit delivery can commit it. */
   history?: {
     input?: string;

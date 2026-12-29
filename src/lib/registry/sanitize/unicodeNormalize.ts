@@ -39,13 +39,25 @@ export const unicodeNormalizeCommand: CommandDefinition = {
         { title: "Changed characters only", value: "changedOnly" },
       ],
     },
+    {
+      name: "normalizePersian",
+      label: "Normalize Persian Letters (ي→ی, ك→ک)",
+      type: "select",
+      defaultValue: "no",
+      inline: false,
+      options: [
+        { title: "No (keep Arabic letters)", value: "no" },
+        { title: "Yes (ي→ی, ك→ک)", value: "yes" },
+      ],
+    },
   ],
   execute: (ctx) => {
     const form = (ctx.params.form as UnicodeNormalizeForm) || "nfc";
     const report: UnicodeNormalizeReport = ctx.params.report === "changedOnly" ? "changedOnly" : "transformed";
-    const output = unicodeNormalizeLines(ctx.input, form);
+    const options = { normalizePersian: ctx.params.normalizePersian === "yes" };
+    const output = unicodeNormalizeLines(ctx.input, form, options);
     if (report === "changedOnly") {
-      const changes = formatUnicodeNormalizationChanges(ctx.input, form);
+      const changes = formatUnicodeNormalizationChanges(ctx.input, form, options);
       return {
         output,
         report: changes.changeCount === 0 ? "No characters changed." : changes.output,

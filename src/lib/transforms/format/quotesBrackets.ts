@@ -5,10 +5,16 @@ export type ToggleQuotesBracketsMode =
   | "bracketsRoundSquare"
   | "bracketsSquareCurly"
   | "bracketsRoundCurly"
-  | "bracketsAngle";
+  | "bracketsAngle"
+  | "customPair";
+
+export interface ToggleQuotesBracketsOptions {
+  customOpen?: string;
+  customClose?: string;
+}
 
 const BRACKET_MAPS: Record<
-  Exclude<ToggleQuotesBracketsMode, "quotesSingleDouble" | "quotesCycle" | "quotesGuillemets">,
+  Exclude<ToggleQuotesBracketsMode, "quotesSingleDouble" | "quotesCycle" | "quotesGuillemets" | "customPair">,
   Record<string, string>
 > = {
   bracketsRoundSquare: { "(": "[", ")": "]", "[": "(", "]": ")" },
@@ -188,7 +194,61 @@ function toggleGuillemets(input: string): string {
   return out;
 }
 
-export function toggleQuotesBrackets(input: string, mode: ToggleQuotesBracketsMode): string {
+function isWrappedByCustomPair(text: string, open: string, close: string): boolean {
+  if (!text.startsWith(open) || !text.endsWith(close) || text.length < open.length + close.length) {
+    return false;
+  }
+  if (open === close) {
+    return true;
+  }
+  // Ensure the opening delimiter matches the closing delimiter at the very end (not e.g. "【a】 and 【b】").
+  let depth = 0;
+  let i = 0;
+  while (i <= text.length - Math.min(open.length, close.length)) {
+    if (text.startsWith(open, i)) {
+      depth += 1;
+      i += open.length;
+      continue;
+    }
+    if (text.startsWith(close, i)) {
+      depth -= 1;
+      const endPos = i + close.length;
+      if (depth === 0) {
+        return endPos === text.length;
+      }
+      i = endPos;
+      continue;
+    }
+    i += 1;
+  }
+  return false;
+}
+
+function toggleCustomPair(input: string, open: string, close: string): string {
+  return input
+    .split("\n")
+    .map((line) => {
+      if (isWrappedByCustomPair(line, open, close)) {
+        return line.slice(open.length, line.length - close.length);
+      }
+      return `${open}${line}${close}`;
+    })
+    .join("\n");
+}
+
+export function toggleQuotesBrackets(
+  input: string,
+  mode: ToggleQuotesBracketsMode,
+  options: ToggleQuotesBracketsOptions = {},
+): string {
+  const customOpen = options.customOpen ?? "";
+  const customClose = options.customClose ?? "";
+  if (mode === "customPair" || customOpen !== "" || customClose !== "") {
+    if (!customOpen || !customClose) {
+      throw new Error("Both Custom Opening and Custom Closing delimiters are required.");
+    }
+    return toggleCustomPair(input, customOpen, customClose);
+  }
   if (mode === "quotesGuillemets") {
     return toggleGuillemets(input);
   }

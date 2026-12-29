@@ -6,6 +6,8 @@ export type MarkdownToolMode =
 
 export interface MarkdownToolOptions {
   maxDepth?: number;
+  codeLanguage?: string;
+  stripFences?: boolean;
 }
 
 function escapeHtml(value: string): string {
@@ -1085,13 +1087,26 @@ function extractLinks(input: string): ExecutionResult {
   };
 }
 
-function extractCodeBlocks(input: string): ExecutionResult {
+function extractCodeBlocks(
+  input: string,
+  options: { codeLanguage?: string; stripFences?: boolean } = {},
+): ExecutionResult {
   const lines = normalizeEol(input).split("\n");
+  const langFilter = new Set(
+    (options.codeLanguage ?? "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  // Preserve legacy default (strip outer fences when stripFences is undefined or true);
+  // keep outer fences only when explicitly set to false ("no").
+  const keepFences = options.stripFences === false;
   const blocks: string[] = [];
   let i = 0;
 
   while (i < lines.length) {
-    const fenceMatch = FENCE_OPEN_RE.exec(lines[i]);
+    const fenceLine = lines[i];
+    const fenceMatch = FENCE_OPEN_RE.exec(fenceLine);
     if (!fenceMatch) {
       i += 1;
       continue;
@@ -1099,6 +1114,7 @@ function extractCodeBlocks(input: string): ExecutionResult {
 
     const fenceChar = fenceMatch[1][0];
     const fenceLen = fenceMatch[1].length;
+    const lang = (fenceMatch[2].trim().split(/\s+/)[0] ?? "").toLowerCase();
     const closeRe = new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}[ \\t]*$`);
     const codeLines: string[] = [];
     i += 1;
@@ -1107,11 +1123,16 @@ function extractCodeBlocks(input: string): ExecutionResult {
       codeLines.push(lines[i]);
       i += 1;
     }
+    const closeLine = i < lines.length ? lines[i] : fenceMatch[1];
     if (i < lines.length) {
       i += 1; // skip closing fence
     }
 
-    blocks.push(codeLines.join("\n"));
+    if (langFilter.size > 0 && !langFilter.has(lang)) {
+      continue;
+    }
+
+    blocks.push(keepFences ? [fenceLine, ...codeLines, closeLine].join("\n") : codeLines.join("\n"));
   }
 
   return {
@@ -1215,7 +1236,10 @@ export function transformMarkdown(
     case "extractLinks":
       return extractLinks(input);
     case "extractCodeBlocks":
-      return extractCodeBlocks(input);
+      return extractCodeBlocks(input, {
+        codeLanguage: options.codeLanguage,
+        stripFences: options.stripFences,
+      });
     case "generateToc":
       return generateToc(input, options.maxDepth ?? 3);
   }

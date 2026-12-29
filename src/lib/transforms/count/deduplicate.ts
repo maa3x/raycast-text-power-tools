@@ -79,18 +79,64 @@ export function keepOnly(
   return joinLines(result);
 }
 
+function resolveDelimiter(delimiter: string | undefined): string {
+  if (!delimiter) {
+    return "";
+  }
+  return delimiter.replace(/\\t/g, "\t");
+}
+
+function buildRowKeys(
+  rows: Array<{ raw: string; fields: string[] }>,
+  cols: number[],
+  caseSensitive: boolean,
+): string[] {
+  return rows.map((row, rowIndex) => {
+    const parts = cols.map((col) => {
+      if (col < 1) {
+        throw new Error("Column must be a positive integer.");
+      }
+      if (col > row.fields.length) {
+        throw new Error(`Missing column ${col} in record ${rowIndex + 1}`);
+      }
+      return normalizeKey(row.fields[col - 1], caseSensitive);
+    });
+    return parts.length === 1 ? parts[0] : JSON.stringify(parts);
+  });
+}
+
 export function deduplicateLines(
   input: string,
-  options: { keyColumn?: number; last?: boolean; mode: DeduplicateMode; sensitivity?: "sensitive" | "insensitive" },
+  options: {
+    keyColumn?: number;
+    keyColumns?: number[];
+    delimiter?: string;
+    last?: boolean;
+    mode: DeduplicateMode;
+    sensitivity?: "sensitive" | "insensitive";
+  },
 ): string {
   const caseSensitive = options.sensitivity !== "insensitive";
+  const cols =
+    options.keyColumns && options.keyColumns.length > 0
+      ? options.keyColumns
+      : options.keyColumn !== undefined
+        ? [options.keyColumn]
+        : [];
+  const delim = resolveDelimiter(options.delimiter);
 
-  if (options.keyColumn !== undefined || options.last) {
+  if (cols.length > 0 || options.last) {
+    const targetCols = cols.length > 0 ? cols : [1];
     const rows =
-      options.keyColumn !== undefined
-        ? parseCsvRows(input)
-        : splitLinesPreserveEmpty(input).map((raw) => ({ raw, fields: [raw] }));
-    const keys = columnValues(rows, options.keyColumn ?? 1).map((key) => normalizeKey(key, caseSensitive));
+      cols.length === 0
+        ? splitLinesPreserveEmpty(input).map((raw) => ({ raw, fields: [raw] }))
+        : delim
+          ? splitLinesPreserveEmpty(input).map((raw) => ({ raw, fields: raw.split(delim) }))
+          : parseCsvRows(input);
+    const keys =
+      cols.length === 0
+        ? columnValues(rows, 1).map((key) => normalizeKey(key, caseSensitive))
+        : buildRowKeys(rows, targetCols, caseSensitive);
     const adjacent = options.mode === "removeAdjacent" || options.mode === "keepDuplicatesAdjacent";
     const seen = new Map<string, number>();
     const keep = new Set<number>();

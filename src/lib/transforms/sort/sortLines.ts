@@ -62,6 +62,26 @@ function sortByKey<T>(
   return decorated.map((item) => item.line);
 }
 
+export function withFixedHeaderLines(
+  input: string,
+  headerLines: number,
+  transformBody: (body: string) => string,
+): string {
+  if (!Number.isInteger(headerLines) || headerLines < 0) {
+    throw new Error("Header lines must be a non-negative integer.");
+  }
+  if (headerLines === 0) {
+    return transformBody(input);
+  }
+  const lines = splitLinesPreserveEmpty(input);
+  if (headerLines >= lines.length) {
+    return input;
+  }
+  const header = lines.slice(0, headerLines);
+  const body = joinLines(lines.slice(headerLines));
+  return joinLines([...header, transformBody(body)]);
+}
+
 export function sortLines(
   input: string,
   method: SortMethod,

@@ -4,6 +4,7 @@ import {
   pasteShortcut,
   regenerateShortcut,
   resetOptionListShortcut,
+  shortcutHelpShortcut,
   togglePreviewShortcut,
   useAsInputShortcut,
   viewShortcut,
@@ -31,16 +32,19 @@ import {
   ResolvedInputSource,
   SelectedInputSource,
 } from "../lib/inputSource";
+import { estimateCommandOutputSize } from "../lib/outputEstimate";
 import { PipelineStep, savedStep, needsSigningKey } from "../lib/pipelines";
 import { ToolPreset } from "../lib/presets";
-import { formatLineCharStats, getSmartSampleInput } from "../lib/preview";
+import { buildPreviewCacheKey, formatLineCharStats, getSmartSampleInput } from "../lib/preview";
 import { getSafeFence } from "../lib/text";
 import { buildColorPreviewMarkdown, describeColorOnBackgrounds } from "../lib/transforms/convert";
 import { detectCodeLanguage } from "../lib/transforms/prettify";
 import { CommandDefinition, CommandParameterDef, ExecutionResult } from "../lib/types";
+import { CompareSettingsView } from "./CompareSettingsView";
 import { ParameterForm } from "./ParameterForm";
 import { ManagePresetsList, SavePresetForm } from "./PresetForms";
-import { ResultView } from "./ResultView";
+import { ResultView, buildManualConfirmationMarkdown, confirmManualResultAction } from "./ResultView";
+import { ShortcutHelpView } from "./ShortcutHelpView";
 import { SuspiciousPositionsView } from "./SuspiciousPositionsView";
 import { commandNeedsInput, deliverResult, executeCommandDefinition, readInputAndClipboard } from "./executor";
 import { getTransformSettings } from "./settings";
@@ -74,6 +78,7 @@ interface OptionPreview {
   result?: ExecutionResult;
   subtitle: string;
   markdown: string;
+  cacheKey: string;
 }
 
 function formatSingleLineSubtitle(text: string, isSample: boolean): string {
@@ -371,21 +376,41 @@ export function OptionListView({
     for (const opt of options) {
       if (isLoading || opt.value !== activeOption) continue;
       const optParams = buildParams(opt.value);
-      if (requiresCompareSecondInput(command.id, optParams, inputSourceKind, effectiveResolvedSource)) {
+      const secondInputRequired = requiresCompareSecondInput(
+        command.id,
+        optParams,
+        inputSourceKind,
+        effectiveResolvedSource,
+      );
+      const cacheKey = buildPreviewCacheKey({
+        command,
+        input: inputText,
+        clipboard: clipText,
+        savedParams: optParams,
+        settings,
+        secondInputRequired,
+      });
+      if (secondInputRequired) {
         map.set(opt.value, {
           subtitle: "Second input required",
           markdown: `### ${opt.title}\n\n**Second input required.** Clipboard is also the first input — choose a text slot or enter a second input in the form before comparing.`,
+          cacheKey,
         });
         continue;
       }
       if (needsSigningKey({ commandId: command.id, params: optParams })) {
-        map.set(opt.value, { subtitle: "Signing key required", markdown: "Run this option to enter the signing key." });
+        map.set(opt.value, {
+          subtitle: "Signing key required",
+          markdown: "Run this option to enter the signing key.",
+          cacheKey,
+        });
         continue;
       }
       if (command.kind !== "transform" && command.kind !== "generate") {
         map.set(opt.value, {
           subtitle: "",
           markdown: `### ${opt.title}\n\n\`${command.id}\``,
+          cacheKey,
         });
         continue;
       }
@@ -422,7 +447,21 @@ export function OptionListView({
           : truncatedLabel
             ? `_Preview (${truncatedLabel})_`
             : "_Full Result_";
-        const warningNote = res.warning ? `> **Warning:** ${res.warning}` : "";
+        const outTotalLines = res.output === "" ? 0 : res.output.split(/\r?\n/).length;
+        const outShownLines = outPreview === "" ? 0 : outPreview.split(/\r?\n/).length;
+        const coverageNote = isOutputTruncated
+          ? `Showing ${outShownLines} of ${outTotalLines} lines (${outPreview.length} of ${res.output.length} chars)`
+          : isTruncated
+            ? `Input truncated to first ${MAX_PREVIEW_INPUT_CHARS} of ${baseInput.length} chars`
+            : "";
+        const estimate = estimateCommandOutputSize(command, baseInput, optParams);
+        const estimateNote = estimate
+          ? estimate.warning
+            ? `> **Output Estimate:** ${estimate.warning}`
+            : `**Estimated Output:** ${estimate.exact ? "" : "~"}${estimate.bytes.toLocaleString("en-US")} bytes · ${estimate.lines.toLocaleString("en-US")} ${estimate.lines === 1 ? "line" : "lines"}`
+          : "";
+        const manualConfirmationNote = buildManualConfirmationMarkdown(res);
+        const warningNote = manualConfirmationNote || (res.warning ? `> **Warning:** ${res.warning}` : "");
         let colorNote = "";
         if (command.id === "textPowerTools.convertColor") {
           const desc = describeColorOnBackgrounds(baseInput);
@@ -445,6 +484,8 @@ export function OptionListView({
           `### ${opt.title}`,
           sourceLine,
           note,
+          coverageNote ? `**Coverage:** ${coverageNote}` : "",
+          estimateNote,
           warningNote,
           `${fence}text\n${outPreview || "(empty)"}\n${fence}`,
           reportNote,
@@ -452,7 +493,7 @@ export function OptionListView({
         ]
           .filter(Boolean)
           .join("\n\n");
-        map.set(opt.value, { subtitle, markdown, result: isSample || isTruncated ? undefined : res });
+        map.set(opt.value, { subtitle, markdown, result: isSample || isTruncated ? undefined : res, cacheKey });
       } catch (err) {
         const message = isTruncated
           ? "Preview limited. View the full result to validate the input."
@@ -462,6 +503,7 @@ export function OptionListView({
         map.set(opt.value, {
           subtitle: message,
           markdown: `### ${opt.title}\n\n${isTruncated ? "" : "**Preview Error:** "}${message}`,
+          cacheKey,
         });
       }
     }
@@ -585,34 +627,76 @@ export function OptionListView({
     if (needsSigningKey({ commandId: command.id, params: execParams })) return openParameterForm(optValue);
     if (command.kind === "transform" && !inputText) return openCustomInputEditor();
     try {
-      const res = await executeCommandDefinition(command, execParams, inputText, clipText, {
-        chainSteps,
-        preview: extraParams ? undefined : previews.get(optValue)?.result,
+      const settings = getTransformSettings();
+      const expectedCacheKey = buildPreviewCacheKey({
+        command,
+        input: inputText,
+        clipboard: clipText,
+        savedParams: execParams,
+        settings,
+        secondInputRequired: false,
       });
-      onExecuted?.(execParams);
-      if (mode === "useAsInput") {
-        await handleUseAsInput(res.output, execParams, 0);
+      const cachedPreview = extraParams ? undefined : previews.get(optValue);
+      const validCachedResult =
+        cachedPreview && cachedPreview.cacheKey === expectedCacheKey ? cachedPreview.result : undefined;
+
+      if (
+        (command.kind === "transform" || command.kind === "generate") &&
+        (mode === "paste" || mode === "copy" || mode === "useAsInput")
+      ) {
+        const preflight =
+          validCachedResult ??
+          runDefinition(command, {
+            input: inputText,
+            clipboard: clipText,
+            params: execParams,
+            settings,
+          });
+        if (preflight.requiresManualConfirmation) {
+          const actionLabel = mode === "useAsInput" ? "use as input" : mode;
+          const confirmed = await confirmManualResultAction(preflight, actionLabel);
+          if (!confirmed) {
+            return;
+          }
+        }
+        const res = await executeCommandDefinition(command, execParams, inputText, clipText, {
+          chainSteps,
+          preview: preflight,
+        });
+        onExecuted?.(execParams);
+        if (mode === "useAsInput") {
+          await handleUseAsInput(res.output, execParams, 0);
+          return;
+        }
+        if (res.sideEffectOnly) {
+          await deliverResult(command, res, "copy", { useHUD: false });
+          return;
+        }
+        await deliverResult(command, res, mode, { useHUD: true });
         return;
       }
+
+      const res = await executeCommandDefinition(command, execParams, inputText, clipText, {
+        chainSteps,
+        preview: validCachedResult,
+      });
+      onExecuted?.(execParams);
       if (res.sideEffectOnly) {
         await deliverResult(command, res, "copy", { useHUD: false });
         return;
       }
-      if (mode === "paste" || mode === "copy") {
-        await deliverResult(command, res, mode, { useHUD: true });
-      } else {
-        const nextChain = chainSteps ? [...chainSteps, { commandId: command.id, params: execParams }] : undefined;
-        push(
-          <ResultView
-            command={command}
-            result={res}
-            input={command.kind === "generate" ? undefined : inputText}
-            inputSourceLabel={command.kind === "generate" ? undefined : inputSourceLabel}
-            chainSteps={nextChain}
-            onUseAsInput={(text) => handleUseAsInput(text, execParams, 1)}
-          />,
-        );
-      }
+      const nextChain = chainSteps ? [...chainSteps, { commandId: command.id, params: execParams }] : undefined;
+      push(
+        <ResultView
+          command={command}
+          result={res}
+          input={command.kind === "generate" ? undefined : inputText}
+          inputSourceLabel={command.kind === "generate" ? undefined : inputSourceLabel}
+          statusLabel={res.requiresManualConfirmation ? "Manual Review Required" : "Full Result"}
+          chainSteps={nextChain}
+          onUseAsInput={(text) => handleUseAsInput(text, execParams, 1)}
+        />,
+      );
     } catch (err) {
       await showFailureToast(err, { title: "Command failed" });
     }
@@ -790,6 +874,67 @@ export function OptionListView({
                   icon={Icon.Gear}
                   shortcut={configureShortcut}
                   onAction={() => openParameterForm(opt.value)}
+                />
+                {options.length >= 2 && (command.kind === "transform" || command.kind === "generate") ? (
+                  <Action
+                    title="Compare Two Settings"
+                    icon={Icon.Switch}
+                    onAction={() => {
+                      const altOpt = options.find((o) => o.value !== opt.value) ?? options[0];
+                      push(
+                        <CompareSettingsView
+                          command={command}
+                          input={inputText}
+                          clipboard={clipText}
+                          initialParamsA={buildParams(opt.value)}
+                          initialParamsB={buildParams(altOpt.value)}
+                        />,
+                      );
+                    }}
+                  />
+                ) : null}
+                <Action
+                  title="Shortcut Help"
+                  icon={Icon.QuestionMarkCircle}
+                  shortcut={shortcutHelpShortcut}
+                  onAction={() =>
+                    push(
+                      <ShortcutHelpView
+                        screenTitle={command.title}
+                        shiftRMeaning={
+                          command.kind === "generate"
+                            ? "Regenerate preview (generate command)."
+                            : "Not bound on transform option lists (use Cmd+Opt+R / Ctrl+Alt+R to reset defaults)."
+                        }
+                        entries={[
+                          {
+                            shortcut: "Cmd/Ctrl+Shift+Enter",
+                            action: "Paste result",
+                            note: availability.canPaste ? "Active" : "Unavailable",
+                          },
+                          {
+                            shortcut: "Cmd/Ctrl+C",
+                            action: "Copy result",
+                            note: availability.canCopy ? "Active" : "Unavailable",
+                          },
+                          { shortcut: "Cmd/Ctrl+Enter", action: "View full result" },
+                          { shortcut: "Cmd/Ctrl+Shift+U", action: "Use result as input" },
+                          { shortcut: "Cmd/Ctrl+G", action: "Configure all parameters" },
+                          { shortcut: "Cmd/Ctrl+Opt+R", action: "Reset to defaults" },
+                          ...(command.kind === "generate"
+                            ? [{ shortcut: "Cmd/Ctrl+Shift+R", action: "Regenerate preview" }]
+                            : []),
+                        ]}
+                        disabledReasons={[
+                          ...(requiresSigningKey ? ["Signing key required before running directly."] : []),
+                          ...(preview?.result?.copyOnly ? ["Paste is disabled for copy-only results."] : []),
+                          ...(command.kind === "transform" && !inputText
+                            ? ["Input is empty; enter custom input to run."]
+                            : []),
+                        ]}
+                      />,
+                    )
+                  }
                 />
                 {command.id === "textPowerTools.inspectText" ? (
                   <Action

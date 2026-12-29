@@ -901,4 +901,91 @@ describe("Phase 5 upgrades", () => {
     assert.equal(extraClip.output, "X\nY");
     assert.match(extraClip.warning ?? "", /mismatch/i);
   });
+
+  it("A81: spreadPaste supports strictLineMatch and reports matched/unmatched pairs", () => {
+    const strictParam = spreadPasteCommand.parameters.find((p) => p.name === "strictLineMatch");
+    assert.ok(strictParam);
+    assert.equal(strictParam.inline, false);
+    assert.equal(strictParam.defaultValue, "no");
+
+    // Preview shows 2 matched pairs + 3rd unmatched target line (non-strict keeps existing warning/repeat)
+    const previewOnce = exec(spreadPasteCommand, {
+      input: "t1\nt2\nt3",
+      clipboard: "s1\ns2",
+      params: { mode: "once", emptyLines: "include" }, // strictLineMatch omitted -> defaults to off
+    });
+    assert.equal(previewOnce.output, "s1\ns2\nt3");
+    assert.match(previewOnce.warning ?? "", /mismatch/i);
+    assert.equal(previewOnce.report, "1: t1 <-> s1\n2: t2 <-> s2\n3: t3 <-> (unmatched)");
+
+    const previewRepeat = exec(spreadPasteCommand, {
+      input: "t1\nt2\nt3",
+      clipboard: "s1\ns2",
+      params: { mode: "repeat", emptyLines: "include" },
+    });
+    assert.equal(previewRepeat.output, "s1\ns2\ns1");
+    assert.match(previewRepeat.warning ?? "", /repeated/i);
+    assert.equal(previewRepeat.report, "1: t1 <-> s1\n2: t2 <-> s2\n3: t3 <-> (unmatched)");
+
+    // Strict mode blocks mismatch in both directions, even in Repeat mode
+    assert.throws(
+      () =>
+        exec(spreadPasteCommand, {
+          input: "t1\nt2\nt3",
+          clipboard: "s1\ns2",
+          params: { mode: "repeat", emptyLines: "include", strictLineMatch: "yes" },
+        }),
+      /Line count mismatch: 3 input line\(s\) vs 2 clipboard line\(s\)\.\n1: t1 <-> s1\n2: t2 <-> s2\n3: t3 <-> \(unmatched\)/,
+    );
+    assert.throws(
+      () =>
+        exec(spreadPasteCommand, {
+          input: "t1\nt2",
+          clipboard: "s1\ns2\ns3",
+          params: { mode: "once", emptyLines: "include", strictLineMatch: "yes" },
+        }),
+      /Line count mismatch: 2 input line\(s\) vs 3 clipboard line\(s\)\.\n1: t1 <-> s1\n2: t2 <-> s2\n3: \(unmatched\) <-> s3/,
+    );
+
+    // skipEmpty applies ONLY to source (clipboard), not target
+    assert.throws(
+      () =>
+        exec(spreadPasteCommand, {
+          input: "t1\n\nt3",
+          clipboard: "s1\n\ns2\n",
+          params: { mode: "once", emptyLines: "skip", strictLineMatch: "yes" },
+        }),
+      /3 input line\(s\) vs 2 clipboard line\(s\)/,
+    );
+
+    // Strict mode succeeds with matching counts after EOL normalization, single trailing newline strip, and source skipEmpty
+    const matched = exec(spreadPasteCommand, {
+      input: "t1\r\nt2\r\n",
+      clipboard: "s1\r\n\r\ns2\r\n",
+      params: { mode: "repeat", emptyLines: "skip", strictLineMatch: "yes" },
+    });
+    assert.equal(matched.output, "s1\r\ns2\r\n");
+    assert.equal(matched.warning, undefined);
+    assert.equal(matched.report, undefined);
+
+    // Empty clipboard with skipEmpty and strictLineMatch throws on non-empty target
+    assert.throws(
+      () =>
+        exec(spreadPasteCommand, {
+          input: "t1\nt2",
+          clipboard: "\n\n",
+          params: { mode: "once", emptyLines: "skip", strictLineMatch: "yes" },
+        }),
+      /2 input line\(s\) vs 0 clipboard line\(s\)/,
+    );
+
+    // Equal counts producing empty output still succeed cleanly (passed to Step 1 empty-output guard)
+    const equalEmpty = exec(spreadPasteCommand, {
+      input: "",
+      clipboard: "",
+      params: { mode: "once", emptyLines: "include", strictLineMatch: "yes" },
+    });
+    assert.equal(equalEmpty.output, "");
+    assert.equal(equalEmpty.warning, undefined);
+  });
 });

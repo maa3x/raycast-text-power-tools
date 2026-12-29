@@ -15,7 +15,24 @@ export const extractPatternsCommand: CommandDefinition = {
   category: "Extract",
   kind: "transform",
   customView: "optionList",
-  keywords: ["extract", "email", "url", "ip", "ipv4", "ipv6", "number", "date", "path", "mention", "hashtag", "uuid"],
+  keywords: [
+    "extract",
+    "email",
+    "url",
+    "ip",
+    "ipv4",
+    "ipv6",
+    "number",
+    "date",
+    "path",
+    "mention",
+    "hashtag",
+    "uuid",
+    "color",
+    "hex",
+    "rgb",
+    "hsl",
+  ],
   parameters: [
     {
       name: "pattern",
@@ -33,6 +50,7 @@ export const extractPatternsCommand: CommandDefinition = {
         { title: "Mentions (@handle)", value: "mentions" },
         { title: "Hashtags (#tag)", value: "hashtags" },
         { title: "UUIDs", value: "uuids" },
+        { title: "Color Codes (hex, rgb, hsl)", value: "colors" },
       ],
     },
     {

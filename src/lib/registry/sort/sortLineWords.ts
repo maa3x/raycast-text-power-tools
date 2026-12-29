@@ -7,7 +7,7 @@ export const sortLineWordsCommand: CommandDefinition = {
   title: "Sort Words in Lines",
   category: "Sort",
   kind: "transform",
-  keywords: ["sort", "words", "tokens", "inline", "separator", "natural", "length"],
+  keywords: ["sort", "words", "tokens", "inline", "separator", "natural", "length", "last", "shuffle", "random"],
   parameters: [
     {
       name: "method",
@@ -19,6 +19,8 @@ export const sortLineWordsCommand: CommandDefinition = {
         { title: "Alphabetical (case-insensitive)", value: "alphabeticalInsensitive" },
         { title: "Natural (numeric-aware)", value: "natural" },
         { title: "Length", value: "length" },
+        { title: "Last Character", value: "lastChar" },
+        { title: "Shuffle (Random)", value: "shuffle" },
       ],
     },
     {

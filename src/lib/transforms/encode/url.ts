@@ -1,7 +1,46 @@
-import { joinLines, splitLinesPreserveEmpty } from "../../types";
+import { ExecutionResult, joinLines, splitLinesPreserveEmpty } from "../../types";
 import { isPlainObject, mapEachLinePreserveEol, previewText } from "./shared";
 
 export type UrlEncodingType = "url" | "urlFull" | "urlPathAndQuery" | "formUrlEncoded";
+
+export interface UrlEncodingOptions {
+  preserveEncoded?: boolean;
+}
+
+const VALID_PERCENT_SEQ_RE = /^%[0-9a-fA-F]{2}/;
+
+function encodePreservingPercent(text: string, encoder: (segment: string) => string, malformed: string[]): string {
+  let out = "";
+  let buffer = "";
+  const flush = (): void => {
+    if (buffer.length > 0) {
+      out += encoder(buffer);
+      buffer = "";
+    }
+  };
+
+  for (let i = 0; i < text.length;) {
+    if (text[i] === "%") {
+      const slice = text.slice(i, i + 3);
+      if (VALID_PERCENT_SEQ_RE.test(slice)) {
+        flush();
+        out += slice;
+        i += 3;
+        continue;
+      }
+      // Record malformed % sequence (up to 3 chars for readability)
+      malformed.push(slice);
+      flush();
+      out += "%25";
+      i += 1;
+      continue;
+    }
+    buffer += text[i];
+    i += 1;
+  }
+  flush();
+  return out;
+}
 
 function encodeFormComponent(value: string): string {
   return new URLSearchParams([["", value]]).toString().slice(1);
@@ -37,10 +76,13 @@ function appendFormEntry(params: URLSearchParams, key: string, value: unknown): 
   }
 }
 
-function encodeFormUrlEncoded(text: string): string {
+function encodeFormUrlEncoded(text: string, preserveEncoded = false, malformed: string[] = []): string {
   if (text === "") {
     return "";
   }
+  const encodeValue = (v: string): string =>
+    preserveEncoded ? encodePreservingPercent(v, encodeFormComponent, malformed) : encodeFormComponent(v);
+
   const trimmed = text.trim();
   if (trimmed.startsWith("{")) {
     let parsed: unknown;
@@ -50,11 +92,23 @@ function encodeFormUrlEncoded(text: string): string {
       parsed = undefined;
     }
     if (isPlainObject(parsed)) {
-      const params = new URLSearchParams();
-      for (const [key, value] of Object.entries(parsed)) {
-        appendFormEntry(params, key, value);
+      if (!preserveEncoded) {
+        const params = new URLSearchParams();
+        for (const [key, value] of Object.entries(parsed)) {
+          appendFormEntry(params, key, value);
+        }
+        return params.toString();
       }
-      return params.toString();
+      const pairs: string[] = [];
+      for (const [key, value] of Object.entries(parsed)) {
+        const items = Array.isArray(value) ? value : [value];
+        for (const item of items) {
+          const valStr =
+            item === null || item === undefined ? "" : typeof item === "object" ? JSON.stringify(item) : String(item);
+          pairs.push(`${encodeValue(key)}=${encodeValue(valStr)}`);
+        }
+      }
+      return pairs.join("&");
     }
   }
 
@@ -62,15 +116,23 @@ function encodeFormUrlEncoded(text: string): string {
   const nonEmptyLines = lines.filter((line) => line !== "");
   const allKeyValueLines = nonEmptyLines.length > 0 && nonEmptyLines.every((line) => line.indexOf("=") > 0);
   if (allKeyValueLines) {
-    const params = new URLSearchParams();
-    for (const line of nonEmptyLines) {
-      const eqIndex = line.indexOf("=");
-      params.append(line.slice(0, eqIndex), line.slice(eqIndex + 1));
+    if (!preserveEncoded) {
+      const params = new URLSearchParams();
+      for (const line of nonEmptyLines) {
+        const eqIndex = line.indexOf("=");
+        params.append(line.slice(0, eqIndex), line.slice(eqIndex + 1));
+      }
+      return params.toString();
     }
-    return params.toString();
+    return nonEmptyLines
+      .map((line) => {
+        const eqIndex = line.indexOf("=");
+        return `${encodeValue(line.slice(0, eqIndex))}=${encodeValue(line.slice(eqIndex + 1))}`;
+      })
+      .join("&");
   }
 
-  return encodeFormComponent(text);
+  return encodeValue(text);
 }
 
 function decodeFormUrlEncoded(text: string): string {
@@ -104,11 +166,21 @@ function decodeComponentSafe(value: string): string {
   }
 }
 
-function transformUrlPathAndQuery(text: string, direction: "encode" | "decode"): string {
+function transformUrlPathAndQuery(
+  text: string,
+  direction: "encode" | "decode",
+  preserveEncoded = false,
+  malformed: string[] = [],
+): string {
   if (text === "") {
     return "";
   }
-  const fn = direction === "encode" ? encodeComponentSafe : decodeComponentSafe;
+  const fn =
+    direction === "encode"
+      ? preserveEncoded
+        ? (v: string) => encodePreservingPercent(v, encodeComponentSafe, malformed)
+        : encodeComponentSafe
+      : decodeComponentSafe;
 
   const hashIndex = text.indexOf("#");
   const beforeHash = hashIndex >= 0 ? text.slice(0, hashIndex) : text;
@@ -145,16 +217,21 @@ function transformUrlPathAndQuery(text: string, direction: "encode" | "decode"):
   return `${origin}${transformedPath}${queryPart}${hashPart}`;
 }
 
-function encodeUrlSingle(text: string, type: UrlEncodingType): string {
+function encodeUrlSingle(
+  text: string,
+  type: UrlEncodingType,
+  preserveEncoded = false,
+  malformed: string[] = [],
+): string {
   switch (type) {
     case "url":
-      return encodeURIComponent(text);
+      return preserveEncoded ? encodePreservingPercent(text, encodeURIComponent, malformed) : encodeURIComponent(text);
     case "urlFull":
-      return encodeURI(text);
+      return preserveEncoded ? encodePreservingPercent(text, encodeURI, malformed) : encodeURI(text);
     case "urlPathAndQuery":
-      return transformUrlPathAndQuery(text, "encode");
+      return transformUrlPathAndQuery(text, "encode", preserveEncoded, malformed);
     case "formUrlEncoded":
-      return encodeFormUrlEncoded(text);
+      return encodeFormUrlEncoded(text, preserveEncoded, malformed);
   }
 }
 
@@ -184,10 +261,34 @@ export function transformUrlEncoding(
   type: UrlEncodingType,
   direction: "encode" | "decode",
   onEachLine: boolean,
+  options: UrlEncodingOptions = {},
 ): string {
-  const fn = direction === "encode" ? encodeUrlSingle : decodeUrlSingle;
-  if (!onEachLine) {
-    return fn(input, type);
+  return transformUrlEncodingWithReport(input, type, direction, onEachLine, options).output;
+}
+
+export function transformUrlEncodingWithReport(
+  input: string,
+  type: UrlEncodingType,
+  direction: "encode" | "decode",
+  onEachLine: boolean,
+  options: UrlEncodingOptions = {},
+): ExecutionResult {
+  const preserveEncoded = direction === "encode" && Boolean(options.preserveEncoded);
+  const malformed: string[] = [];
+  const fn =
+    direction === "encode"
+      ? (line: string) => encodeUrlSingle(line, type, preserveEncoded, malformed)
+      : (line: string) => decodeUrlSingle(line, type);
+  const output = onEachLine ? mapEachLinePreserveEol(input, fn) : fn(input);
+
+  if (malformed.length > 0) {
+    const sample = malformed
+      .slice(0, 5)
+      .map((s) => JSON.stringify(s))
+      .join(", ");
+    const suffix = malformed.length > 5 ? ` (+${malformed.length - 5} more)` : "";
+    const detail = `Found ${malformed.length} malformed percent sequence${malformed.length === 1 ? "" : "s"} (encoded as %25): ${sample}${suffix}`;
+    return { output, warning: detail, report: detail };
   }
-  return mapEachLinePreserveEol(input, (line) => fn(line, type));
+  return { output };
 }

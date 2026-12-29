@@ -46,13 +46,70 @@ function formatHexBytes(buffer: Buffer, uppercase: boolean): string {
   return parts.join(" ");
 }
 
+export type BomMode = "keep" | "add" | "strip";
+
+const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
+const UTF16LE_BOM = Buffer.from([0xff, 0xfe]);
+const UTF16BE_BOM = Buffer.from([0xfe, 0xff]);
+
+function hasPrefixBytes(buf: Buffer, prefix: Buffer): boolean {
+  return buf.length >= prefix.length && buf.subarray(0, prefix.length).equals(prefix);
+}
+
+function getBomForEncoding(encoding: "utf-8" | "utf-16le" | "utf-16be"): Buffer {
+  if (encoding === "utf-16le") return UTF16LE_BOM;
+  if (encoding === "utf-16be") return UTF16BE_BOM;
+  return UTF8_BOM;
+}
+
+function applyTextBom(input: string, bomMode: BomMode): { text: string; report: string } {
+  const hasBom = input.startsWith("\uFEFF");
+  const report = hasBom ? "Input BOM: present (U+FEFF)" : "Input BOM: none";
+  if (bomMode === "strip" && hasBom) {
+    return { text: input.slice(1), report };
+  }
+  if (bomMode === "add" && !hasBom) {
+    return { text: `\uFEFF${input}`, report };
+  }
+  return { text: input, report };
+}
+
+function detectBufferBomLabel(buffer: Buffer): string | null {
+  if (hasPrefixBytes(buffer, UTF8_BOM)) return "UTF-8 (EF BB BF)";
+  if (hasPrefixBytes(buffer, UTF16LE_BOM)) return "UTF-16LE (FF FE)";
+  if (hasPrefixBytes(buffer, UTF16BE_BOM)) return "UTF-16BE (FE FF)";
+  return null;
+}
+
 function decodeTextStrict(buffer: Buffer, encoding: "utf-8" | "utf-16le" | "utf-16be"): string {
   try {
-    return new TextDecoder(encoding, { fatal: true }).decode(buffer);
+    return new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(buffer);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     throw new Error(`Invalid ${encoding.toUpperCase()} byte sequence: ${reason}`);
   }
+}
+
+function decodeWithBomMode(
+  buffer: Buffer,
+  encoding: "utf-8" | "utf-16le" | "utf-16be",
+  bomMode: BomMode,
+): ExecutionResult {
+  const detectedLabel = detectBufferBomLabel(buffer);
+  const expectedBom = getBomForEncoding(encoding);
+  const hasExpectedBom = hasPrefixBytes(buffer, expectedBom);
+  const report = detectedLabel ? `Input BOM: present (${detectedLabel})` : "Input BOM: none";
+
+  let working = buffer;
+  if (bomMode === "strip" && hasExpectedBom) {
+    working = buffer.subarray(expectedBom.length);
+  }
+
+  let output = decodeTextStrict(working, encoding);
+  if (bomMode === "add" && !output.startsWith("\uFEFF")) {
+    output = `\uFEFF${output}`;
+  }
+  return { output, report };
 }
 
 function ensureLatin1String(input: string): void {
@@ -70,7 +127,12 @@ function ensureLatin1String(input: string): void {
   }
 }
 
-export function convertEncoding(input: string, mode: EncodingMode, settings: TransformSettings): ExecutionResult {
+export function convertEncoding(
+  input: string,
+  mode: EncodingMode,
+  settings: TransformSettings,
+  bomMode: BomMode = "keep",
+): ExecutionResult {
   if (input.length === 0) {
     return { output: "" };
   }
@@ -78,24 +140,30 @@ export function convertEncoding(input: string, mode: EncodingMode, settings: Tra
   const upper = settings.insertUppercaseHexNumbers;
 
   switch (mode) {
-    case "toUtf8Hex":
-      return { output: formatHexBytes(Buffer.from(input, "utf8"), upper) };
+    case "toUtf8Hex": {
+      const { text, report } = applyTextBom(input, bomMode);
+      return { output: formatHexBytes(Buffer.from(text, "utf8"), upper), report };
+    }
     case "fromUtf8Hex":
-      return { output: decodeTextStrict(parseHexBytes(input), "utf-8") };
-    case "toUtf16LeHex":
-      return { output: formatHexBytes(Buffer.from(input, "utf16le"), upper) };
+      return decodeWithBomMode(parseHexBytes(input), "utf-8", bomMode);
+    case "toUtf16LeHex": {
+      const { text, report } = applyTextBom(input, bomMode);
+      return { output: formatHexBytes(Buffer.from(text, "utf16le"), upper), report };
+    }
     case "fromUtf16LeHex":
-      return { output: decodeTextStrict(parseHexBytes(input, true), "utf-16le") };
+      return decodeWithBomMode(parseHexBytes(input, true), "utf-16le", bomMode);
     case "toUtf16BeHex": {
-      const buf = Buffer.from(input, "utf16le");
+      const { text, report } = applyTextBom(input, bomMode);
+      const buf = Buffer.from(text, "utf16le");
       buf.swap16();
-      return { output: formatHexBytes(buf, upper) };
+      return { output: formatHexBytes(buf, upper), report };
     }
     case "fromUtf16BeHex":
-      return { output: decodeTextStrict(parseHexBytes(input, true), "utf-16be") };
+      return decodeWithBomMode(parseHexBytes(input, true), "utf-16be", bomMode);
     case "toBinaryBytes": {
-      const buf = Buffer.from(input, "utf8");
-      return { output: Array.from(buf, (b) => b.toString(2).padStart(8, "0")).join(" ") };
+      const { text, report } = applyTextBom(input, bomMode);
+      const buf = Buffer.from(text, "utf8");
+      return { output: Array.from(buf, (b) => b.toString(2).padStart(8, "0")).join(" "), report };
     }
     case "fromBinaryBytes": {
       const trimmed = input.trim();
@@ -111,11 +179,12 @@ export function convertEncoding(input: string, mode: EncodingMode, settings: Tra
         }
         return parseInt(token, 2);
       });
-      return { output: decodeTextStrict(Buffer.from(bytes), "utf-8") };
+      return decodeWithBomMode(Buffer.from(bytes), "utf-8", bomMode);
     }
     case "toDecimalBytes": {
-      const buf = Buffer.from(input, "utf8");
-      return { output: Array.from(buf, (b) => b.toString(10)).join(" ") };
+      const { text, report } = applyTextBom(input, bomMode);
+      const buf = Buffer.from(text, "utf8");
+      return { output: Array.from(buf, (b) => b.toString(10)).join(" "), report };
     }
     case "fromDecimalBytes": {
       const trimmed = input.trim();
@@ -133,7 +202,7 @@ export function convertEncoding(input: string, mode: EncodingMode, settings: Tra
         }
         return value;
       });
-      return { output: decodeTextStrict(Buffer.from(bytes), "utf-8") };
+      return decodeWithBomMode(Buffer.from(bytes), "utf-8", bomMode);
     }
     case "toLatin1Hex":
       ensureLatin1String(input);

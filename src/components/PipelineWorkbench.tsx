@@ -3,6 +3,7 @@ import {
   editPipelineShortcut,
   getShortcutAvailability,
   pasteShortcut,
+  shortcutHelpShortcut,
   togglePreviewShortcut,
   viewShortcut,
 } from "./shortcuts";
@@ -36,11 +37,13 @@ import {
   pipelineHasSensitiveStep,
   pipelineNeedsSigningKey,
   runPipeline,
+  savedStep,
 } from "../lib/pipelines";
 import { formatLineCharStats } from "../lib/preview";
 import { getSafeFence } from "../lib/text";
 import { CATEGORY_LABELS, CommandDefinition, ExecutionResult } from "../lib/types";
-import { ResultView } from "./ResultView";
+import { ResultView, buildManualConfirmationMarkdown } from "./ResultView";
+import { ShortcutHelpView } from "./ShortcutHelpView";
 import { deliverResult, readInputAndClipboard } from "./executor";
 import { getTransformSettings } from "./settings";
 import { deletePipeline, getPrivateIds, getSavedPipelines, savePipeline } from "./storage";
@@ -65,6 +68,47 @@ function formatParamSummary(params: Record<string, string>): string {
     return "";
   }
   return entries.map(([k, v]) => `${k}: ${v}`).join(", ");
+}
+
+export interface PipelineTransferContext {
+  initialInput: string;
+  chainSteps: PipelineStep[];
+  initialChainInput: string;
+}
+
+export function createPipelineTransferContext(
+  output: string,
+  effectiveSteps: readonly PipelineStep[],
+  effectiveInput: string,
+): PipelineTransferContext {
+  return {
+    initialInput: output,
+    chainSteps: effectiveSteps.map(savedStep),
+    initialChainInput: effectiveInput,
+  };
+}
+
+function buildHaltedPipelineMessage(res: PipelineRunResult): string {
+  const halted = res.haltedAtStep;
+  const haltedPrefix = halted
+    ? `Halted at step ${halted.stepIndex + 1}: ${halted.title}`
+    : "Halted for manual confirmation";
+  const reason = res.confirmationReason ?? res.warning;
+  return reason ? `${haltedPrefix} — ${reason}` : haltedPrefix;
+}
+
+function buildHaltedPipelineMarkdown(res: PipelineRunResult): string {
+  const halted = res.haltedAtStep;
+  const header = halted
+    ? `> **Pipeline Halted at Step ${halted.stepIndex + 1} (${halted.title}):** Manual confirmation required before running later steps, transferring to Home, or delivering output.`
+    : "> **Pipeline Halted:** Manual confirmation required before running later steps, transferring to Home, or delivering output.";
+  const details = buildManualConfirmationMarkdown({
+    requiresManualConfirmation: true,
+    confirmationReason: res.confirmationReason,
+    warning: res.warning,
+    duplicateKeys: res.duplicateKeys,
+  });
+  return [header, details].filter(Boolean).join("\n\n");
 }
 
 function toSyntheticCommand(pipeline: PipelineDefinition): CommandDefinition {
@@ -358,10 +402,16 @@ function PipelineEditor({
         steps: partialSteps,
       };
       const isPrivate = pipelineHasSensitiveStep(steps, privateIds);
+      const isHalted = Boolean(res.requiresManualConfirmation || res.haltedAtStep);
       const execResult: ExecutionResult = {
         output: res.output,
         warning: res.warning,
-        message: `${res.steps.length} active ${res.steps.length === 1 ? "step" : "steps"} (up to step ${index + 1})`,
+        requiresManualConfirmation: res.requiresManualConfirmation,
+        confirmationReason: res.confirmationReason,
+        duplicateKeys: res.duplicateKeys,
+        message: isHalted
+          ? buildHaltedPipelineMessage(res)
+          : `${res.steps.length} active ${res.steps.length === 1 ? "step" : "steps"} (up to step ${index + 1})`,
         ...(isPrivate
           ? {}
           : {
@@ -378,7 +428,14 @@ function PipelineEditor({
           result={execResult}
           input={input}
           inputSourceLabel={inputSourceLabel}
-          chainSteps={partialSteps}
+          statusLabel={
+            res.haltedAtStep
+              ? `Halted at Step ${res.haltedAtStep.stepIndex + 1}`
+              : isHalted
+                ? "Manual Review Required"
+                : "Full Result"
+          }
+          chainSteps={isHalted ? undefined : partialSteps}
         />,
       );
     } catch (err) {
@@ -587,6 +644,7 @@ interface PipelinePreview {
   markdown: string;
   subtitle: string;
   result?: PipelineRunResult;
+  cacheKey?: string;
 }
 
 export function PipelineWorkbench() {
@@ -702,6 +760,7 @@ export function PipelineWorkbench() {
       return { markdown: "Large input. Use View Full Result to process the original text.", subtitle: "Large input" };
     }
     const settings = getTransformSettings();
+    const cacheKey = JSON.stringify([pipeline.id, effectiveInput, clipboardText, settings, effectiveSteps]);
     const header = [
       `### ${pipeline.name}`,
       pipeline.description ? `_${pipeline.description}_` : "",
@@ -716,6 +775,7 @@ export function PipelineWorkbench() {
         settings,
         false,
       );
+      const isHalted = Boolean(res.requiresManualConfirmation || res.haltedAtStep);
       const trace = res.steps
         .map((step) => `${step.stepIndex + 1}. ${step.title} (${formatLineCount(step.lines)})`)
         .join(" → ");
@@ -724,16 +784,21 @@ export function PipelineWorkbench() {
       const fence = getSafeFence(outPreview);
       const lines = [
         ...header,
-        res.warning ? `> **Warning:** ${res.warning}` : "",
+        isHalted ? buildHaltedPipelineMarkdown(res) : res.warning ? `> **Warning:** ${res.warning}` : "",
         `${fence}text\n${outPreview || "(empty)"}\n${fence}`,
         trace ? `**Trace:** ${trace}` : "",
       ].filter(Boolean);
       const firstLine = res.output.split(/\r?\n/, 1)[0] ?? "";
       const clipped = firstLine.length > 50 ? `${firstLine.slice(0, 50)}…` : firstLine;
-      return { markdown: lines.join("\n\n"), subtitle: clipped || "Empty output", result: res };
+      const subtitle = isHalted
+        ? res.haltedAtStep
+          ? `Halted at step ${res.haltedAtStep.stepIndex + 1}: ${res.haltedAtStep.title}`
+          : "Manual confirmation required"
+        : clipped || "Empty output";
+      return { markdown: lines.join("\n\n"), subtitle, result: res, cacheKey };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      return { markdown: [...header, "**Preview error:** " + message].join("\n\n"), subtitle: message };
+      return { markdown: [...header, "**Preview error:** " + message].join("\n\n"), subtitle: message, cacheKey };
     }
   }, [selected, commandsById, effectiveInput, clipboardText, isLoading, revision, stepOverrides, inputSourceLabel]);
 
@@ -783,15 +848,23 @@ export function PipelineWorkbench() {
           ? { ...step, params: { ...step.params, secret: keys?.[String(i)] ?? "" } }
           : step,
       );
-      const cached = pipeline === selected ? activePreview?.result : undefined;
-      const res =
-        cached ?? runPipeline(steps, commandsById, effectiveInput, clipboardText, getTransformSettings(), false);
+      const settings = getTransformSettings();
+      const cacheKey = JSON.stringify([pipeline.id, effectiveInput, clipboardText, settings, effectiveSteps]);
+      const cached =
+        pipeline === selected && !keys && activePreview?.cacheKey === cacheKey ? activePreview.result : undefined;
+      const res = cached ?? runPipeline(steps, commandsById, effectiveInput, clipboardText, settings, false);
       const synthetic = toSyntheticCommand(pipeline);
       const isPrivate = pipelineHasSensitiveStep(pipeline.steps, privateIds);
+      const isHalted = Boolean(res.requiresManualConfirmation || res.haltedAtStep);
       const execResult: ExecutionResult = {
         output: res.output,
         warning: res.warning,
-        message: `${res.steps.length} ${res.steps.length === 1 ? "step" : "steps"}`,
+        requiresManualConfirmation: res.requiresManualConfirmation,
+        confirmationReason: res.confirmationReason,
+        duplicateKeys: res.duplicateKeys,
+        message: isHalted
+          ? buildHaltedPipelineMessage(res)
+          : `${res.steps.length} ${res.steps.length === 1 ? "step" : "steps"}`,
       };
       if (!isPrivate) {
         execResult.history = {
@@ -799,6 +872,20 @@ export function PipelineWorkbench() {
           stepIds: getPipelineStepIds(effectiveSteps),
           isPipeline: true,
         };
+      }
+      if (isHalted) {
+        push(
+          <ResultView
+            command={synthetic}
+            result={execResult}
+            input={effectiveInput}
+            inputSourceLabel={inputSourceLabel}
+            statusLabel={
+              res.haltedAtStep ? `Halted at Step ${res.haltedAtStep.stepIndex + 1}` : "Manual Review Required"
+            }
+          />,
+        );
+        return;
       }
       if (mode === "paste" || mode === "copy") {
         await deliverResult(synthetic, execResult, mode, { useHUD: true });
@@ -815,11 +902,7 @@ export function PipelineWorkbench() {
                 await launchCommand({
                   name: "index",
                   type: LaunchType.UserInitiated,
-                  context: {
-                    initialInput: text,
-                    chainSteps: effectiveSteps,
-                    initialChainInput: effectiveInput,
-                  },
+                  context: createPipelineTransferContext(text, effectiveSteps, effectiveInput),
                 });
                 return true;
               } catch (err) {
@@ -894,10 +977,16 @@ export function PipelineWorkbench() {
         steps: prefix,
       };
       const isPrivate = pipelineHasSensitiveStep(pipeline.steps, privateIds);
+      const isHalted = Boolean(res.requiresManualConfirmation || res.haltedAtStep);
       const execResult: ExecutionResult = {
         output: res.output,
         warning: res.warning,
-        message: `${res.steps.length} active ${res.steps.length === 1 ? "step" : "steps"} (up to step ${index + 1})`,
+        requiresManualConfirmation: res.requiresManualConfirmation,
+        confirmationReason: res.confirmationReason,
+        duplicateKeys: res.duplicateKeys,
+        message: isHalted
+          ? buildHaltedPipelineMessage(res)
+          : `${res.steps.length} active ${res.steps.length === 1 ? "step" : "steps"} (up to step ${index + 1})`,
         ...(isPrivate
           ? {}
           : {
@@ -914,7 +1003,14 @@ export function PipelineWorkbench() {
           result={execResult}
           input={effectiveInput}
           inputSourceLabel={inputSourceLabel}
-          chainSteps={prefix}
+          statusLabel={
+            res.haltedAtStep
+              ? `Halted at Step ${res.haltedAtStep.stepIndex + 1}`
+              : isHalted
+                ? "Manual Review Required"
+                : "Full Result"
+          }
+          chainSteps={isHalted ? undefined : prefix}
         />,
       );
     } catch (err) {
@@ -1018,6 +1114,7 @@ export function PipelineWorkbench() {
     const effectiveSteps = getEffectiveSteps(pipeline);
     const requiresSigningKey = pipelineNeedsSigningKey(effectiveSteps);
     const availability = getShortcutAvailability({ requiresSigningKey });
+    const isPreviewHalted = Boolean(preview?.result?.requiresManualConfirmation || preview?.result?.haltedAtStep);
     const enabledCount = effectiveSteps.filter((step) => step.enabled !== false).length;
     return (
       <List.Item
@@ -1039,26 +1136,37 @@ export function PipelineWorkbench() {
         detail={showPreview ? <List.Item.Detail markdown={preview?.markdown ?? ""} /> : undefined}
         actions={
           <ActionPanel>
-            {availability.canPaste ? (
+            {isPreviewHalted ? (
               <Action
-                title="Paste Result"
-                shortcut={pasteShortcut}
-                icon={Icon.Document}
-                onAction={() => void runSelectedPipeline(pipeline, "paste")}
+                title="Review Halted Result"
+                shortcut={viewShortcut}
+                icon={Icon.ExclamationMark}
+                onAction={() => void runSelectedPipeline(pipeline, "detail")}
               />
-            ) : null}
-            <Action
-              title="Copy Result to Clipboard"
-              icon={Icon.Clipboard}
-              shortcut={Keyboard.Shortcut.Common.Copy}
-              onAction={() => void runSelectedPipeline(pipeline, "copy")}
-            />
-            <Action
-              title="View Full Result"
-              icon={Icon.Eye}
-              shortcut={viewShortcut}
-              onAction={() => void runSelectedPipeline(pipeline, "detail")}
-            />
+            ) : (
+              <>
+                {availability.canPaste ? (
+                  <Action
+                    title="Paste Result"
+                    shortcut={pasteShortcut}
+                    icon={Icon.Document}
+                    onAction={() => void runSelectedPipeline(pipeline, "paste")}
+                  />
+                ) : null}
+                <Action
+                  title="Copy Result to Clipboard"
+                  icon={Icon.Clipboard}
+                  shortcut={Keyboard.Shortcut.Common.Copy}
+                  onAction={() => void runSelectedPipeline(pipeline, "copy")}
+                />
+                <Action
+                  title="View Full Result"
+                  icon={Icon.Eye}
+                  shortcut={viewShortcut}
+                  onAction={() => void runSelectedPipeline(pipeline, "detail")}
+                />
+              </>
+            )}
             <ActionPanel.Submenu title="Run Partial Pipeline" icon={Icon.Play}>
               {effectiveSteps.map((step, index) => {
                 const cmd = commandsById.get(step.commandId);
@@ -1140,6 +1248,45 @@ export function PipelineWorkbench() {
                     void refreshInput(source);
                   }
                 }}
+              />
+              <Action
+                title="Shortcut Help"
+                icon={Icon.QuestionMarkCircle}
+                shortcut={shortcutHelpShortcut}
+                onAction={() =>
+                  push(
+                    <ShortcutHelpView
+                      screenTitle="Pipelines & Chains"
+                      shiftRMeaning="Not bound on Pipelines list (use Cmd+R / Ctrl+R to refresh input)."
+                      entries={[
+                        {
+                          shortcut: "Cmd/Ctrl+Shift+Enter",
+                          action: "Paste pipeline result",
+                          note: isPreviewHalted ? "Blocked (halted)" : availability.canPaste ? "Active" : "Unavailable",
+                        },
+                        {
+                          shortcut: "Cmd/Ctrl+C",
+                          action: "Copy pipeline result",
+                          note: isPreviewHalted ? "Blocked (halted)" : "Active",
+                        },
+                        { shortcut: "Cmd/Ctrl+Enter", action: "View full / halted result" },
+                        {
+                          shortcut: "Cmd/Ctrl+Shift+E",
+                          action: "Edit custom pipeline",
+                          note: isCustom ? "Active" : "Starter preset (duplicate first)",
+                        },
+                        { shortcut: "Cmd/Ctrl+Shift+D", action: "Duplicate as custom pipeline" },
+                        { shortcut: "Cmd/Ctrl+Shift+P", action: "Toggle preview pane" },
+                      ]}
+                      disabledReasons={[
+                        ...(isPreviewHalted
+                          ? ["Pipeline halted for manual confirmation; transfer & direct delivery are blocked."]
+                          : []),
+                        ...(requiresSigningKey ? ["Active step requires a signing key."] : []),
+                      ]}
+                    />,
+                  )
+                }
               />
             </ActionPanel.Section>
           </ActionPanel>

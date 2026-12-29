@@ -1,6 +1,7 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 
+const { formatUnifiedDiff } = require("../src/lib/diff.ts");
 const { runDefinition } = require("../src/lib/execute.ts");
 const {
   ADVANCED_COMMANDS,
@@ -108,20 +109,99 @@ describe("compareTextListsCommand", () => {
     assert.match(diff.message, /\+1 \/ -1/);
   });
 
-  it("includes an explicit large-input summary notice in result.warning when linesA * linesB > 2_000_000", () => {
-    const linesA = Array.from({ length: 1500 }, (_, i) => `item-${i}`);
+  it("computes exact diff for 10,000-line docs with localized edits and no approximate warning", () => {
+    const linesA = Array.from({ length: 10_000 }, (_, i) => `line-${i + 1}`);
     const linesB = [...linesA];
-    linesB[500] = "item-500-mod";
+    linesB[40] = "line-41-edited";
+    linesB[60] = "line-61-edited";
 
-    const res = runCmd(compareTextListsCommand, linesA.join("\n"), {
+    const diffRes = formatUnifiedDiff(linesA.join("\n"), linesB.join("\n"));
+    assert.equal(diffRes.approximate, false);
+    assert.equal(diffRes.changed, true);
+    assert.equal(diffRes.removed, 2);
+    assert.equal(diffRes.added, 2);
+    assert.match(diffRes.diff, /^@@ -38,7 \+38,7 @@$/m);
+    assert.match(diffRes.diff, /^-line-41$/m);
+    assert.match(diffRes.diff, /^\+line-41-edited$/m);
+    assert.match(diffRes.diff, /^@@ -58,7 \+58,7 @@$/m);
+    assert.match(diffRes.diff, /^-line-61$/m);
+    assert.match(diffRes.diff, /^\+line-61-edited$/m);
+
+    const cmdRes = runCmd(compareTextListsCommand, linesA.join("\n"), {
       mode: "unifiedDiff",
       secondInput: linesB.join("\n"),
     });
-    assert.ok(res.warning, "expected large-input warning");
-    assert.match(res.warning, /large input/i);
-    assert.match(res.warning, /summary/i);
-    assert.match(res.output, /^-item-500$/m);
-    assert.match(res.output, /^\+item-500-mod$/m);
+    assert.equal(cmdRes.approximateDiff, false);
+    assert.equal(cmdRes.warning, undefined);
+    assert.equal(cmdRes.message, "+2 / -2 line(s)");
+    assert.equal(cmdRes.output, diffRes.diff);
+  });
+
+  it("marks huge completely different diffs as approximate without polluting copyable output", () => {
+    const linesA = Array.from({ length: 1500 }, (_, i) => `old-${i}`);
+    const linesB = Array.from({ length: 1500 }, (_, i) => `new-${i}`);
+
+    const diffRes = formatUnifiedDiff(linesA.join("\n"), linesB.join("\n"));
+    assert.equal(diffRes.approximate, true);
+    assert.equal(diffRes.removed, 1500);
+    assert.equal(diffRes.added, 1500);
+    assert.doesNotMatch(diffRes.diff, /approximate/i);
+
+    const cmdRes = runCmd(compareTextListsCommand, linesA.join("\n"), {
+      mode: "unifiedDiff",
+      secondInput: linesB.join("\n"),
+    });
+    assert.equal(cmdRes.approximateDiff, true);
+    assert.ok(cmdRes.warning, "expected approximate diff warning");
+    assert.match(cmdRes.warning, /approximate/i);
+    assert.doesNotMatch(cmdRes.output, /approximate/i);
+
+    const setRes = runCmd(compareTextListsCommand, linesA.join("\n"), {
+      mode: "intersection",
+      secondInput: linesB.join("\n"),
+    });
+    assert.ok(setRes.warning, "expected set-comparison large-input warning");
+    assert.match(setRes.warning, /linear-time set comparison/i);
+    assert.equal(setRes.approximateDiff, undefined);
+  });
+
+  it("handles identical, pure insert, pure delete, and both sides of the 2,000,000-cell LCS boundary", () => {
+    const identical = formatUnifiedDiff("same-1\nsame-2", "same-1\nsame-2");
+    assert.deepEqual(identical, { diff: "", added: 0, removed: 0, changed: false, approximate: false });
+
+    const pureInsert = formatUnifiedDiff("head\ntail", "head\nins-1\nins-2\ntail");
+    assert.equal(pureInsert.approximate, false);
+    assert.equal(pureInsert.added, 2);
+    assert.equal(pureInsert.removed, 0);
+
+    const pureDelete = formatUnifiedDiff("head\ndel-1\ndel-2\ntail", "head\ntail");
+    assert.equal(pureDelete.approximate, false);
+    assert.equal(pureDelete.added, 0);
+    assert.equal(pureDelete.removed, 2);
+
+    const largePureInsertA = Array.from({ length: 2000 }, (_, i) => `a-${i}`);
+    const largePureInsertB = [
+      ...largePureInsertA.slice(0, 1000),
+      ...Array.from({ length: 1500 }, (_, i) => `ins-${i}`),
+      ...largePureInsertA.slice(1000),
+    ];
+    const largePureInsert = formatUnifiedDiff(largePureInsertA.join("\n"), largePureInsertB.join("\n"));
+    assert.equal(largePureInsert.approximate, false);
+    assert.equal(largePureInsert.removed, 0);
+    assert.equal(largePureInsert.added, 1500);
+
+    const atBoundaryA = Array.from({ length: 1000 }, (_, i) => (i === 500 ? "SHARED" : `a-${i}`));
+    const atBoundaryB = Array.from({ length: 2000 }, (_, i) => (i === 1000 ? "SHARED" : `b-${i}`));
+    const atBoundary = formatUnifiedDiff(atBoundaryA.join("\n"), atBoundaryB.join("\n"));
+    assert.equal(atBoundary.approximate, false);
+    assert.equal(atBoundary.removed, 999);
+    assert.equal(atBoundary.added, 1999);
+
+    const overBoundaryB = Array.from({ length: 2001 }, (_, i) => (i === 1000 ? "SHARED" : `b-${i}`));
+    const overBoundary = formatUnifiedDiff(atBoundaryA.join("\n"), overBoundaryB.join("\n"));
+    assert.equal(overBoundary.approximate, true);
+    assert.equal(overBoundary.removed, 1000);
+    assert.equal(overBoundary.added, 2001);
   });
 });
 

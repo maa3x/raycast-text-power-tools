@@ -50,9 +50,32 @@ export const markdownToolsCommand: CommandDefinition = {
       required: false,
       inline: false,
     },
+    {
+      name: "codeLanguage",
+      label: "Code Block Language Filter",
+      type: "text",
+      defaultValue: "",
+      placeholder: "e.g. bash,python",
+      required: false,
+      inline: false,
+    },
+    {
+      name: "stripFences",
+      label: "Strip Code Fences",
+      type: "select",
+      defaultValue: "no",
+      required: false,
+      inline: false,
+      options: [
+        { title: "No (keep fences)", value: "no" },
+        { title: "Yes (strip fences)", value: "yes" },
+      ],
+    },
   ],
   execute: (ctx) =>
     transformMarkdown(ctx.input, parseMarkdownToolMode(ctx.params.mode), {
       maxDepth: parseIntParam(ctx.params.maxDepth, 3, "Max Depth"),
+      codeLanguage: ctx.params.codeLanguage,
+      stripFences: ctx.params.stripFences === "yes" ? true : ctx.params.stripFences === "no" ? false : undefined,
     }),
 };

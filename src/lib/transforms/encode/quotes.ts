@@ -13,9 +13,35 @@ function getTargetQuotes(quoteType: Exclude<QuoteType, "sql">): Set<string> {
   }
 }
 
-export function escapeQuotes(input: string, direction: "escape" | "unescape", quoteType: QuoteType): string {
+export function escapeQuotes(
+  input: string,
+  direction: "escape" | "unescape",
+  quoteType: QuoteType,
+  preserveExistingEscapes = false,
+): string {
   if (quoteType === "sql") {
-    return direction === "escape" ? input.replace(/'/g, "''") : input.replace(/''/g, "'");
+    if (direction === "unescape") {
+      return input.replace(/''/g, "'");
+    }
+    if (!preserveExistingEscapes) {
+      return input.replace(/'/g, "''");
+    }
+    let out = "";
+    for (let i = 0; i < input.length;) {
+      if (input[i] === "'") {
+        if (input[i + 1] === "'") {
+          out += "''";
+          i += 2;
+        } else {
+          out += "''";
+          i += 1;
+        }
+        continue;
+      }
+      out += input[i];
+      i += 1;
+    }
+    return out;
   }
   const targets = getTargetQuotes(quoteType);
   let result = "";

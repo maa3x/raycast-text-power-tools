@@ -1,11 +1,26 @@
+import { formatInlineChangeHighlight } from "./diff";
 import { runDefinition } from "./execute";
+import { OutputSizeEstimate, estimateCommandOutputSize } from "./outputEstimate";
 import { resolveEffectiveParams } from "./stickyParams";
-import { getSafeFence } from "./text";
-import { CommandDefinition, ExecutionResult, TransformSettings } from "./types";
+import { getInputStats, getSafeFence } from "./text";
+import { CommandDefinition, DuplicateKeyOccurrence, ExecutionResult, TransformSettings } from "./types";
 
 const DEFAULT_MAX_PREVIEW_INPUT_CHARS = 2000;
 const DEFAULT_MAX_PREVIEW_OUTPUT_CHARS = 600;
 const MAX_PARAM_VALUE_CHARS = 24;
+const MAX_INLINE_HIGHLIGHT_CHARS = 240;
+
+export const BIDI_CONTROL_REGEX = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
+
+export function hasBidiControls(text: string): boolean {
+  return BIDI_CONTROL_REGEX.test(text);
+}
+
+function formatEstimatedBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
+}
 
 export function getSmartSampleInput(command: CommandDefinition, primaryValue: string, secondaryValue?: string): string {
   const idLower = command.id.toLowerCase();
@@ -160,8 +175,7 @@ export function formatLineCharStats(text: string): string {
   if (text.length === 0) {
     return "Empty";
   }
-  const lines = text.split(/\r?\n/).length;
-  const chars = text.length;
+  const { lines, chars } = getInputStats(text);
   return `${lines.toLocaleString("en-US")} ${lines === 1 ? "line" : "lines"} · ${chars.toLocaleString("en-US")} ${chars === 1 ? "char" : "chars"}`;
 }
 
@@ -206,6 +220,57 @@ export interface CommandPreviewResult {
   canQuickRun: boolean;
   resolvedParams: Record<string, string>;
   usedSample: boolean;
+  requiresManualConfirmation?: boolean;
+  confirmationReason?: string;
+  duplicateKeys?: DuplicateKeyOccurrence[];
+  approximateDiff?: boolean;
+  shownLines?: number;
+  totalLines?: number;
+  shownChars?: number;
+  totalChars?: number;
+  coverageLabel?: string;
+  outputEstimate?: OutputSizeEstimate;
+  cacheKey: string;
+}
+
+export function buildPreviewCacheKey(
+  options: Pick<
+    CommandPreviewOptions,
+    | "command"
+    | "input"
+    | "clipboard"
+    | "savedParams"
+    | "settings"
+    | "secondInputRequired"
+    | "maxPreviewInputChars"
+    | "maxPreviewOutputChars"
+  >,
+): string {
+  const {
+    command,
+    input,
+    clipboard,
+    savedParams,
+    settings,
+    secondInputRequired,
+    maxPreviewInputChars = DEFAULT_MAX_PREVIEW_INPUT_CHARS,
+    maxPreviewOutputChars = DEFAULT_MAX_PREVIEW_OUTPUT_CHARS,
+  } = options;
+  const { params: resolvedParams } = resolveEffectiveParams(command, savedParams);
+  const sortedParams = Object.keys(resolvedParams)
+    .sort()
+    .map((key) => [key, resolvedParams[key]]);
+  return JSON.stringify([
+    command.id,
+    command.kind,
+    input,
+    clipboard,
+    sortedParams,
+    settings,
+    Boolean(secondInputRequired),
+    maxPreviewInputChars,
+    maxPreviewOutputChars,
+  ]);
 }
 
 export function buildCommandPreview(options: CommandPreviewOptions): CommandPreviewResult {
@@ -226,6 +291,8 @@ export function buildCommandPreview(options: CommandPreviewOptions): CommandPrev
     lines.push(`**Input:** ${inputSourceLabel} (${formatLineCharStats(input)})`);
   }
 
+  const cacheKey = buildPreviewCacheKey(options);
+
   if (command.kind !== "transform" && command.kind !== "generate") {
     const defs = command.parameters ?? [];
     if (defs.length > 0) {
@@ -238,6 +305,7 @@ export function buildCommandPreview(options: CommandPreviewOptions): CommandPrev
       canQuickRun: false,
       resolvedParams: {},
       usedSample: false,
+      cacheKey,
     };
   }
 
@@ -253,6 +321,7 @@ export function buildCommandPreview(options: CommandPreviewOptions): CommandPrev
       canQuickRun: false,
       resolvedParams,
       usedSample: false,
+      cacheKey,
     };
   }
 
@@ -276,6 +345,7 @@ export function buildCommandPreview(options: CommandPreviewOptions): CommandPrev
       canQuickRun: false,
       resolvedParams,
       usedSample: false,
+      cacheKey,
     };
   }
 
@@ -287,6 +357,17 @@ export function buildCommandPreview(options: CommandPreviewOptions): CommandPrev
   const baseInput = isSample ? sampleText : input;
   const isTruncated = command.kind === "transform" && baseInput.length > maxPreviewInputChars;
   const previewInput = isTruncated ? baseInput.slice(0, maxPreviewInputChars) : baseInput;
+  const outputEstimate = estimateCommandOutputSize(command, input, resolvedParams) ?? undefined;
+
+  if (outputEstimate) {
+    const prefix = outputEstimate.exact ? "" : "~";
+    lines.push(
+      `**Estimated Output:** ${prefix}${formatEstimatedBytes(outputEstimate.bytes)} · ${outputEstimate.lines.toLocaleString("en-US")} ${outputEstimate.lines === 1 ? "line" : "lines"}`,
+    );
+    if (outputEstimate.warning) {
+      lines.push(`> **Output Estimate:** ${outputEstimate.warning}`);
+    }
+  }
 
   try {
     const res = runDefinition(command, {
@@ -296,40 +377,117 @@ export function buildCommandPreview(options: CommandPreviewOptions): CommandPrev
       settings,
     });
     const isOutputTruncated = res.output.length > maxPreviewOutputChars;
-    const outPreview = isOutputTruncated ? `${res.output.slice(0, maxPreviewOutputChars)}…` : res.output;
+    const shownOutput = isOutputTruncated ? res.output.slice(0, maxPreviewOutputChars) : res.output;
+    const outPreview = isOutputTruncated ? `${shownOutput}…` : shownOutput;
     const fence = getSafeFence(outPreview);
     const notes: string[] = [];
+
+    let shownLines: number | undefined;
+    let totalLines: number | undefined;
+    let shownChars: number | undefined;
+    let totalChars: number | undefined;
+    let coverageLabel: string | undefined;
+
+    if (!isSample && (isTruncated || isOutputTruncated)) {
+      if (isOutputTruncated) {
+        const shownStats = getInputStats(shownOutput);
+        const totalStats = getInputStats(res.output);
+        shownLines = shownStats.lines;
+        totalLines = totalStats.lines;
+        shownChars = shownStats.chars;
+        totalChars = totalStats.chars;
+      } else {
+        const shownStats = getInputStats(previewInput);
+        const totalStats = getInputStats(baseInput);
+        shownLines = shownStats.lines;
+        totalLines = totalStats.lines;
+        shownChars = shownStats.chars;
+        totalChars = totalStats.chars;
+      }
+      coverageLabel =
+        shownLines < totalLines
+          ? `Showing ${shownLines.toLocaleString("en-US")} of ${totalLines.toLocaleString("en-US")} lines`
+          : `Showing ${shownChars.toLocaleString("en-US")} of ${totalChars.toLocaleString("en-US")} chars`;
+      notes.push(`_${coverageLabel}_`);
+    }
+
     if (isSample) {
-      notes.push(`_Sample input: \`${sampleText.replace(/\r?\n/g, " ")}\`_`);
-    } else if (isTruncated) {
-      notes.push(`_Previewed first ${maxPreviewInputChars.toLocaleString("en-US")} chars_`);
+      const sampleFence = getSafeFence(sampleText);
+      lines.push(`**Sample input:**\n${sampleFence}text\n${sampleText}\n${sampleFence}`);
     }
-    if (isOutputTruncated) {
-      notes.push(`_Output preview limited to first ${maxPreviewOutputChars.toLocaleString("en-US")} chars_`);
-    }
-    if (res.warning) {
+    if (res.requiresManualConfirmation) {
+      lines.push(
+        `> **Manual Confirmation Required:** ${res.confirmationReason ?? res.warning ?? "Review before continuing."}`,
+      );
+    } else if (res.warning) {
       lines.push(`> **Warning:** ${res.warning}`);
+    }
+    if (
+      !isSample &&
+      !isTruncated &&
+      !isOutputTruncated &&
+      command.kind === "transform" &&
+      previewInput.length > 0 &&
+      previewInput.length <= MAX_INLINE_HIGHLIGHT_CHARS &&
+      res.output.length <= MAX_INLINE_HIGHLIGHT_CHARS &&
+      res.output !== previewInput
+    ) {
+      const inline = formatInlineChangeHighlight(previewInput, res.output, MAX_INLINE_HIGHLIGHT_CHARS);
+      if (inline.changed) {
+        const hlFence = getSafeFence(inline.summary);
+        lines.push(`**Inline Change:**\n${hlFence}text\n${inline.summary}\n${hlFence}`);
+      }
     }
     const headerNote = notes.length > 0 ? ` ${notes.join(" · ")}` : "";
     lines.push(`**Preview Output:**${headerNote}\n${fence}text\n${outPreview || "(empty)"}\n${fence}`);
-    return {
+    const canAuthorizeResult = !isSample && !isTruncated && !res.requiresManualConfirmation;
+    const previewResult: CommandPreviewResult = {
       markdown: lines.join("\n\n"),
-      canQuickRun: command.kind === "generate" || !isSample,
+      canQuickRun: command.kind === "generate" ? !res.requiresManualConfirmation : canAuthorizeResult,
       resolvedParams,
       usedSample: isSample,
       result: isSample || isTruncated ? undefined : res,
+      cacheKey,
     };
+    if (res.requiresManualConfirmation !== undefined) {
+      previewResult.requiresManualConfirmation = res.requiresManualConfirmation;
+    }
+    if (res.confirmationReason !== undefined) {
+      previewResult.confirmationReason = res.confirmationReason;
+    }
+    if (res.duplicateKeys !== undefined) {
+      previewResult.duplicateKeys = res.duplicateKeys;
+    }
+    if (res.approximateDiff !== undefined) {
+      previewResult.approximateDiff = res.approximateDiff;
+    }
+    if (coverageLabel !== undefined) {
+      previewResult.shownLines = shownLines;
+      previewResult.totalLines = totalLines;
+      previewResult.shownChars = shownChars;
+      previewResult.totalChars = totalChars;
+      previewResult.coverageLabel = coverageLabel;
+    }
+    if (outputEstimate !== undefined) {
+      previewResult.outputEstimate = outputEstimate;
+    }
+    return previewResult;
   } catch (err) {
     lines.push(
       isTruncated
         ? "Preview limited. View full result to validate the original text."
         : `**Preview Error:** ${err instanceof Error ? err.message : String(err)}`,
     );
-    return {
+    const errResult: CommandPreviewResult = {
       markdown: lines.join("\n\n"),
       canQuickRun: false,
       resolvedParams,
       usedSample: isSample,
+      cacheKey,
     };
+    if (outputEstimate !== undefined) {
+      errResult.outputEstimate = outputEstimate;
+    }
+    return errResult;
   }
 }
