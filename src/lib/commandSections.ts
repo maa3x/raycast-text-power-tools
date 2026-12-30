@@ -157,6 +157,46 @@ export function deduplicateCommandsForSearch(
   return result;
 }
 
+export interface CommandBrowserItemSection {
+  itemPrefix: string;
+  items: readonly { id: string }[];
+}
+
+export function getSectionItemId(section: { itemPrefix: string }, commandId: string): string {
+  return `${section.itemPrefix}${commandId}`;
+}
+
+export function resolveSelectedItemId(
+  sections: readonly CommandBrowserItemSection[],
+  selectedItemId: string | null | undefined,
+): string | undefined {
+  if (!selectedItemId) {
+    return undefined;
+  }
+  for (const section of sections) {
+    if (section.items.some((item) => getSectionItemId(section, item.id) === selectedItemId)) {
+      return selectedItemId;
+    }
+  }
+  return undefined;
+}
+
+export function findCommandIdForItemId(
+  sections: readonly CommandBrowserItemSection[],
+  itemId: string | null | undefined,
+): string | null {
+  if (!itemId) {
+    return null;
+  }
+  for (const section of sections) {
+    const match = section.items.find((item) => getSectionItemId(section, item.id) === itemId);
+    if (match) {
+      return match.id;
+    }
+  }
+  return null;
+}
+
 export function getPinSlotBadge(index: number): string {
   return `Pin #${index + 1}`;
 }

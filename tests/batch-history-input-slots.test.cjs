@@ -265,6 +265,27 @@ describe("B42 output history retention policy", () => {
   });
 });
 
+describe("Browser layout persistence", () => {
+  it("stores and restores the layout chosen via the toggle shortcut", async () => {
+    assert.equal(await storage.getBrowserLayoutOverride(), null);
+
+    await storage.setBrowserLayoutOverride("list");
+    assert.equal(await storage.getBrowserLayoutOverride(), "list");
+
+    await storage.setBrowserLayoutOverride("grid");
+    assert.equal(await storage.getBrowserLayoutOverride(), "grid");
+
+    data.set("browserLayout.v1", "bogus");
+    assert.equal(await storage.getBrowserLayoutOverride(), null);
+  });
+
+  it("CommandBrowser loads and saves the persisted layout when toggled", () => {
+    const src = fs.readFileSync(path.join(__dirname, "../src/components/CommandBrowser.tsx"), "utf8");
+    assert.ok(src.includes("getBrowserLayoutOverride"));
+    assert.ok(src.includes("setBrowserLayoutOverride"));
+  });
+});
+
 describe("B37, B38, B41 UI source & repeat planner checks", () => {
   it("B41 TextSlotsView tracks in-session undo state and exposes Undo Last Slot Change action", () => {
     const src = fs.readFileSync(path.join(__dirname, "../src/components/TextSlotsView.tsx"), "utf8");

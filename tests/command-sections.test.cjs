@@ -2,7 +2,11 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 
 const { ALL_COMMANDS, COMMAND_SECTIONS } = require("../src/lib/commands.ts");
-const { normalizeCommandSections } = require("../src/lib/commandSections.ts");
+const {
+  normalizeCommandSections,
+  resolveSelectedItemId,
+  findCommandIdForItemId,
+} = require("../src/lib/commandSections.ts");
 const { sortLinesCommand } = require("../src/lib/registry/sort/sortLines.ts");
 const { trimLinesCommand } = require("../src/lib/registry/sanitize/trimLines.ts");
 const { convertColorCommand } = require("../src/lib/registry/convert/convertColor.ts");
@@ -83,6 +87,20 @@ describe("CommandBrowser grouped sections", () => {
     ]);
     assert.notEqual(sections[0].key, sections[1].key);
     assert.notEqual(sections[0].itemPrefix, sections[1].itemPrefix);
+  });
+
+  it("keeps the selected item instance when the same command appears in multiple sections", () => {
+    const duplicate = sortLinesCommand;
+    const sections = [
+      { itemPrefix: "fav:", items: [duplicate] },
+      { itemPrefix: "suggest:", items: [duplicate] },
+      { itemPrefix: "recent:", items: [duplicate] },
+    ];
+
+    assert.equal(resolveSelectedItemId(sections, "suggest:" + duplicate.id), "suggest:" + duplicate.id);
+    assert.equal(resolveSelectedItemId(sections, "recent:" + duplicate.id), "recent:" + duplicate.id);
+    assert.equal(findCommandIdForItemId(sections, "recent:" + duplicate.id), duplicate.id);
+    assert.equal(resolveSelectedItemId(sections, "missing:" + duplicate.id), undefined);
   });
 
   it("exports every command exactly once across COMMAND_SECTIONS", () => {

@@ -36,8 +36,10 @@ import { getStaticCommandSample } from "../lib/commandSamples";
 import {
   CommandBrowserCommands,
   buildUnifiedSearchSections,
+  findCommandIdForItemId,
   getPinSlotBadge,
   normalizeCommandSections,
+  resolveSelectedItemId,
 } from "../lib/commandSections";
 import { formatUnifiedDiff } from "../lib/diff";
 import { COMMAND_ICONS, formatStatusBadgeText } from "../lib/icons";
@@ -70,6 +72,7 @@ import {
   clearCommandUsage,
   getAllSavedCommandParams,
   getCommandUsage,
+  getBrowserLayoutOverride,
   getFavoriteCommands,
   getLastOperation,
   getPrivateIds,
@@ -78,6 +81,7 @@ import {
   getTextSlot,
   getToolPresets,
   moveFavoriteCommand,
+  setBrowserLayoutOverride,
   toggleFavoriteCommand,
   togglePrivateId,
 } from "./storage";
@@ -292,9 +296,10 @@ export function CommandBrowser({
   const [chainOriginInput, setChainOriginInput] = useState<string | null>(initialChainRef.current.originInput);
   const [chainUndoStack, setChainUndoStack] = useState<ChainUndoEntry[]>(initialChainRef.current.undoStack);
   const [showListPreview, setShowListPreview] = useState<boolean>(false);
-  const [selectedCommandId, setSelectedCommandId] = useState<string | null>(null);
+  const [selectedItemKey, setSelectedItemKey] = useState<string | null>(null);
   const [savedOnly, setSavedOnly] = useState<boolean>(false);
   const [layoutOverride, setLayoutOverride] = useState<"grid" | "list" | null>(null);
+  const layoutTouchedRef = useRef(false);
   const [savedPresets, setSavedPresets] = useState<ToolPreset[]>([]);
   const [savedPipelines, setSavedPipelines] = useState<PipelineDefinition[]>([]);
 
@@ -384,6 +389,31 @@ export function CommandBrowser({
       void refreshUsage();
     }
   }, [isAllCommandsView, refreshFavorites, refreshSavedParams, refreshLastOperation, refreshSavedItems, refreshUsage]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getBrowserLayoutOverride()
+      .then((storedLayout) => {
+        if (!cancelled && !layoutTouchedRef.current && storedLayout) {
+          setLayoutOverride(storedLayout);
+        }
+      })
+      .catch(() => {
+        // Fall back to the Raycast preference if the stored layout cannot be read.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function handleToggleLayout() {
+    const nextLayout = browserLayout === "grid" ? "list" : "grid";
+    layoutTouchedRef.current = true;
+    setLayoutOverride(nextLayout);
+    void setBrowserLayoutOverride(nextLayout).catch((error) => {
+      void showFailureToast(error, { title: "Failed to save layout preference" });
+    });
+  }
 
   const handleToggleFavorite = useCallback(async (commandId: string) => {
     try {
@@ -1162,6 +1192,64 @@ export function CommandBrowser({
     });
   }
 
+  const unifiedSearch = useMemo(
+    () =>
+      buildUnifiedSearchSections({
+        query,
+        commandSections: normalizedSections,
+        presets: savedPresets,
+        pipelines: savedPipelines,
+        commandsById,
+        savedOnly,
+      }),
+    [query, normalizedSections, savedPresets, savedPipelines, commandsById, savedOnly],
+  );
+
+  const sections = [
+    ...(!searching && !savedOnly
+      ? [
+          {
+            key: "fav",
+            itemPrefix: "fav:",
+            title: "Pinned Favorites",
+            subtitle: String(favoriteCommands.length),
+            inset: undefined,
+            items: favoriteCommands,
+          },
+          {
+            key: "suggest",
+            itemPrefix: "suggest:",
+            title: "Suggested for Input",
+            subtitle: String(suggestionItems.length),
+            inset: undefined,
+            items: suggestionItems.map((s) => s.command),
+          },
+          {
+            key: "recent",
+            itemPrefix: "recent:",
+            title: "Recently Used",
+            subtitle: String(recentCommands.length),
+            inset: undefined,
+            items: recentCommands,
+          },
+        ]
+      : []),
+    ...unifiedSearch.commandSections.map((section) => ({
+      key: section.key,
+      itemPrefix: section.itemPrefix,
+      title: section.title,
+      subtitle: section.subtitle,
+      inset: section.inset,
+      items: section.commands,
+    })),
+  ].filter((section) => section.items.length);
+
+  const showSavedInHome = (searching || savedOnly) && isAllCommandsView;
+  const matchedPresets = showSavedInHome ? unifiedSearch.presets : [];
+  const matchedPipelines = showSavedInHome ? unifiedSearch.pipelines : [];
+
+  const selectedItemId = resolveSelectedItemId(sections, selectedItemKey);
+  const selectedCommandId = findCommandIdForItemId(sections, selectedItemId);
   const selectedCommand = selectedCommandId ? commandsById.get(selectedCommandId) : undefined;
   const currentPreview = useMemo(() => {
     if (!selectedCommand || !showListPreview || isLoading) return;
@@ -1403,7 +1491,7 @@ export function CommandBrowser({
             title={browserLayout === "grid" ? "Switch to List View" : "Switch to Grid View"}
             icon={browserLayout === "grid" ? Icon.List : Icon.AppWindowGrid3x3}
             shortcut={toggleLayoutShortcut}
-            onAction={() => setLayoutOverride((prev) => ((prev ?? getBrowserLayout()) === "grid" ? "list" : "grid"))}
+            onAction={handleToggleLayout}
           />
           {isFavorite ? (
             <>
@@ -1641,7 +1729,7 @@ export function CommandBrowser({
   function renderListItem(cmd: CommandDefinition, keyPrefix = "") {
     const { subtitle, suggestReason } = getItemMeta(cmd, keyPrefix);
     const itemId = `${keyPrefix}${cmd.id}`;
-    const preview = selectedCommandId === cmd.id ? currentPreview : undefined;
+    const preview = selectedItemId === itemId ? currentPreview : undefined;
     const accessories = !showListPreview && suggestReason ? [{ text: suggestReason, icon: Icon.LightBulb }] : undefined;
     return (
       <List.Item
@@ -1663,79 +1751,6 @@ export function CommandBrowser({
     setSource(val as InputSource);
   };
 
-  const unifiedSearch = useMemo(
-    () =>
-      buildUnifiedSearchSections({
-        query,
-        commandSections: normalizedSections,
-        presets: savedPresets,
-        pipelines: savedPipelines,
-        commandsById,
-        savedOnly,
-      }),
-    [query, normalizedSections, savedPresets, savedPipelines, commandsById, savedOnly],
-  );
-
-  const sections = [
-    ...(!searching && !savedOnly
-      ? [
-          {
-            key: "fav",
-            itemPrefix: "fav:",
-            title: "Pinned Favorites",
-            subtitle: String(favoriteCommands.length),
-            inset: undefined,
-            items: favoriteCommands,
-          },
-          {
-            key: "suggest",
-            itemPrefix: "suggest:",
-            title: "Suggested for Input",
-            subtitle: String(suggestionItems.length),
-            inset: undefined,
-            items: suggestionItems.map((s) => s.command),
-          },
-          {
-            key: "recent",
-            itemPrefix: "recent:",
-            title: "Recently Used",
-            subtitle: String(recentCommands.length),
-            inset: undefined,
-            items: recentCommands,
-          },
-        ]
-      : []),
-    ...unifiedSearch.commandSections.map((section) => ({
-      key: section.key,
-      itemPrefix: section.itemPrefix,
-      title: section.title,
-      subtitle: section.subtitle,
-      inset: section.inset,
-      items: section.commands,
-    })),
-  ].filter((section) => section.items.length);
-
-  const showSavedInHome = (searching || savedOnly) && isAllCommandsView;
-  const matchedPresets = showSavedInHome ? unifiedSearch.presets : [];
-  const matchedPipelines = showSavedInHome ? unifiedSearch.pipelines : [];
-
-  let selectedItemId: string | undefined;
-  if (selectedCommandId) {
-    const selectedSection = sections.find((section) => section.items.some((cmd) => cmd.id === selectedCommandId));
-    if (selectedSection) {
-      selectedItemId = `${selectedSection.itemPrefix}${selectedCommandId}`;
-    }
-  }
-
-  function commandIdFromItemId(itemId: string | null): string | null {
-    if (!itemId) return null;
-    for (const section of sections) {
-      const match = section.items.find((cmd) => `${section.itemPrefix}${cmd.id}` === itemId);
-      if (match) return match.id;
-    }
-    return null;
-  }
-
   if (browserLayout === "list") {
     return (
       <List
@@ -1743,7 +1758,7 @@ export function CommandBrowser({
         isLoading={isLoading}
         isShowingDetail={showListPreview}
         selectedItemId={selectedItemId}
-        onSelectionChange={(id) => setSelectedCommandId(commandIdFromItemId(id ?? null))}
+        onSelectionChange={(id) => setSelectedItemKey(id ?? null)}
         filtering={true}
         onSearchTextChange={setQuery}
         searchBarPlaceholder={`Search ${allCommands.length} commands...`}
@@ -1862,7 +1877,7 @@ export function CommandBrowser({
       inset={Grid.Inset.Small}
       isLoading={isLoading}
       selectedItemId={selectedItemId}
-      onSelectionChange={(id) => setSelectedCommandId(commandIdFromItemId(id ?? null))}
+      onSelectionChange={(id) => setSelectedItemKey(id ?? null)}
       filtering={true}
       onSearchTextChange={setQuery}
       searchBarPlaceholder={`Search ${allCommands.length} commands...`}

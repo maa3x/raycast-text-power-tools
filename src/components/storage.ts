@@ -39,6 +39,18 @@ const MAX_HISTORY_ITEMS = 20;
 const COMMAND_USAGE_KEY = "commandUsage.v1";
 const COMMAND_FAVORITES_KEY = "commandFavorites.v1";
 const PRIVATE_IDS_KEY = "privateCommandIds.v1";
+const BROWSER_LAYOUT_KEY = "browserLayout.v1";
+
+export type BrowserLayoutOverride = "grid" | "list";
+
+export async function getBrowserLayoutOverride(): Promise<BrowserLayoutOverride | null> {
+  const raw = await LocalStorage.getItem<string>(BROWSER_LAYOUT_KEY);
+  return raw === "grid" || raw === "list" ? raw : null;
+}
+
+export async function setBrowserLayoutOverride(layout: BrowserLayoutOverride): Promise<void> {
+  await LocalStorage.setItem(BROWSER_LAYOUT_KEY, layout);
+}
 
 export class CorruptStorageError extends Error {
   constructor(key: string, cause?: unknown) {
