@@ -3975,9 +3975,9 @@
     },
     {
       "name": "cmd-generate-ids",
-      "title": "Generate IDs",
+      "title": "IDs (UUID, GUID, NanoID, CUID, ...)",
       "subtitle": "Generate & Insert",
-      "description": "Generate IDs (textPowerTools.generateIds)",
+      "description": "IDs (UUID, GUID, NanoID, cUID, ...) (textPowerTools.generateIds)",
       "mode": "view",
       "icon": "icons/uuid-guid.png",
       "arguments": [
@@ -4033,9 +4033,9 @@
     },
     {
       "name": "cmd-generate-random-number",
-      "title": "Generate Random Number",
+      "title": "Random Number",
       "subtitle": "Generate & Insert",
-      "description": "Generate Random Number (textPowerTools.generateRandomNumber)",
+      "description": "Random Number (textPowerTools.generateRandomNumber)",
       "mode": "view",
       "icon": "icons/change-hex.png",
       "arguments": [

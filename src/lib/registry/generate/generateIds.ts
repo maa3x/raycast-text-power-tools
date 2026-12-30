@@ -5,7 +5,7 @@ import { CommandDefinition } from "../../types";
 export const generateIdsCommand: CommandDefinition = {
   id: "textPowerTools.generateIds",
   cliName: "cmd-generate-ids",
-  title: "Generate IDs",
+  title: "IDs (UUID, CUID, NanoID, ...)",
   category: "Generate",
   kind: "generate",
   customView: "optionList",
@@ -26,12 +26,12 @@ export const generateIdsCommand: CommandDefinition = {
         { title: "NanoID", value: "nanoid" },
       ],
     },
-    { name: "count", label: "Count", type: "number", defaultValue: "5", required: false },
+    { name: "count", label: "Count", type: "number", defaultValue: "1", required: false },
     { name: "prefix", type: "text", label: "ID Prefix", inline: false },
     { name: "separator", type: "text", label: "Between IDs", placeholder: "New line", inline: false },
   ],
   execute: (ctx) => ({
-    output: generateIds((ctx.params.type as IdType) || "uuidV4", parseCount(ctx.params.count, 5))
+    output: generateIds((ctx.params.type as IdType) || "uuidV4", parseCount(ctx.params.count, 1))
       .split("\n")
       .map((id) => (ctx.params.prefix ?? "") + id)
       .join(ctx.params.separator || "\n"),

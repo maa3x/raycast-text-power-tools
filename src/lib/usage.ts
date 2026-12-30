@@ -11,7 +11,7 @@ export const MAX_RECENT_COMMANDS = 10;
 
 const MS_PER_HOUR = 3_600_000;
 
-export function computeFrecencyScore(entry: CommandUsageEntry, nowMs: number): number {
+export function computeFrequencyScore(entry: CommandUsageEntry, nowMs: number): number {
   const ageHours = Math.max(0, nowMs - entry.lastUsedAt) / MS_PER_HOUR;
   const decay = 1 / (1 + ageHours / 24);
   const recentBoost = ageHours < 1 ? 1 / (1 + ageHours) : 0;
@@ -37,7 +37,7 @@ export function rankRecentCommands(
       const entry = usage[cmd.id];
       return {
         cmd,
-        score: computeFrecencyScore(entry, nowMs),
+        score: computeFrequencyScore(entry, nowMs),
         lastUsedAt: entry.lastUsedAt,
         count: entry.count,
       };
